@@ -13,7 +13,9 @@ namespace HealthClient.Services
         MaKetQua Ma,
         string? HoTen = null,
         string? ThongBao = null,
-        string? ResetToken = null);
+        string? ResetToken = null,
+        string? VaiTro = null,
+        int UserId = 0);
 
     /// <summary>
     /// Cua ngo giua giao dien va tang mang. Form chi biet interface nay.
@@ -44,6 +46,8 @@ namespace HealthClient.Services
         Task<KetQuaXacThuc> DatLaiMatKhauBangTokenAsync(
             string resetToken, string matKhauMoi,
             CancellationToken token = default);
+
+        Task DangXuatAsync(CancellationToken token = default) => Task.CompletedTask;
     }
 
     public static class AppServices

@@ -40,6 +40,14 @@ public sealed class TcpClientHelper : IDisposable
     /// </summary>
     public event Action<string>? ConnectionLost;
 
+    /// <summary>
+    /// Tin Server chủ động đẩy xuống (RequestId rỗng: BROADCAST, NEW_LOGIN_ALERT, FORCED_LOGOUT_NOTICE, EMERGENCY_PUSH, CHAT_RECV).
+    /// CHÚ Ý: gọi từ luồng nền; UI phải bọc qua BeginInvoke.
+    /// </summary>
+    public event Action<BaseResponse>? ServerPushReceived;
+
+    private readonly SemaphoreSlim _khoaUdp = new(1, 1);
+
     // Một kết nối = socket + luồng + bộ đọc LF + token dừng vòng đọc + bảng yêu cầu đang chờ phản hồi.
     // Bảng chờ nằm TRONG kết nối để kết nối cũ chết không làm hỏng yêu cầu của kết nối mới.
     private sealed record KetNoi(
@@ -130,6 +138,33 @@ public sealed class TcpClientHelper : IDisposable
         }
     }
 
+    /// <summary>Tự dò địa chỉ IP Server qua UDP cổng 8888 nếu chưa đặt HEALTH_SERVER_HOST.</summary>
+    public async Task<bool> ThuDoServerQuaUdpAsync(int timeoutMs = 1200)
+    {
+        if (Environment.GetEnvironmentVariable("HEALTH_SERVER_HOST") is { Length: > 0 })
+            return true;
+
+        await _khoaUdp.WaitAsync();
+        try
+        {
+            string? ip = await DiscoveryService.DiscoverServerIpAsync(timeoutMs);
+            if (!string.IsNullOrWhiteSpace(ip))
+            {
+                Host = ip.Trim();
+                return true;
+            }
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            _khoaUdp.Release();
+        }
+    }
+
     /// <summary>Đóng kết nối chủ động (gọi khi thoát ứng dụng). Có thể nối lại bằng SendAsync.</summary>
     public void NgatKetNoi()
     {
@@ -206,9 +241,18 @@ public sealed class TcpClientHelper : IDisposable
                 try { phanHoi = ProtocolHelper.DeserializeData<BaseResponse>(dong); }
                 catch (JsonException) { continue; } // dòng hỏng: bỏ qua, chờ dòng sau
 
-                if (phanHoi?.RequestId is { } id && ketNoi.DangCho.TryRemove(id, out var cho))
-                    cho.TrySetResult(phanHoi);
-                // Phản hồi không có RequestId (lỗi định dạng phía Server) không ghép được: yêu cầu liên quan sẽ hết giờ.
+                if (phanHoi is null) continue;
+
+                if (!string.IsNullOrEmpty(phanHoi.RequestId))
+                {
+                    if (ketNoi.DangCho.TryRemove(phanHoi.RequestId, out var cho))
+                        cho.TrySetResult(phanHoi);
+                }
+                else
+                {
+                    try { ServerPushReceived?.Invoke(phanHoi); }
+                    catch { }
+                }
             }
         }
         catch (OperationCanceledException) { lyDo = "ngắt chủ động"; }

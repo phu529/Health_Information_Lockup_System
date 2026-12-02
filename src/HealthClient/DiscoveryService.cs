@@ -12,7 +12,7 @@ namespace HealthClient
         private const string DISCOVERY_REQUEST = "DISCOVER_HEALTH_SERVER";
         private const string DISCOVERY_RESPONSE = "HEALTH_SERVER_RESPONSE";
 
-        public static async Task<string> DiscoverServerIpAsync(int timeoutMs = 3000)
+        public static async Task<string?> DiscoverServerIpAsync(int timeoutMs = 3000)
         {
             using (UdpClient udpClient = new UdpClient())
             {

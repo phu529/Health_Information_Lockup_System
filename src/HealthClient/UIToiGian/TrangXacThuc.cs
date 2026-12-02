@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.Windows.Forms;
 
 namespace HealthClient.UIToiGian
@@ -12,13 +13,18 @@ namespace HealthClient.UIToiGian
     {
         protected readonly FrmVo Shell;
         protected readonly BrandPanel Trai = new();
-        protected readonly Panel Phai = new();
+        protected readonly PanelCuonNenCoDinh Phai = new();
         protected readonly Panel TheForm = new();
         protected readonly Panel Cot = new();
         protected readonly TabSwitch Tab = new("Đăng nhập", "Đăng ký");
         private readonly TheGoiYNoi _goiYNoi = new();
         private readonly int _chiSoTab;
         private int _tabTruoc;
+        private bool _dangBoTri;
+
+        protected virtual bool ChoPhepCuonPhai => true;
+        protected virtual void OnSauKhiResize() { }
+        protected void AnGoiYNoi() => _goiYNoi.An();
 
         public virtual IButtonControl? NutMacDinh => null;
         public virtual FormField? OBatDau => null;
@@ -28,6 +34,31 @@ namespace HealthClient.UIToiGian
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 ?.SetValue(c, true);
 
+        private void VeNenToanManXacThuc(Graphics g, Control ctrl)
+        {
+            int wTong = Math.Max(1, Width);
+            int hTong = Math.Max(1, Height);
+            Point pt = PointToClient(ctrl.PointToScreen(Point.Empty));
+
+            GraphicsState st = g.Save();
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TranslateTransform(-pt.X, -pt.Y);
+
+            using (var bg = new LinearGradientBrush(
+                       new Point(0, 0), new Point(wTong, hTong),
+                       AppTheme.NenGradTren, AppTheme.NenGradDuoi))
+                g.FillRectangle(bg, 0, 0, wTong, hTong);
+
+            // Song nen nhe xuyen suot 2 ben khong bi dut ngang
+            using (var bWave1 = new SolidBrush(Color.FromArgb(46, 198, 222, 250)))
+                g.FillEllipse(bWave1, -wTong * 0.10f, hTong * 0.62f, wTong * 0.72f, hTong * 0.66f);
+
+            using (var bWave2 = new SolidBrush(Color.FromArgb(36, 180, 212, 248)))
+                g.FillEllipse(bWave2, wTong * 0.56f, -hTong * 0.16f, wTong * 0.62f, hTong * 0.68f);
+
+            g.Restore(st);
+        }
+
         protected TrangXacThuc(FrmVo shell, int chiSoTab, int tabTruoc = -1, int chieuRongCot = 440)
         {
             Shell = shell;
@@ -35,30 +66,29 @@ namespace HealthClient.UIToiGian
             _tabTruoc = tabTruoc;
 
             Dock = DockStyle.Fill;
-            BackColor = AppTheme.NenGradTren;
+            BackColor = AppTheme.Nen;
 
             Trai.Dock = DockStyle.Left;
-            Trai.Width = this.Px(376);
+            int wShell = Math.Max(shell.ClientSize.Width, this.Px(900));
+            Trai.Width = Math.Max(this.Px(340), Math.Min(this.Px(500), (int)(wShell * 0.44)));
+            Trai.VeNenChung = VeNenToanManXacThuc;
             Trai.QuayVeClick += (_, _) => Shell.HienKhoiDau();
 
             Phai.Dock = DockStyle.Fill;
-            Phai.BackColor = AppTheme.NenGradTren;
+            Phai.BackColor = AppTheme.Nen;
             Phai.AutoScroll = true;
-            BatDoubleBuffer(Phai);
             Phai.Paint += (_, e) =>
             {
                 var g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var bg = new LinearGradientBrush(
-                           new Rectangle(0, 0, Math.Max(1, Phai.Width), Math.Max(1, Phai.Height)),
-                           AppTheme.NenGradTren, AppTheme.NenGradDuoi, LinearGradientMode.Vertical))
-                    g.FillRectangle(bg, Phai.ClientRectangle);
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                VeNenToanManXacThuc(g, Phai);
 
-                // Song mo tiep noi tu cot trai sang phai
-                using (var b1 = new SolidBrush(Color.FromArgb(24, AppTheme.ChinhSang)))
-                    g.FillEllipse(b1, Phai.Width - this.Px(220), -this.Px(90), this.Px(320), this.Px(320));
-                using (var b2 = new SolidBrush(Color.FromArgb(22, AppTheme.XanhPhu)))
-                    g.FillEllipse(b2, -this.Px(140), Phai.Height - this.Px(220), this.Px(360), this.Px(300));
+                int wV = Math.Max(1, Phai.ClientSize.Width);
+                int hV = Math.Max(1, Phai.ClientSize.Height);
+                Rectangle vungTheCam = TheForm.Bounds;
+                vungTheCam.Inflate(this.Px(12), this.Px(12));
+                HoaTietYTeNen.VeNenXacThucPhai(g, wV, hV, Phai.DpiScale(), vungTheCam);
             };
 
             TheForm.BackColor = AppTheme.NenTrang;
@@ -67,10 +97,11 @@ namespace HealthClient.UIToiGian
             {
                 var g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                var r = new RectangleF(0.5f, 0.5f, TheForm.Width - 1.5f, TheForm.Height - 1.5f);
+                VeNenToanManXacThuc(g, TheForm);
+                var r = new RectangleF(1.0f, 1.0f, TheForm.Width - 2.5f, TheForm.Height - 2.5f);
                 using var path = AppTheme.DuongBoGoc(r, this.Px(14));
                 using var bg = new SolidBrush(AppTheme.NenTrang);
-                using var pen = new Pen(Color.FromArgb(190, AppTheme.Vien), 1f);
+                using var pen = new Pen(Color.FromArgb(190, AppTheme.Vien), 1.2f);
                 g.FillPath(bg, path);
                 g.DrawPath(pen, path);
             };
@@ -86,20 +117,50 @@ namespace HealthClient.UIToiGian
             TheForm.Controls.Add(Cot);
             Phai.Controls.Add(TheForm);
             Phai.Controls.Add(_goiYNoi);
-            Phai.Resize += (_, _) => { _goiYNoi.An(); CanGiua(); };
+            Phai.Resize += (_, _) =>
+            {
+                if (_dangBoTri) return;
+                _goiYNoi.An();
+                OnSauKhiResize();
+                CanGiua();
+            };
             Phai.MouseDown += (_, _) => _goiYNoi.An();
             TheForm.MouseDown += (_, _) => _goiYNoi.An();
             Cot.MouseDown += (_, _) => _goiYNoi.An();
-            Phai.Scroll += (_, _) => _goiYNoi.An();
+            Phai.Scroll += (_, _) => { _goiYNoi.An(); Phai.Invalidate(false); };
 
             Controls.Add(Phai);
             Controls.Add(Trai);
 
             Resize += (_, _) =>
             {
-                Trai.Width = Math.Max(this.Px(270), Math.Min(this.Px(384), (int)(Width * 0.37)));
+                if (_dangBoTri) return;
+                _dangBoTri = true;
+                bool doiRongTrai = false;
+                SuspendLayout();
+                try
+                {
+                    int wTraiMoi = Math.Max(this.Px(340), Math.Min(this.Px(500), (int)(Width * 0.44)));
+                    if (Trai.Width != wTraiMoi)
+                    {
+                        Trai.Width = wTraiMoi;
+                        doiRongTrai = true;
+                    }
+                }
+                finally
+                {
+                    ResumeLayout(true);
+                    _dangBoTri = false;
+                }
+                PerformLayout();
                 _goiYNoi.An();
+                OnSauKhiResize();
                 CanGiua();
+                if (doiRongTrai)
+                {
+                    Trai.Invalidate();
+                    Phai.Invalidate();
+                }
             };
         }
 
@@ -123,18 +184,33 @@ namespace HealthClient.UIToiGian
         protected void CanGiua()
         {
             int padTheX = this.Px(28);
-            int padTheY = this.Px(20);
-            TheForm.Size = new Size(Cot.Width + padTheX * 2, Cot.Height + padTheY * 2);
-            Cot.Location = new Point(padTheX, padTheY);
+            int padTheY = this.Px(12);
+            Size targetFormSize = new(Cot.Width + padTheX * 2, Cot.Height + padTheY * 2);
+            Point targetCotLoc = new(padTheX, padTheY);
 
-            int leDoc = this.Px(14);
-            int wCan = TheForm.Width + this.Px(28);
-            Phai.AutoScrollMinSize = new Size(
-                wCan > Phai.ClientSize.Width ? wCan : 0,
-                TheForm.Height + leDoc * 2);
+            int leDoc = this.Px(10);
+            int wCan = targetFormSize.Width + this.Px(28);
+            bool canDoc = ChoPhepCuonPhai && (targetFormSize.Height + leDoc * 2 > Phai.ClientSize.Height + 2);
+            bool canNgang = ChoPhepCuonPhai && (wCan > Phai.ClientSize.Width + 2);
+            bool muonCuon = canDoc || canNgang;
+            Size targetMinScroll = muonCuon
+                ? new Size(canNgang ? wCan : 0, canDoc ? (targetFormSize.Height + leDoc * 2) : 0)
+                : Size.Empty;
 
-            TheForm.Left = Math.Max(this.Px(14), (Phai.ClientSize.Width - TheForm.Width) / 2) + Phai.AutoScrollPosition.X;
-            TheForm.Top = Math.Max(leDoc, (Phai.ClientSize.Height - TheForm.Height) / 2) + Phai.AutoScrollPosition.Y;
+            if (Phai.AutoScroll != muonCuon) Phai.AutoScroll = muonCuon;
+            if (Phai.AutoScrollMinSize != targetMinScroll) Phai.AutoScrollMinSize = targetMinScroll;
+
+            int left = Math.Max(this.Px(14), (Phai.ClientSize.Width - targetFormSize.Width) / 2) + (muonCuon ? Phai.AutoScrollPosition.X : 0);
+            int top = Math.Max(leDoc, (Phai.ClientSize.Height - targetFormSize.Height) / 2) + (muonCuon ? Phai.AutoScrollPosition.Y : 0);
+            Rectangle newFormBounds = new(new Point(left, top), targetFormSize);
+
+            bool changed = TheForm.Bounds != newFormBounds;
+            if (Cot.Location != targetCotLoc) Cot.Location = targetCotLoc;
+            if (changed)
+            {
+                TheForm.Bounds = newFormBounds;
+                Phai.Invalidate(false);
+            }
         }
 
         protected void GanGoiY(FormField o, string tieuDe, params string[] dong)
@@ -145,10 +221,14 @@ namespace HealthClient.UIToiGian
             Rectangle VungIconTrongPhai()
             {
                 Rectangle ic = o.LayVungIconGoiY();
-                return new Rectangle(
-                    TheForm.Left + Cot.Left + o.Left + ic.Left,
-                    TheForm.Top + Cot.Top + o.Top + ic.Top,
-                    ic.Width, ic.Height);
+                int ox = ic.Left;
+                int oy = ic.Top;
+                for (Control? p = o; p != null && p != Phai; p = p.Parent)
+                {
+                    ox += p.Left;
+                    oy += p.Top;
+                }
+                return new Rectangle(ox, oy, ic.Width, ic.Height);
             }
 
             o.GoiYHoverChanged += (_, dangHover) =>
@@ -295,6 +375,48 @@ namespace HealthClient.UIToiGian
                     using var p = new Pen(mauLink, 1.4f);
                     g.DrawLine(p, xLink, yGach, xLink + wLink, yGach);
                 }
+            }
+        }
+
+        internal void CuonFormPhaiChoCapture(int yOffset)
+        {
+            Phai.PerformLayout();
+            Application.DoEvents();
+            Phai.AutoScrollPosition = new Point(0, Math.Max(0, yOffset));
+            Phai.Invalidate();
+            Application.DoEvents();
+        }
+
+        // Panel cuon vo hieu hoa lem nen bit-blit cua Windows khi cuon: luon ve lai nen gradient/hoa tiet theo viewport.
+        protected sealed class PanelCuonNenCoDinh : Panel
+        {
+            private const int WM_HSCROLL = 0x0114;
+            private const int WM_VSCROLL = 0x0115;
+            private const int WM_MOUSEWHEEL = 0x020A;
+
+            public PanelCuonNenCoDinh()
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                         ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            }
+
+            protected override void OnScroll(ScrollEventArgs se)
+            {
+                base.OnScroll(se);
+                Invalidate(false);
+            }
+
+            protected override void OnMouseWheel(MouseEventArgs e)
+            {
+                base.OnMouseWheel(e);
+                Invalidate(false);
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                base.WndProc(ref m);
+                if (m.Msg == WM_VSCROLL || m.Msg == WM_HSCROLL || m.Msg == WM_MOUSEWHEEL)
+                    Invalidate(false);
             }
         }
     }

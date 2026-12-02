@@ -1,6 +1,8 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.Windows.Forms;
 
 namespace HealthClient.UIToiGian
@@ -11,21 +13,31 @@ namespace HealthClient.UIToiGian
     internal sealed class TrangKhoiDau : UserControl, ITrang
     {
         private readonly FrmVo _shell;
+        private readonly bool _daDangNhap;
+        private readonly string _hoTen;
+        private readonly string _tenDangNhap;
+
         private readonly Panel _dau = new();
         private readonly Logo _logoDau = new();
         private readonly Label _tenDau = new();
         private readonly TabSwitch _nav = new("Trang chủ", "Giới thiệu", "Hỗ trợ");
         private readonly FlatButton _nutDangKy = new();
         private readonly FlatButton _nutDangNhap = new();
+        private NutChuongHeader? _nutThongBao;
+        private NutTaiKhoanHeader? _nutTaiKhoan;
+        private BangThongBaoTruot? _bangThongBao;
+        private BangTaiKhoanTruot? _bangTaiKhoan;
+        private TrangChuSauDangNhapView? _trangChuSauDangNhap;
+        private ThanhThongBaoHeThong? _bannerHeThongOffline;
 
         private readonly Panel _than = new();
-        private readonly Panel _tabTrangChu = new();
+        private readonly HeroPanel _tabTrangChu = new();
         private readonly Panel _tabGioiThieu = new();
         private readonly Panel _tabHoTro = new();
 
-        private readonly Panel _khungTrangChu = new();
-        private readonly Panel _traiTrangChu = new();
-        private readonly Panel _minhHoa = new();
+        private readonly HeroPanel _khungTrangChu = new();
+        private readonly HeroPanel _traiTrangChu = new();
+        private readonly HeroPanel _minhHoa = new();
         private SloganBar? _sloganBar;
         private readonly FlatButton _nutBatDau = new();
         private readonly Panel[] _tronMuc = new Panel[3];
@@ -42,13 +54,23 @@ namespace HealthClient.UIToiGian
         private readonly List<(FlatButton Nut, string Nhom)> _nutNhomFaq = new();
         private string _nhomFaqDangChon = string.Empty;
         private int _tabHienTai = -1;
+        private bool _dangBoTri;
 
-        public IButtonControl? NutMacDinh => _nav.ChiSo == 0 ? _nutBatDau : null;
+        public IButtonControl? NutMacDinh => _nav.ChiSo != 0 ? null
+            : (_daDangNhap ? _trangChuSauDangNhap?.NutMacDinh : _nutBatDau);
         public FormField? OBatDau => null;
 
-        public TrangKhoiDau(FrmVo shell, int tabMacDau = 0)
+        public TrangKhoiDau(
+            FrmVo shell,
+            int tabMacDau = 0,
+            bool daDangNhap = false,
+            string? hoTen = null,
+            string? tenDangNhap = null)
         {
             _shell = shell;
+            _daDangNhap = daDangNhap;
+            _hoTen = string.IsNullOrWhiteSpace(hoTen) ? "Người dùng" : hoTen.Trim();
+            _tenDangNhap = string.IsNullOrWhiteSpace(tenDangNhap) ? _hoTen : tenDangNhap.Trim();
             Dock = DockStyle.Fill;
             BackColor = AppTheme.Nen;
 
@@ -58,7 +80,11 @@ namespace HealthClient.UIToiGian
             _than.BackColor = AppTheme.Nen;
             _than.AutoScroll = true;
 
-            TaoTabTrangChu();
+            if (_daDangNhap)
+                TaoTabTrangChuSauDangNhap();
+            else
+                TaoTabTrangChu();
+
             TaoTabGioiThieu();
             TaoTabHoTro();
 
@@ -69,6 +95,14 @@ namespace HealthClient.UIToiGian
 
             Controls.Add(_than);
             Controls.Add(_dau);
+
+            if (_daDangNhap)
+            {
+                TaoBangTruotSauDangNhap();
+                GanDongMenuTuDong(_than);
+                GanDongMenuTuDong(_dau);
+                Resize += (_, _) => DongMenuNgay();
+            }
 
             _nhipHoverMuc.Tick += (_, _) =>
             {
@@ -154,7 +188,24 @@ namespace HealthClient.UIToiGian
             _nutDangNhap.Size = new Size(this.Px(118), this.Px(40));
             _nutDangNhap.Click += (_, _) => _shell.HienDangNhap();
 
-            _dau.Controls.AddRange(new Control[] { _logoDau, _tenDau, _nav, _nutDangKy, _nutDangNhap });
+            if (_daDangNhap)
+            {
+                _nutDangKy.Visible = false;
+                _nutDangNhap.Visible = false;
+
+                _nutThongBao = new NutChuongHeader { SoChuaDoc = 2 };
+                _nutThongBao.Click += (_, _) => ChuyenTrangThaiThongBao();
+
+                _nutTaiKhoan = new NutTaiKhoanHeader(_hoTen);
+                _nutTaiKhoan.Click += (_, _) => ChuyenTrangThaiTaiKhoan();
+
+                _dau.Controls.AddRange(new Control[] { _logoDau, _tenDau, _nav, _nutThongBao, _nutTaiKhoan });
+            }
+            else
+            {
+                _dau.Controls.AddRange(new Control[] { _logoDau, _tenDau, _nav, _nutDangKy, _nutDangNhap });
+            }
+
             _dau.Resize += (_, _) => BoTriThanhDau();
             BoTriThanhDau();
         }
@@ -162,17 +213,183 @@ namespace HealthClient.UIToiGian
         private void BoTriThanhDau()
         {
             int pad = this.Px(28);
-            int yNut = (_dau.Height - _nutDangNhap.Height) / 2;
-            _nutDangNhap.Location = new Point(_dau.Width - pad - _nutDangNhap.Width, yNut);
-            _nutDangKy.Location = new Point(_nutDangNhap.Left - this.Px(10) - _nutDangKy.Width, yNut);
+            int gioiHanPhai;
+
+            if (_daDangNhap && _nutThongBao != null && _nutTaiKhoan != null)
+            {
+                int wTaiKhoanLyTuong = _nutTaiKhoan.DoRongLyTuong();
+                int wTaiKhoanMax = Math.Max(this.Px(180), _dau.Width - _tenDau.Right - this.Px(290));
+                int wTaiKhoan = Math.Min(wTaiKhoanLyTuong, wTaiKhoanMax);
+                int hBtn = this.Px(38);
+                int yBtn = (_dau.Height - hBtn) / 2;
+
+                _nutTaiKhoan.Bounds = new Rectangle(_dau.Width - pad - wTaiKhoan, yBtn, wTaiKhoan, hBtn);
+                _nutThongBao.Bounds = new Rectangle(_nutTaiKhoan.Left - this.Px(10) - hBtn, yBtn, hBtn, hBtn);
+                gioiHanPhai = _nutThongBao.Left - this.Px(8);
+            }
+            else
+            {
+                int yNut = (_dau.Height - _nutDangNhap.Height) / 2;
+                _nutDangNhap.Location = new Point(_dau.Width - pad - _nutDangNhap.Width, yNut);
+                _nutDangKy.Location = new Point(_nutDangNhap.Left - this.Px(10) - _nutDangKy.Width, yNut);
+                gioiHanPhai = _nutDangKy.Left - this.Px(8);
+            }
 
             int gioiHanTrai = _tenDau.Right + this.Px(8);
-            int gioiHanPhai = _nutDangKy.Left - this.Px(8);
             int wConLai = Math.Max(this.Px(220), gioiHanPhai - gioiHanTrai);
             int wNav = Math.Min(this.Px(410), wConLai);
             int xLyTuong = (_dau.Width - wNav) / 2;
             int xNav = Math.Clamp(xLyTuong, gioiHanTrai, Math.Max(gioiHanTrai, gioiHanPhai - wNav));
             _nav.SetBounds(xNav, 0, wNav, _dau.Height - 1);
+        }
+
+        private void TaoTabTrangChuSauDangNhap()
+        {
+            _tabTrangChu.Dock = DockStyle.Fill;
+            _tabTrangChu.BackColor = AppTheme.Nen;
+            _trangChuSauDangNhap = new TrangChuSauDangNhapView(_hoTen, _shell.KhoThongBaoHeThong);
+            _trangChuSauDangNhap.BannerHeThong.CheDoCaptureKhongHoatAnh = _shell.CheDoCapture;
+            _trangChuSauDangNhap.YeuCauTinhNangKhoa += ten =>
+            {
+                DongMenuNgay();
+                HopThoaiThongBao.HienKhoaTinhNang(FindForm(), ten);
+            };
+            _trangChuSauDangNhap.YeuCauMoTraCuu += (tuKhoa, nhom) =>
+            {
+                DongMenuNgay();
+                _shell.MoTrangTraCuu(tuKhoa, nhom);
+            };
+            _trangChuSauDangNhap.YeuCauMoKhaoSat += () =>
+            {
+                DongMenuNgay();
+                _shell.MoTrangKhaoSatNhanh();
+            };
+            _trangChuSauDangNhap.YeuCauMoManThongBao += id =>
+            {
+                DongMenuNgay();
+                _shell.MoTrangThongBao(id);
+            };
+            _trangChuSauDangNhap.YeuCauMoKhanCap115 += () =>
+            {
+                DongMenuNgay();
+                _shell.MoHopThoaiKhanCap115();
+            };
+            _tabTrangChu.Controls.Add(_trangChuSauDangNhap);
+        }
+
+        private void TaoBangTruotSauDangNhap()
+        {
+            _bangThongBao = new BangThongBaoTruot(_shell.KhoThongBaoHeThong, hienNutXemTatCa: true);
+            _nutThongBao!.SoChuaDoc = _bangThongBao.SoChuaDoc;
+            _bangThongBao.TrangThaiDocThayDoi += () =>
+            {
+                if (_nutThongBao != null && !IsDisposed)
+                    _nutThongBao.SoChuaDoc = _bangThongBao.SoChuaDoc;
+            };
+            _bangThongBao.YeuCauXemTatCa += () =>
+            {
+                DongMenuNgay();
+                _shell.MoTrangThongBao();
+            };
+            _bangThongBao.YeuCauThuPhatTinAdmin += () =>
+            {
+                DongMenuNgay();
+                _shell.PhatTinAdminThuNghiem();
+            };
+
+            _bangTaiKhoan = new BangTaiKhoanTruot(_hoTen, _tenDangNhap);
+            _bangTaiKhoan.YeuCauTinhNangKhoa += ten => HopThoaiThongBao.HienKhoaTinhNang(FindForm(), ten);
+            _bangTaiKhoan.DangXuatClick += () => _shell.DangXuat();
+
+            Controls.Add(_bangThongBao);
+            Controls.Add(_bangTaiKhoan);
+        }
+
+        private Point ViTriThongBao()
+        {
+            if (_nutThongBao == null || _bangThongBao == null) return Point.Empty;
+            int x = Math.Clamp(_nutThongBao.Right - _bangThongBao.Width, this.Px(12), Math.Max(this.Px(12), Width - _bangThongBao.Width - this.Px(12)));
+            return new Point(x, _dau.Bottom + this.Px(4));
+        }
+
+        private Point ViTriTaiKhoan()
+        {
+            if (_nutTaiKhoan == null || _bangTaiKhoan == null) return Point.Empty;
+            int x = Math.Clamp(_nutTaiKhoan.Right - _bangTaiKhoan.Width, this.Px(12), Math.Max(this.Px(12), Width - _bangTaiKhoan.Width - this.Px(12)));
+            return new Point(x, _dau.Bottom + this.Px(4));
+        }
+
+        private void ChuyenTrangThaiThongBao()
+        {
+            if (_bangThongBao == null) return;
+            _bangTaiKhoan?.Dong(ngayLapTuc: true);
+            if (_bangThongBao.DangMo) _bangThongBao.Dong();
+            else _bangThongBao.Mo(ViTriThongBao());
+        }
+
+        private void ChuyenTrangThaiTaiKhoan()
+        {
+            if (_bangTaiKhoan == null) return;
+            _bangThongBao?.Dong(ngayLapTuc: true);
+            if (_bangTaiKhoan.DangMo) _bangTaiKhoan.Dong();
+            else _bangTaiKhoan.Mo(ViTriTaiKhoan());
+        }
+
+        public void DongMenuNgay()
+        {
+            _bangThongBao?.Dong(ngayLapTuc: true);
+            _bangTaiKhoan?.Dong(ngayLapTuc: true);
+        }
+
+        internal void MoThongBaoNgayChoCapture()
+        {
+            _bangTaiKhoan?.Dong(ngayLapTuc: true);
+            _bangThongBao?.MoNgayChoCapture(ViTriThongBao());
+        }
+
+        internal void MoTaiKhoanNgayChoCapture()
+        {
+            _bangThongBao?.Dong(ngayLapTuc: true);
+            _bangTaiKhoan?.MoNgayChoCapture(ViTriTaiKhoan());
+        }
+
+        internal void ChonTabKhongHieuUng(int chiSo)
+        {
+            DongMenuNgay();
+            chiSo = Math.Clamp(chiSo, 0, 2);
+            _nav.DatChiSoKhongTruot(chiSo);
+            _tabHienTai = chiSo;
+            _tabTrangChu.Visible = chiSo == 0;
+            _tabGioiThieu.Visible = chiSo == 1;
+            _tabHoTro.Visible = chiSo == 2;
+            _than.BackColor = AppTheme.Nen;
+            _than.AutoScroll = !(_daDangNhap && chiSo == 0);
+            _than.AutoScrollMinSize = Size.Empty;
+            _than.AutoScrollPosition = Point.Empty;
+            CanGiuaNoiDung();
+            Application.DoEvents();
+        }
+
+        internal void ChuyenLoaiThongBaoChoCapture(int chiSo)
+        {
+            _bannerHeThongOffline?.ChonLoaiChoCapture(chiSo);
+            _trangChuSauDangNhap?.BannerHeThong.ChonLoaiChoCapture(chiSo);
+        }
+
+        internal IEnumerable<Control> OverlayHienThi()
+        {
+            if (_bangThongBao is { Visible: true }) yield return _bangThongBao;
+            if (_bangTaiKhoan is { Visible: true }) yield return _bangTaiKhoan;
+        }
+
+        private void GanDongMenuTuDong(Control root)
+        {
+            if (root == _nutThongBao || root == _nutTaiKhoan || root == _bangThongBao || root == _bangTaiKhoan)
+                return;
+
+            root.MouseDown += (_, _) => DongMenuNgay();
+            foreach (Control c in root.Controls)
+                GanDongMenuTuDong(c);
         }
 
         private static void BatDoubleBuffer(Control c) =>
@@ -200,6 +417,11 @@ namespace HealthClient.UIToiGian
 
             using (var bWave2 = new SolidBrush(Color.FromArgb(38, 180, 212, 248)))
                 g.FillEllipse(bWave2, -wTong * 0.08f, hTong * 0.74f, wTong * 1.20f, hTong * 0.55f);
+
+            var vungText = new Rectangle(_khungTrangChu.Left, _khungTrangChu.Top, _traiTrangChu.Width + this.Px(16), _khungTrangChu.Height);
+            var vungBanner = (_bannerHeThongOffline != null && _bannerHeThongOffline.NenHienThi) ? _bannerHeThongOffline.Bounds : Rectangle.Empty;
+            var vungHeroImg = new Rectangle(_khungTrangChu.Left + _minhHoa.Left, _khungTrangChu.Top + _minhHoa.Top, _minhHoa.Width, _minhHoa.Height);
+            HoaTietYTeNen.VeNenTrangChuTruocDangNhap(g, wTong, hTong, _tabTrangChu.DpiScale(), vungText, vungBanner, vungHeroImg);
 
             g.Restore(st);
         }
@@ -270,7 +492,7 @@ namespace HealthClient.UIToiGian
                 Image? img = TaiNguyenAnh.Lay("hero_home.png");
                 if (img != null)
                 {
-                    TaiNguyenAnh.VeAnhMemCanh(e.Graphics, "hero_home.png", img, _minhHoa.ClientRectangle, this.Px(36));
+                    TaiNguyenAnh.VeAnhTrongSuot(e.Graphics, img, _minhHoa.ClientRectangle, 1f, fastResize: _shell.DangKeoKichThuoc);
                 }
                 else
                 {
@@ -281,7 +503,16 @@ namespace HealthClient.UIToiGian
 
             _khungTrangChu.Controls.Add(_traiTrangChu);
             _khungTrangChu.Controls.Add(_minhHoa);
+
+            _bannerHeThongOffline = new ThanhThongBaoHeThong(choPhepXemChiTiet: false, _shell.KhoThongBaoHeThong);
+            _bannerHeThongOffline.CheDoCaptureKhongHoatAnh = _shell.CheDoCapture;
+            _bannerHeThongOffline.VeNenCha = (g, _) => VeNenToanTrangChu(g, _bannerHeThongOffline);
+            _bannerHeThongOffline.YeuCauDangNhapDeXemTin += id => _shell.HienDangNhapDeXemThongBao(id);
+            _bannerHeThongOffline.TrangThaiHienThiThayDoi += CanGiuaNoiDung;
+
+            _tabTrangChu.Controls.Add(_bannerHeThongOffline);
             _tabTrangChu.Controls.Add(_khungTrangChu);
+            _bannerHeThongOffline.BringToFront();
         }
 
         private Panel TaoHangMuc(int y)
@@ -965,6 +1196,7 @@ namespace HealthClient.UIToiGian
 
         public void ChonTab(int chiSo)
         {
+            DongMenuNgay();
             chiSo = Math.Clamp(chiSo, 0, 2);
             _nav.ChiSo = chiSo;
 
@@ -974,6 +1206,8 @@ namespace HealthClient.UIToiGian
                 _tabGioiThieu.Visible = chiSo == 1;
                 _tabHoTro.Visible = chiSo == 2;
                 _than.BackColor = AppTheme.Nen;
+                _than.AutoScroll = !(_daDangNhap && chiSo == 0);
+                _than.AutoScrollMinSize = Size.Empty;
                 _than.AutoScrollPosition = Point.Empty;
                 CanGiuaNoiDung();
             }
@@ -994,27 +1228,122 @@ namespace HealthClient.UIToiGian
                 f.AcceptButton = NutMacDinh;
         }
 
-        private void YeuCauDangNhap() =>
+        private void YeuCauDangNhap()
+        {
+            if (_daDangNhap)
+            {
+                ChonTab(0);
+                return;
+            }
             _shell.HienDangNhap("Vui lòng đăng nhập để bắt đầu tra cứu triệu chứng và thuốc.");
+        }
 
         private void CanGiuaNoiDung()
         {
-            Control? khung = _nav.ChiSo switch
+            if (_dangBoTri) return;
+            _dangBoTri = true;
+            try
             {
-                0 => _khungTrangChu,
-                1 => _tabGioiThieu.Controls.Count > 0 ? _tabGioiThieu.Controls[0] : null,
-                _ => _khungHoTro
-            };
-            if (khung == null) return;
+                if (_daDangNhap && _nav.ChiSo == 0)
+                {
+                    if (_than.AutoScroll) _than.AutoScroll = false;
+                    _than.AutoScrollMinSize = Size.Empty;
+                    _than.AutoScrollPosition = Point.Empty;
+                    return;
+                }
+                if (!_than.AutoScroll) _than.AutoScroll = true;
 
-            int leDoc = this.Px(14);
-            int tongCao = khung.Height + leDoc * 2;
-            bool canCuon = tongCao > _than.ClientSize.Height + 2;
-            _than.AutoScrollMinSize = canCuon ? new Size(0, tongCao) : Size.Empty;
+                Control? khung = _nav.ChiSo switch
+                {
+                    0 => _khungTrangChu,
+                    1 => _tabGioiThieu.Controls.Count > 0 ? _tabGioiThieu.Controls[0] : null,
+                    _ => _khungHoTro
+                };
+                if (khung == null) return;
 
-            khung.Left = Math.Max(this.Px(14), (_than.ClientSize.Width - khung.Width) / 2);
-            int yLyTuong = Math.Max(leDoc, (_than.ClientSize.Height - khung.Height) / 2);
-            khung.Top = canCuon ? Math.Min(leDoc, yLyTuong) : yLyTuong;
+                if (!_daDangNhap && _nav.ChiSo == 0)
+                {
+                    int leNgang = this.Px(24);
+                    int wAvail = Math.Max(this.Px(740), _than.ClientSize.Width - leNgang * 2);
+                    int wTarget = Math.Clamp(wAvail, this.Px(740), this.Px(1240));
+                    int wTrai = Math.Clamp((int)(wTarget * 0.45f), this.Px(440), this.Px(510));
+                    int xMh = wTrai + this.Px(14);
+                    int hKhung = (_bannerHeThongOffline != null && _bannerHeThongOffline.NenHienThi)
+                        ? Math.Max(this.Px(476), Math.Min(_khungTrangChu.Height, this.Px(480)))
+                        : _khungTrangChu.Height;
+
+                    var mhNewBounds = new Rectangle(xMh, this.Px(4), Math.Max(this.Px(260), wTarget - xMh), hKhung - this.Px(8));
+                    bool mhChanged = _minhHoa.Bounds != mhNewBounds;
+
+                    if (_khungTrangChu.Width != wTarget || _khungTrangChu.Height != hKhung)
+                        _khungTrangChu.Size = new Size(wTarget, hKhung);
+                    if (_traiTrangChu.Width != wTrai || _traiTrangChu.Height != hKhung)
+                        _traiTrangChu.Size = new Size(wTrai, hKhung);
+                    if (mhChanged)
+                    {
+                        _minhHoa.Bounds = mhNewBounds;
+                        _minhHoa.Invalidate(false);
+                    }
+
+                    if (_bannerHeThongOffline != null && _bannerHeThongOffline.NenHienThi)
+                    {
+                        int wBan = Math.Clamp(_than.ClientSize.Width - leNgang * 2, this.Px(680), wTarget);
+                        int hBan = this.Px(54);
+                        int xBan = Math.Max(leNgang, (_than.ClientSize.Width - wBan) / 2);
+                        int yBan = this.Px(6);
+                        var banRect = new Rectangle(xBan, yBan, wBan, hBan);
+                        if (_bannerHeThongOffline.Bounds != banRect)
+                            _bannerHeThongOffline.Bounds = banRect;
+
+                        int xKhoi = Math.Max(leNgang, (_than.ClientSize.Width - khung.Width) / 2);
+                        int yMinDuoiBanner = _bannerHeThongOffline.Bottom + this.Px(4);
+                        int vungDuoi = Math.Max(0, _than.ClientSize.Height - yMinDuoiBanner);
+                        int yLyTuongOffline = yMinDuoiBanner + (vungDuoi - khung.Height) / 2;
+                        int yKhoi = Math.Max(yMinDuoiBanner, yLyTuongOffline);
+                        int tongCaoOffline = yKhoi + khung.Height + this.Px(4);
+                        bool canCuonOffline = tongCaoOffline > _than.ClientSize.Height + 6;
+                        Size minSz = canCuonOffline ? new Size(0, tongCaoOffline) : Size.Empty;
+                        if (_than.AutoScrollMinSize != minSz)
+                            _than.AutoScrollMinSize = minSz;
+                        if (khung.Left != xKhoi || khung.Top != yKhoi)
+                        {
+                            khung.Location = new Point(xKhoi, yKhoi);
+                            _tabTrangChu.Invalidate(false);
+                        }
+                        return;
+                    }
+                }
+
+                int leDoc = (!_daDangNhap && _nav.ChiSo == 0) ? this.Px(6) : this.Px(14);
+                int tongCao = khung.Height + leDoc * 2;
+                bool canCuon = tongCao > _than.ClientSize.Height + 2;
+                Size minScroll = canCuon ? new Size(0, tongCao) : Size.Empty;
+                if (_than.AutoScrollMinSize != minScroll)
+                    _than.AutoScrollMinSize = minScroll;
+
+                int xNew = Math.Max(this.Px(14), (_than.ClientSize.Width - khung.Width) / 2);
+                int yLyTuong = Math.Max(leDoc, (_than.ClientSize.Height - khung.Height) / 2);
+                int yNew = canCuon ? Math.Min(leDoc, yLyTuong) : yLyTuong;
+                if (khung.Left != xNew || khung.Top != yNew)
+                {
+                    khung.Location = new Point(xNew, yNew);
+                    if (!_daDangNhap && _nav.ChiSo == 0)
+                        _tabTrangChu.Invalidate(false);
+                }
+            }
+            finally
+            {
+                _dangBoTri = false;
+            }
+        }
+
+        private sealed class HeroPanel : Panel
+        {
+            public HeroPanel()
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                         ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            }
         }
 
         private sealed class TransparentGradientLabel : Control
@@ -1031,6 +1360,7 @@ namespace HealthClient.UIToiGian
 
             protected override void OnPaint(PaintEventArgs e)
             {
+                e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                 VeNenTheoCha?.Invoke(e.Graphics, this);
                 TextFormatFlags flags = TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
                     (Centered ? TextFormatFlags.HorizontalCenter | TextFormatFlags.Top : TextFormatFlags.Left | TextFormatFlags.Top);
@@ -1110,6 +1440,7 @@ namespace HealthClient.UIToiGian
             {
                 var g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                 VeNenTheoCha?.Invoke(g, this);
 
                 long elapsed = _dangChay ? _sw.ElapsedMilliseconds : TongMs;
@@ -1154,6 +1485,139 @@ namespace HealthClient.UIToiGian
                     }
                 }
             }
+        }
+
+        private static readonly Font FontBadgeChuong = new("Segoe UI", 7.5F, FontStyle.Bold);
+        private static readonly Font FontAvatarHeader = new("Segoe UI", 8.2F, FontStyle.Bold);
+    }
+
+    internal sealed class NutChuongHeader : Control
+    {
+        private bool _hover, _down;
+        private int _soChuaDoc;
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public int SoChuaDoc
+        {
+            get => _soChuaDoc;
+            set { _soChuaDoc = Math.Max(0, value); Invalidate(); }
+        }
+
+        public NutChuongHeader()
+        {
+            Cursor = Cursors.Hand;
+            BackColor = AppTheme.NenTrang;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; _down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { _down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(AppTheme.NenTrang);
+
+            Color nen = _down ? AppTheme.NenChipHover : _hover ? AppTheme.ChipXanh : Color.FromArgb(248, 250, 252);
+            Color vien = _hover ? AppTheme.Chinh : Color.FromArgb(166, 186, 210);
+            var rect = new RectangleF(1f, 1f, Width - 2.5f, Height - 2.5f);
+            using var path = AppTheme.DuongBoGoc(rect, this.Px(AppTheme.BoGoc));
+            using (var b = new SolidBrush(nen))
+                g.FillPath(b, path);
+            using (var p = new Pen(vien, _hover ? 1.55f : 1.35f))
+                g.DrawPath(p, path);
+
+            int sz = this.Px(18);
+            LucideIcons.Draw(g, LucideIconKind.Bell,
+                new RectangleF((Width - sz) / 2f, (Height - sz) / 2f, sz, sz),
+                _hover ? AppTheme.Chinh : AppTheme.TieuDeMau, 1.9f);
+
+            if (_soChuaDoc > 0)
+            {
+                int d = this.Px(16);
+                var rBadge = new Rectangle(Width - d - this.Px(2), this.Px(2), d, d);
+                using (var bBadge = new SolidBrush(Color.FromArgb(239, 68, 68)))
+                    g.FillEllipse(bBadge, rBadge);
+                using (var pVi = new Pen(AppTheme.NenTrang, 1.5f))
+                    g.DrawEllipse(pVi, rBadge);
+                TextRenderer.DrawText(g, _soChuaDoc > 9 ? "9+" : _soChuaDoc.ToString(),
+                    FontBadge, rBadge, Color.White,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            }
+        }
+
+        private static readonly Font FontBadge = new("Segoe UI", 7.5F, FontStyle.Bold);
+    }
+
+    internal sealed class NutTaiKhoanHeader : Control
+    {
+        private static readonly Font FontAvatar = new("Segoe UI", 8.2F, FontStyle.Bold);
+        private readonly string _hoTen;
+        private readonly string _nhan;
+        private bool _hover, _down;
+
+        public NutTaiKhoanHeader(string hoTen)
+        {
+            _hoTen = hoTen;
+            _nhan = $"Xin chào, {_hoTen}";
+            Font = AppTheme.ChuNut;
+            Cursor = Cursors.Hand;
+            BackColor = AppTheme.NenTrang;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        public int DoRongLyTuong()
+        {
+            int wChu = TextRenderer.MeasureText(_nhan, Font, Size.Empty, TextFormatFlags.NoPrefix).Width;
+            return this.Px(10 + 24 + 8) + wChu + this.Px(6 + 14 + 10);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; _down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { _down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(AppTheme.NenTrang);
+
+            Color nen = _down ? AppTheme.NenChipHover : _hover ? AppTheme.ChipXanh : Color.FromArgb(248, 250, 252);
+            Color vien = _hover ? AppTheme.Chinh : Color.FromArgb(166, 186, 210);
+            var rect = new RectangleF(1f, 1f, Width - 2.5f, Height - 2.5f);
+            using var path = AppTheme.DuongBoGoc(rect, this.Px(AppTheme.BoGoc));
+            using (var b = new SolidBrush(nen))
+                g.FillPath(b, path);
+            using (var p = new Pen(vien, _hover ? 1.55f : 1.35f))
+                g.DrawPath(p, path);
+
+            int padL = this.Px(8);
+            int dAv = this.Px(24);
+            var rAv = new Rectangle(padL, (Height - dAv) / 2, dAv, dAv);
+            using (var bAv = new SolidBrush(AppTheme.Chinh))
+                g.FillEllipse(bAv, rAv);
+            TextRenderer.DrawText(g, BangTaiKhoanTruot.LayChuDau(_hoTen),
+                FontAvatar, rAv, Color.White,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+
+            int szChev = this.Px(14);
+            int xChev = Width - this.Px(10) - szChev;
+            LucideIcons.Draw(g, LucideIconKind.ChevronDown,
+                new RectangleF(xChev, (Height - szChev) / 2f, szChev, szChev),
+                _hover ? AppTheme.Chinh : AppTheme.ChuPhu, 1.9f);
+
+            int xText = rAv.Right + this.Px(8);
+            TextRenderer.DrawText(g, _nhan, Font,
+                new Rectangle(xText, 0, Math.Max(20, xChev - xText - this.Px(4)), Height),
+                _hover ? AppTheme.Chinh : AppTheme.TieuDeMau,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
     }
 }

@@ -13,7 +13,10 @@ public sealed class AuthServiceTcp : IAuthService
     public Task<KetQuaXacThuc> DangNhapAsync(
         string tenDangNhap, string matKhau, CancellationToken token = default)
     {
-        return GuiAsync(AuthCommands.Login, new LoginPayload(tenDangNhap, matKhau), token);
+        return GuiAsync(
+            AuthCommands.Login,
+            new LoginPayload(tenDangNhap, matKhau, Environment.MachineName, Environment.OSVersion.ToString()),
+            token);
     }
 
     public Task<KetQuaXacThuc> DangKyAsync(
@@ -63,6 +66,18 @@ public sealed class AuthServiceTcp : IAuthService
             token);
     }
 
+    public async Task DangXuatAsync(CancellationToken token = default)
+    {
+        if (!TcpClientHelper.Shared.DangNoi) return;
+        try
+        {
+            await TcpClientHelper.Shared.SendAsync(SessionCommands.Logout, null, token, TimeSpan.FromSeconds(2));
+        }
+        catch
+        {
+        }
+    }
+
     private static async Task<KetQuaXacThuc> GuiAsync<TPayload>(
         string command, TPayload payload, CancellationToken token)
     {
@@ -82,7 +97,15 @@ public sealed class AuthServiceTcp : IAuthService
                  response.Status == ErrorCode.BadRequest))
             {
                 return new KetQuaXacThuc(MaKetQua.SaiThongTin,
-                    ThongBao: "Đăng nhập bị từ chối.");
+                    ThongBao: "Tên đăng nhập hoặc mật khẩu không đúng.");
+            }
+
+            if (command == AuthCommands.Register && response.Status == ErrorCode.Conflict)
+            {
+                return new KetQuaXacThuc(MaKetQua.TenDaTonTai,
+                    ThongBao: string.IsNullOrWhiteSpace(response.Message)
+                        ? "Tên đăng nhập hoặc email đã tồn tại."
+                        : response.Message);
             }
 
             if ((command == AuthCommands.ForgotPassword ||
@@ -142,7 +165,7 @@ public sealed class AuthServiceTcp : IAuthService
             return result is null
                 ? new KetQuaXacThuc(MaKetQua.LoiKhac,
                     ThongBao: "Phản hồi thiếu thông tin tài khoản.")
-                : new KetQuaXacThuc(MaKetQua.ThanhCong, HoTen: result.HoTen);
+                : new KetQuaXacThuc(MaKetQua.ThanhCong, HoTen: result.HoTen, VaiTro: result.VaiTro, UserId: result.UserId);
         }
         catch (TimeoutException)
         {
