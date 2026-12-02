@@ -22,7 +22,10 @@ public sealed record UserProfilePayload(
     string? DiUng,
     string? BenhNen,
     string? GhiChu,
-    DateTime? NgayCapNhat);
+    DateTime? NgayCapNhat,
+    string? NhomMau = null,
+    string? ThuocDangDung = null,
+    string? LienHeKhanCap = null);
 
 public sealed record UpdateProfilePayload(
     string HoTen,
@@ -33,7 +36,10 @@ public sealed record UpdateProfilePayload(
     decimal? CanNangKg,
     string? DiUng,
     string? BenhNen,
-    string? GhiChu);
+    string? GhiChu,
+    string? NhomMau = null,
+    string? ThuocDangDung = null,
+    string? LienHeKhanCap = null);
 
 public sealed record SearchHistoryItemPayload(
     long SearchHistoryId,
