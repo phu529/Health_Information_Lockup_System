@@ -11,7 +11,8 @@ namespace HealthClient.UIToiGian
         Chinh,
         Vien,
         Nhat,
-        Chu
+        Chu,
+        DoSang
     }
 
     // Nut Ban 8:
@@ -169,7 +170,10 @@ namespace HealthClient.UIToiGian
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Color nenCha = Parent?.BackColor ?? AppTheme.Nen;
-            g.Clear(nenCha);
+            if (Parent is HealthClient.UI.INenChoCon nenHost)
+                nenHost.VeNenChoCon(g, Bounds);
+            else
+                g.Clear(nenCha);
             if (Width < 4 || Height < 4) return;
 
             bool anXuong = _down && Enabled;
@@ -202,6 +206,19 @@ namespace HealthClient.UIToiGian
                     vien = (anXuong || ht > 0.2f) && Enabled ? AppTheme.ChinhSang : AppTheme.Vien;
                     chu = Enabled ? AppTheme.TieuDeMau : AppTheme.VienDam;
                     vienDay = 1.15f;
+                    break;
+                case KieuNut.DoSang:
+                    {
+                        Color doGoc = Color.FromArgb(239, 68, 68);
+                        Color doHover = Color.FromArgb(220, 38, 38);
+                        Color doNhan = Color.FromArgb(185, 28, 28);
+                        nen = !Enabled ? Color.FromArgb(248, 165, 165)
+                            : anXuong ? doNhan
+                            : AppTheme.Tron(doGoc, doHover, ht);
+                        vien = nen;
+                        chu = Color.White;
+                        vienDay = 1.2f;
+                    }
                     break;
                 default:
                     nen = nenCha;

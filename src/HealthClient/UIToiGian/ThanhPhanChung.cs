@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Drawing.Text;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -24,6 +25,8 @@ namespace HealthClient.UIToiGian
     {
         private static readonly Dictionary<string, Image?> CacheGoc = new(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<(string Ten, int BanKinh), Bitmap?> CacheMo = new();
+        private static readonly Dictionary<(Image Anh, int W, int H, int Alpha), Bitmap> CacheHienThi = new();
+        private static readonly Queue<(Image Anh, int W, int H, int Alpha)> ThuTuCache = new();
 
         public static Image? Lay(string tenFile)
         {
@@ -50,9 +53,89 @@ namespace HealthClient.UIToiGian
         public static void VeAnhMemCanh(Graphics g, Image anh, Rectangle vung, Color nenCha, int banKinhMo = 28) =>
             VeAnhMemCanh(g, null, anh, vung, banKinhMo);
 
+        public static void VeAnhTrongSuot(Graphics g, Image anh, RectangleF vung, float alpha = 1f, bool fastResize = false)
+        {
+            if (vung.Width < 8 || vung.Height < 8) return;
+            float tiLeAnh = anh.Width / (float)anh.Height;
+            float tiLeKhung = vung.Width / vung.Height;
+            float w, h;
+            if (tiLeAnh > tiLeKhung) { w = vung.Width; h = w / tiLeAnh; }
+            else { h = vung.Height; w = h * tiLeAnh; }
+            var dest = new RectangleF(vung.X + (vung.Width - w) / 2f, vung.Y + (vung.Height - h) / 2f, w, h);
+
+            int dw = Math.Max(1, (int)MathF.Round(dest.Width));
+            int dh = Math.Max(1, (int)MathF.Round(dest.Height));
+            int alphaByte = Math.Clamp((int)MathF.Round(alpha * 255f), 0, 255);
+
+            if (fastResize)
+            {
+                g.InterpolationMode = InterpolationMode.Bilinear;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                g.CompositingQuality = CompositingQuality.HighSpeed;
+                if (alphaByte >= 253)
+                {
+                    g.DrawImage(anh, dest, new RectangleF(0, 0, anh.Width, anh.Height), GraphicsUnit.Pixel);
+                }
+                else
+                {
+                    using var iaFast = new ImageAttributes();
+                    iaFast.SetColorMatrix(new ColorMatrix { Matrix33 = alphaByte / 255f }, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+                    g.DrawImage(anh, new[]
+                    {
+                        new PointF(dest.Left, dest.Top),
+                        new PointF(dest.Right, dest.Top),
+                        new PointF(dest.Left, dest.Bottom)
+                    }, new RectangleF(0, 0, anh.Width, anh.Height), GraphicsUnit.Pixel, iaFast);
+                }
+                return;
+            }
+
+            var key = (anh, dw, dh, alphaByte);
+            if (!CacheHienThi.TryGetValue(key, out Bitmap? cached))
+            {
+                cached = new Bitmap(dw, dh, PixelFormat.Format32bppArgb);
+                using (var gc = Graphics.FromImage(cached))
+                {
+                    gc.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    gc.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    gc.CompositingQuality = CompositingQuality.HighQuality;
+                    gc.SmoothingMode = SmoothingMode.AntiAlias;
+                    if (alphaByte >= 253)
+                    {
+                        gc.DrawImage(anh, new Rectangle(0, 0, dw, dh), new Rectangle(0, 0, anh.Width, anh.Height), GraphicsUnit.Pixel);
+                    }
+                    else
+                    {
+                        using var ia = new ImageAttributes();
+                        ia.SetColorMatrix(new ColorMatrix { Matrix33 = alphaByte / 255f }, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+                        gc.DrawImage(anh, new Rectangle(0, 0, dw, dh), 0, 0, anh.Width, anh.Height, GraphicsUnit.Pixel, ia);
+                    }
+                }
+                CacheHienThi[key] = cached;
+                ThuTuCache.Enqueue(key);
+                if (ThuTuCache.Count > 28)
+                {
+                    var oldKey = ThuTuCache.Dequeue();
+                    CacheHienThi.Remove(oldKey);
+                }
+            }
+
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(cached,
+                new Rectangle((int)MathF.Round(dest.X), (int)MathF.Round(dest.Y), dw, dh),
+                new Rectangle(0, 0, dw, dh),
+                GraphicsUnit.Pixel);
+        }
+
         public static void VeAnhMemCanh(Graphics g, string? tenCache, Image anh, Rectangle vung, int banKinhMo = 28)
         {
             if (vung.Width < 16 || vung.Height < 16) return;
+
+            if (banKinhMo <= 0)
+            {
+                VeAnhTrongSuot(g, anh, vung, 1f);
+                return;
+            }
 
             float tiLeAnh = anh.Width / (float)anh.Height;
             float tiLeKhung = vung.Width / (float)vung.Height;
@@ -69,14 +152,12 @@ namespace HealthClient.UIToiGian
             }
             var dest = new RectangleF(vung.X + (vung.Width - w) / 2f, vung.Y + (vung.Height - h) / 2f, w, h);
 
-            if (banKinhMo <= 0)
-            {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(anh, dest);
-                return;
-            }
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.CompositingQuality = CompositingQuality.HighQuality;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            int rSrc = (int)Math.Clamp(MathF.Round(banKinhMo * (anh.Width / Math.Max(1f, w))), 16f, Math.Min(anh.Width, anh.Height) * 0.16f);
+            int rSrc = (int)Math.Clamp(MathF.Round(banKinhMo * (anh.Width / Math.Max(1f, w))), 8f, Math.Min(anh.Width, anh.Height) * 0.12f);
             Image anhVe = anh;
             if (!string.IsNullOrEmpty(tenCache))
             {
@@ -85,13 +166,27 @@ namespace HealthClient.UIToiGian
             else
             {
                 using var tam = TaoBanMo(anh, rSrc);
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(tam, dest);
+                using var ia = new ImageAttributes();
+                ia.SetWrapMode(WrapMode.TileFlipXY);
+                g.DrawImage(tam, new[]
+                {
+                    new PointF(dest.Left, dest.Top),
+                    new PointF(dest.Right, dest.Top),
+                    new PointF(dest.Left, dest.Bottom)
+                }, new RectangleF(0, 0, tam.Width, tam.Height), GraphicsUnit.Pixel, ia);
                 return;
             }
 
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.DrawImage(anhVe, dest);
+            using (var ia = new ImageAttributes())
+            {
+                ia.SetWrapMode(WrapMode.TileFlipXY);
+                g.DrawImage(anhVe, new[]
+                {
+                    new PointF(dest.Left, dest.Top),
+                    new PointF(dest.Right, dest.Top),
+                    new PointF(dest.Left, dest.Bottom)
+                }, new RectangleF(0, 0, anhVe.Width, anhVe.Height), GraphicsUnit.Pixel, ia);
+            }
         }
 
         private static Bitmap LayHoacTaoMo(string tenCache, Image goc, int rSrc)
@@ -235,9 +330,10 @@ namespace HealthClient.UIToiGian
         }
     }
 
-    // Cot minh hoa ben trai cua Dang nhap & Dang ky Ban 9:
-    //  - Sua triet de cat net chu "quy" trong "Suc khoe la tai san quy gia nhat" (tang hCau = 40px, bo NoPadding).
-    internal sealed class BrandPanel : Panel
+    // Cot minh hoa ben trai cua Dang nhap & Dang ky Ban 10:
+    //  - Ho tro nen lien mach dong bo cung ben phai (INenChoCon), nut Trang chu dang pill gon khong tao o trang lech
+    //  - Dung anh vector trong suot do phan giai cao khong lam mo canh.
+    internal sealed class BrandPanel : Panel, HealthClient.UI.INenChoCon
     {
         private const string CauBatBuoc = "Sức khỏe là tài sản quý giá nhất";
 
@@ -246,23 +342,47 @@ namespace HealthClient.UIToiGian
         private (LucideIconKind Icon, Color Mau, Color Nen, string Chu)[] _danhSachY = Array.Empty<(LucideIconKind, Color, Color, string)>();
         private string? _khauHieuPhu;
 
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public Action<Graphics, Control>? VeNenChung { get; set; }
+
         public event EventHandler? QuayVeClick;
 
         public BrandPanel()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            BackColor = AppTheme.NenGradTren;
+            BackColor = AppTheme.Nen;
 
-            _nutVe.Kieu = KieuNut.Chu;
-            _nutVe.CanTrai = true;
+            _nutVe.Kieu = KieuNut.Vien;
+            _nutVe.BanKinhBo = 8;
             _nutVe.LucideIcon = LucideIconKind.ArrowLeft;
             _nutVe.Text = "Trang chủ";
-            _nutVe.Font = AppTheme.ChuMuc;
-            _nutVe.MauChuTuyChinh = AppTheme.Chu;
-            _nutVe.Bounds = new Rectangle(this.Px(22), this.Px(14), this.Px(146), this.Px(36));
+            _nutVe.Font = AppTheme.ChuNhoDam;
+            _nutVe.MauChuTuyChinh = AppTheme.Chinh;
+            _nutVe.Bounds = new Rectangle(this.Px(20), this.Px(14), this.Px(124), this.Px(34));
             _nutVe.Click += (_, e) => QuayVeClick?.Invoke(this, e);
             Controls.Add(_nutVe);
+        }
+
+        public void VeNenChoCon(Graphics g, Rectangle vungCon)
+        {
+            GraphicsState st = g.Save();
+            g.TranslateTransform(-vungCon.X, -vungCon.Y);
+            VeNenToanCot(g);
+            g.Restore(st);
+        }
+
+        private void VeNenToanCot(Graphics g)
+        {
+            if (VeNenChung != null)
+            {
+                VeNenChung(g, this);
+                return;
+            }
+            using var bg = new LinearGradientBrush(
+                new Rectangle(0, 0, Math.Max(1, Width), Math.Max(1, Height)),
+                Color.FromArgb(247, 250, 254), Color.FromArgb(231, 241, 253), LinearGradientMode.Vertical);
+            g.FillRectangle(bg, ClientRectangle);
         }
 
         public void DatCheDo(
@@ -281,19 +401,13 @@ namespace HealthClient.UIToiGian
             base.OnPaint(e);
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
-            using (var bg = new LinearGradientBrush(
-                       new Rectangle(0, 0, Math.Max(1, Width), Math.Max(1, Height)),
-                       AppTheme.NenGradTren, AppTheme.NenGradDuoi, LinearGradientMode.Vertical))
-                g.FillRectangle(bg, ClientRectangle);
+            VeNenToanCot(g);
 
-            using (var bSong = new SolidBrush(Color.FromArgb(24, AppTheme.XanhPhu)))
-                g.FillEllipse(bSong, -this.Px(90), Height - this.Px(240), Width + this.Px(180), this.Px(320));
-
-            int pad = this.Px(18);
+            int pad = this.Px(22);
             int wNoiDung = Math.Max(80, Width - pad * 2);
 
-            // Tang vung ve cau khau hieu len 40px de duoi chu "y" va dau sac chu "quy" KHONG bao gio bi cat
             int szTim = this.Px(18);
             int gapTim = this.Px(8);
             Size szCau = TextRenderer.MeasureText(g, CauBatBuoc, AppTheme.KhauHieuLon, Size.Empty, TextFormatFlags.NoPrefix);
@@ -301,29 +415,60 @@ namespace HealthClient.UIToiGian
             int yCau = Height - this.Px(16) - hCau;
 
             bool hienY = _danhSachY.Length > 0 && Height >= this.Px(480);
-            int hDongY = this.Px(40);
-            int khoiY = hienY ? (_danhSachY.Length * hDongY + this.Px(12)) : 0;
+            int hDongY = this.Px(38);
+            int khoiY = hienY ? (_danhSachY.Length * hDongY + this.Px(14)) : 0;
 
             bool hienPhu = !hienY && !string.IsNullOrEmpty(_khauHieuPhu) && Height >= this.Px(480);
             int hPhu = hienPhu ? this.Px(28) : 0;
 
-            int topAnh = this.Px(56);
-            int duoiAnh = yCau - khoiY - hPhu - this.Px(8);
-            int hAnh = Math.Max(this.Px(150), duoiAnh - topAnh);
-            var vungAnh = new Rectangle(pad, topAnh, wNoiDung, hAnh);
+            int topAnh = this.Px(58);
+            int duoiAnh = yCau - khoiY - hPhu - this.Px(10);
+            int hAnhMax = Math.Max(this.Px(160), duoiAnh - topAnh);
 
             string tenAnh = _cheDo == KieuMinhHoa.DangNhap ? "auth_login.png" : "auth_register.png";
             Image? anh = TaiNguyenAnh.Lay(tenAnh);
             if (anh != null)
             {
-                TaiNguyenAnh.VeAnhMemCanh(g, tenAnh, anh, vungAnh, this.Px(32));
+                // Can giua hoan hao trong cot ben trai, giu ty le can bang dong nhat giua Dang nhap va Dang ky
+                int wKhungAnh = hienY
+                    ? Math.Min(wNoiDung, this.Px(428))
+                    : Math.Min(wNoiDung, this.Px(436));
+                int hKhungAnh = hienY
+                    ? Math.Min(hAnhMax, this.Px(330))
+                    : Math.Min(hAnhMax, this.Px(420));
+
+                float tiLeAnh = anh.Width / (float)anh.Height;
+                float tiLeKhung = wKhungAnh / (float)Math.Max(1, hKhungAnh);
+                int wAnhDraw, hAnhDraw;
+                if (tiLeAnh > tiLeKhung)
+                {
+                    wAnhDraw = wKhungAnh;
+                    hAnhDraw = (int)Math.Round(wAnhDraw / tiLeAnh);
+                }
+                else
+                {
+                    hAnhDraw = hKhungAnh;
+                    wAnhDraw = (int)Math.Round(hAnhDraw * tiLeAnh);
+                }
+
+                // Can giua tuyet doi theo chieu ngang cua Panel ben trai (khong phai ca man hinh)
+                int xAnhDraw = (Width - wAnhDraw) / 2;
+                int yAnhDraw = topAnh + Math.Max(0, (hAnhMax - hAnhDraw) / 2);
+                var vungAnh = new Rectangle(xAnhDraw, yAnhDraw, wAnhDraw, hAnhDraw);
+                bool dangKeo = FindForm() is FrmVo fv && fv.DangKeoKichThuoc;
+                TaiNguyenAnh.VeAnhTrongSuot(g, anh, vungAnh, 1f, fastResize: dangKeo);
             }
             else
             {
-                using var p = AppTheme.DuongBoGoc(vungAnh, this.Px(10));
+                using var p = AppTheme.DuongBoGoc(new Rectangle(pad, topAnh, wNoiDung, hAnhMax), this.Px(10));
                 using var b = new SolidBrush(AppTheme.ChipXanh);
                 g.FillPath(b, p);
             }
+
+            int tongCau = Math.Min(wNoiDung, szTim + gapTim + szCau.Width);
+            int xCau = pad + Math.Max(0, (wNoiDung - tongCau) / 2);
+            var vungCauAnToan = new Rectangle(xCau - this.Px(8), yCau - this.Px(4), tongCau + this.Px(16), hCau + this.Px(10));
+            HoaTietYTeNen.VeNenXacThucTrai(g, Width, Height, this.DpiScale(), vungCauAnToan);
 
             if (hienY)
             {
@@ -361,8 +506,6 @@ namespace HealthClient.UIToiGian
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
 
-            int tongCau = Math.Min(wNoiDung, szTim + gapTim + szCau.Width);
-            int xCau = pad + Math.Max(0, (wNoiDung - tongCau) / 2);
             LucideIcons.Draw(g, LucideIconKind.HeartPulse,
                 new RectangleF(xCau, yCau + (hCau - szTim) / 2f, szTim, szTim), AppTheme.Chinh, 1.85f);
             TextRenderer.DrawText(g, CauBatBuoc, AppTheme.KhauHieuLon,
@@ -482,6 +625,144 @@ namespace HealthClient.UIToiGian
         {
             e.Graphics.Clear(BackColor);
             ChuThoang.Ve(e.Graphics, Text, Font, ClientRectangle, ForeColor, GianDongPx, GianDoanPx);
+        }
+    }
+
+    /// <summary>
+    /// Hoa tiet y te flat-vector (tu bo Assets do phan giai cao) troi lo lung o ria ngoai an toan,
+    /// TUYET DOI KHONG nam sau chu hoac o nhap lieu.
+    /// </summary>
+    internal static class HoaTietYTeNen
+    {
+        private static Color Alpha(Color c, int a) => Color.FromArgb(Math.Clamp(a, 0, 255), c.R, c.G, c.B);
+
+        private static void VeSpriteLoLung(Graphics g, string assetName, RectangleF rect, float alpha, params Rectangle[] vungCamDeLen)
+        {
+            if (rect.Width < 12 || rect.Height < 12) return;
+            foreach (var cam in vungCamDeLen)
+            {
+                if (!cam.IsEmpty && cam.IntersectsWith(Rectangle.Ceiling(rect)))
+                    return;
+            }
+            Image? img = TaiNguyenAnh.Lay(assetName);
+            if (img != null)
+                TaiNguyenAnh.VeAnhTrongSuot(g, img, rect, alpha);
+        }
+
+        public static void VeNenTrangChuTruocDangNhap(Graphics g, int w, int h, float s, params Rectangle[] vungCam)
+        {
+            if (w < 400 || h < 300) return;
+
+            VeLuoiCham(g, 18 * s, 18 * s, 4, 3, 11 * s, 2.2f * s, Alpha(AppTheme.ChinhSang, 24));
+            VeLuoiCham(g, w - 68 * s, h - 48 * s, 4, 3, 11 * s, 2.2f * s, Alpha(AppTheme.Phu, 24));
+
+            // Cac vat lieu tach roi bay o ria ngoai rong (ngoai vung chu & hinh chinh)
+            VeSpriteLoLung(g, "motif_heart.png", new RectangleF(14 * s, h - 66 * s, 46 * s, 40 * s), 0.36f, vungCam);
+            VeSpriteLoLung(g, "motif_leaf.png", new RectangleF(18 * s, h * 0.44f, 38 * s, 38 * s), 0.32f, vungCam);
+            VeSpriteLoLung(g, "motif_pills.png", new RectangleF(w - 64 * s, 16 * s, 46 * s, 54 * s), 0.38f, vungCam);
+            VeSpriteLoLung(g, "motif_shield_ic.png", new RectangleF(w * 0.46f, 12 * s, 36 * s, 42 * s), 0.28f, vungCam);
+            VeSpriteLoLung(g, "motif_book.png", new RectangleF(w - 72 * s, h * 0.48f, 52 * s, 38 * s), 0.30f, vungCam);
+        }
+
+        public static void VeNenXacThucTrai(Graphics g, int w, int h, float s, params Rectangle[] vungCam)
+        {
+            if (w < 220 || h < 260) return;
+            VeLuoiCham(g, w - 58 * s, 22 * s, 3, 3, 10 * s, 2.0f * s, Alpha(AppTheme.ChinhSang, 26));
+            VeSpriteLoLung(g, "motif_leaf.png", new RectangleF(16 * s, h - 62 * s, 34 * s, 34 * s), 0.30f, vungCam);
+            VeSpriteLoLung(g, "motif_heart.png", new RectangleF(w - 72 * s, h - 62 * s, 36 * s, 30 * s), 0.32f, vungCam);
+        }
+
+        public static void VeNenXacThucPhai(Graphics g, int w, int h, float s, params Rectangle[] vungCam)
+        {
+            if (w < 280 || h < 260) return;
+            VeLuoiCham(g, 18 * s, 20 * s, 3, 3, 10 * s, 2.0f * s, Alpha(AppTheme.ChinhSang, 24));
+            VeLuoiCham(g, w - 58 * s, h - 46 * s, 3, 3, 10 * s, 2.0f * s, Alpha(AppTheme.Phu, 24));
+
+            // Cac bieu tuong troi lo lung o cac goc ngoai TheForm — TUYET DOI tranh de sau chu
+            VeSpriteLoLung(g, "motif_shield_ic.png", new RectangleF(w - 64 * s, 24 * s, 44 * s, 50 * s), 0.38f, vungCam);
+            VeSpriteLoLung(g, "motif_steth.png", new RectangleF(w - 66 * s, h - 98 * s, 46 * s, 64 * s), 0.34f, vungCam);
+            VeSpriteLoLung(g, "motif_pills.png", new RectangleF(18 * s, h - 84 * s, 44 * s, 56 * s), 0.36f, vungCam);
+            VeSpriteLoLung(g, "motif_book.png", new RectangleF(18 * s, 24 * s, 52 * s, 40 * s), 0.32f, vungCam);
+            VeSpriteLoLung(g, "motif_leaf.png", new RectangleF(w - 58 * s, h * 0.45f, 38 * s, 38 * s), 0.30f, vungCam);
+            VeSpriteLoLung(g, "motif_firstaid.png", new RectangleF(18 * s, h * 0.44f, 48 * s, 36 * s), 0.28f, vungCam);
+        }
+
+        private static void VeLuoiCham(Graphics g, float x0, float y0, int cols, int rows, float step, float d, Color c)
+        {
+            using var b = new SolidBrush(c);
+            for (int r = 0; r < rows; r++)
+                for (int col = 0; col < cols; col++)
+                    g.FillEllipse(b, x0 + col * step, y0 + r * step, d, d);
+        }
+
+        private static void VeDauCongNho(Graphics g, float cx, float cy, float size, float stroke, Color c)
+        {
+            float half = size / 2f;
+            using var p = new Pen(c, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(p, cx - half, cy, cx + half, cy);
+            g.DrawLine(p, cx, cy - half, cx, cy + half);
+        }
+
+        private static void VeDauCongYTe(Graphics g, float x, float y, float sz, float stroke, Color c)
+        {
+            float r = sz * 0.24f;
+            using var path = AppTheme.DuongBoGoc(new RectangleF(x, y, sz, sz), r);
+            using var p = new Pen(c, stroke);
+            g.DrawPath(p, path);
+
+            float cx = x + sz / 2f, cy = y + sz / 2f, arm = sz * 0.26f;
+            using var pCross = new Pen(c, stroke * 1.15f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(pCross, cx - arm, cy, cx + arm, cy);
+            g.DrawLine(pCross, cx, cy - arm, cx, cy + arm);
+        }
+
+        private static void VeKhienYTe(Graphics g, float x, float y, float sz, float stroke, Color lineC, Color fillC)
+        {
+            var pts = new[]
+            {
+                new PointF(x + sz * 0.50f, y),
+                new PointF(x + sz * 0.92f, y + sz * 0.16f),
+                new PointF(x + sz * 0.86f, y + sz * 0.62f),
+                new PointF(x + sz * 0.50f, y + sz),
+                new PointF(x + sz * 0.14f, y + sz * 0.62f),
+                new PointF(x + sz * 0.08f, y + sz * 0.16f),
+            };
+            using var path = new GraphicsPath();
+            path.AddClosedCurve(pts, 0.22f);
+            using (var b = new SolidBrush(fillC)) g.FillPath(b, path);
+            using (var p = new Pen(lineC, stroke)) g.DrawPath(p, path);
+
+            float cx = x + sz * 0.5f, cy = y + sz * 0.46f, arm = sz * 0.2f;
+            using var pCross = new Pen(lineC, stroke * 1.1f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(pCross, cx - arm, cy, cx + arm, cy);
+            g.DrawLine(pCross, cx, cy - arm, cx, cy + arm);
+        }
+
+        private static void VeVienThuoc(Graphics g, float x, float y, float w, float stroke, float angleDeg, Color c)
+        {
+            float h = w * 0.48f;
+            GraphicsState st = g.Save();
+            g.TranslateTransform(x + w / 2f, y + h / 2f);
+            g.RotateTransform(angleDeg);
+            var r = new RectangleF(-w / 2f, -h / 2f, w, h);
+            using var path = AppTheme.DuongBoGoc(r, h * 0.48f);
+            using var p = new Pen(c, stroke);
+            g.DrawPath(p, path);
+            g.DrawLine(p, 0, -h / 2f, 0, h / 2f);
+            g.Restore(st);
+        }
+
+        private static void VeOngNgheNho(Graphics g, float x, float y, float sz, float stroke, Color c)
+        {
+            using var p = new Pen(c, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawArc(p, x, y, sz * 0.62f, sz * 0.55f, 0, 180);
+            g.DrawBezier(p,
+                new PointF(x + sz * 0.31f, y + sz * 0.55f),
+                new PointF(x + sz * 0.31f, y + sz * 0.92f),
+                new PointF(x + sz * 0.85f, y + sz * 0.95f),
+                new PointF(x + sz * 0.85f, y + sz * 0.62f));
+            float r = sz * 0.14f;
+            g.DrawEllipse(p, x + sz * 0.85f - r, y + sz * 0.50f - r, r * 2f, r * 2f);
         }
     }
 }

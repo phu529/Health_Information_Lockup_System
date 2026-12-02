@@ -65,6 +65,7 @@ namespace HealthClient.UIToiGian
 
             _nhip.Tick += (_, _) =>
             {
+                if (IsDisposed) { _nhip.Stop(); return; }
                 float t = Math.Clamp(_dongHo.ElapsedMilliseconds / (float)ThoiGianTickMs, 0f, 1f);
                 _tienDoTick = AppTheme.EaseOutCubic(t);
                 if (t >= 1f) _nhip.Stop();
@@ -262,7 +263,7 @@ namespace HealthClient.UIToiGian
 
                 TextRenderer.DrawText(g, Text, Font,
                     new Rectangle(xStart, 0, Math.Max(10, Width - xStart), Height), ForeColor,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 _ = szChu;
                 return;
             }

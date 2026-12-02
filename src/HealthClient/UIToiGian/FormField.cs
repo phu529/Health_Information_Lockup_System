@@ -158,8 +158,11 @@ namespace HealthClient.UIToiGian
             set
             {
                 string v = value ?? string.Empty;
+                bool doiTrangThai = _coLoi != (v.Length > 0);
                 _coLoi = v.Length > 0;
                 _loi.Text = v;
+                if (doiTrangThai && _thuGon)
+                    BoTri();
                 Invalidate();
             }
         }
@@ -181,17 +184,18 @@ namespace HealthClient.UIToiGian
 
         private void BoTri()
         {
-            int yKhung = _gon ? 0 : this.Px(_thuGon ? 26 : 28);
-            int hKhung = this.Px(44);
-            int gapLoi = _gon ? 0 : this.Px(3);
-            int hLoi = _gon ? 0 : this.Px(24);
+            int yKhung = _gon ? 0 : this.Px(_thuGon ? 22 : 28);
+            int hKhung = this.Px(_thuGon ? 40 : 44);
+            bool hienDongLoi = !_gon && (!_thuGon || _coLoi);
+            int gapLoi = hienDongLoi ? this.Px(_thuGon ? 3 : 3) : 0;
+            int hLoi = hienDongLoi ? this.Px(_thuGon ? 21 : 24) : 0;
             int hTong = _gon ? hKhung : (yKhung + hKhung + gapLoi + hLoi);
 
             if (Height != hTong) { Height = hTong; return; }
 
             _vungKhung = new Rectangle(0, yKhung, Width, hKhung);
-            _loi.Visible = !_gon;
-            _loi.SetBounds(0, yKhung + hKhung + gapLoi, Width, hLoi);
+            _loi.Visible = hienDongLoi;
+            _loi.SetBounds(0, yKhung + hKhung + gapLoi, Width, Math.Max(1, hLoi));
 
             int padTrai = this.Px(12);
             int trai = _iconTrai != LucideIconKind.None ? this.Px(12) + this.Px(18) + this.Px(10) : padTrai;
