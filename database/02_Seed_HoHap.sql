@@ -1,17 +1,25 @@
--- =========================================================================
+﻿-- =========================================================================
 -- SCRIPT GỘP TOÀN BỘ SEED DATA: NHÓM BỆNH HÔ HẤP CHO HỆ THỐNG TRA CỨU SỨC KHỎE
 -- =========================================================================
 
+USE HealthInfoDB;
+GO
+
 -- 1. Thêm danh mục chuyên khoa Hô hấp
-INSERT INTO `dbo`.`Categories` (`CategoryID`, `TenDanhMuc`, `MoTa`, `IsActive`) VALUES
+SET IDENTITY_INSERT [dbo].[Categories] ON;
+INSERT INTO [dbo].[Categories] ([CategoryID], [TenDanhMuc], [MoTa], [IsActive]) VALUES
 (1, N'Bệnh Hô Hấp', N'Các bệnh lý liên quan đến đường hô hấp trên và dưới như mũi, họng, phế quản và phổi.', 1);
+SET IDENTITY_INSERT [dbo].[Categories] OFF;
 
 -- 2. Thêm tài khoản quản trị mẫu (dùng cho trường NguoiCapNhat)
-INSERT INTO `dbo`.`Users` (`UserID`, `TenDangNhap`, `MatKhauBam`, `Salt`, `HoTen`, `VaiTro`) VALUES
-(1, 'admin_content', 'dummy_hash_string_64_chars_length_for_testing_purposes_abc123', 'dummy_salt_32_chars', N'Nguyễn Quản Trị Nội Dung', 'ContentAdmin');
+SET IDENTITY_INSERT [dbo].[Users] ON;
+INSERT INTO [dbo].[Users] ([UserID], [TenDangNhap], [MatKhauBam], [Salt], [HoTen], [Email], [VaiTro]) VALUES
+(1, 'admin_content', N'WCgMYo1pkpaY05uNM6vSU3zf+hVr8DKZRBgWafehioQ=', N'4OP1BcgnJlJpSB06g+otzg==', N'Nguyễn Quản Trị Nội Dung', N'admin_content@health.local', 'ContentAdmin');
+SET IDENTITY_INSERT [dbo].[Users] OFF;
 
 -- 3. Thêm toàn bộ các triệu chứng thuộc hệ hô hấp (SymptomID từ 1 đến 15)
-INSERT INTO `dbo`.`Symptoms` (`SymptomID`, `TenTrieuChung`, `MoTa`, `Nguon`, `IsActive`) VALUES
+SET IDENTITY_INSERT [dbo].[Symptoms] ON;
+INSERT INTO [dbo].[Symptoms] ([SymptomID], [TenTrieuChung], [MoTa], [Nguon], [IsActive]) VALUES
 (1, N'Sốt cao', N'Nhiệt độ cơ thể tăng cao trên 38.5 độ C, kèm theo cảm giác ớn lạnh.', N'Bộ Y tế', 1),
 (2, N'Ho khan, ho có đờm', N'Tình trạng ho kéo dài, có thể kèm theo đờm trắng hoặc vàng xanh.', N'WHO', 1),
 (3, N'Khó thở, thở khò khè', N'Cảm giác hụt hơi, thở ngắn, phát ra tiếng rít khi thở ra hoặc hít vào.', N'Bệnh viện Chợ Rẫy', 1),
@@ -27,9 +35,11 @@ INSERT INTO `dbo`.`Symptoms` (`SymptomID`, `TenTrieuChung`, `MoTa`, `Nguon`, `Is
 (13, N'Khàn tiếng, mất tiếng', N'Tổn thương dây thanh quản gây thay đổi âm sắc giọng nói.', N'Bộ Y tế', 1),
 (14, N'Tức ngực, khó thở khi gắng sức', N'Khó thở tăng lên rõ rệt khi vận động mạnh hoặc leo cầu thang.', N'Bệnh viện Tâm Anh', 1),
 (15, N'Sụt cân không rõ nguyên nhân', N'Giảm cân nhanh trong thời gian ngắn do bệnh lý mạn tính tiêu hao.', N'WHO', 1);
+SET IDENTITY_INSERT [dbo].[Symptoms] OFF;
 
 -- 4. Thêm toàn bộ 13 Bệnh lý Hô hấp (DiseaseID từ 1 đến 13)
-INSERT INTO `dbo`.`Diseases` (`DiseaseID`, `CategoryID`, `TenBenh`, `MaICD`, `TongQuan`, `NguyenNhan`, `PhongNgua`, `CanhBao`, `MucDoPhoBien`, `Nguon`, `NgayTruyCap`, `IsPublished`, `NguoiCapNhat`) VALUES
+SET IDENTITY_INSERT [dbo].[Diseases] ON;
+INSERT INTO [dbo].[Diseases] ([DiseaseID], [CategoryID], [TenBenh], [MaICD], [TongQuan], [NguyenNhan], [PhongNgua], [CanhBao], [MucDoPhoBien], [Nguon], [NgayTruyCap], [IsPublished], [NguoiCapNhat]) VALUES
 (1, 1, N'Cảm cúm', 'J11', 
  N'Cảm cúm là bệnh nhiễm trùng đường hô hấp cấp tính do virus cúm gây ra, lây lan dễ dàng qua đường không khí khi người bệnh ho hoặc hắt hơi.', 
  N'Do các chủng virus cúm A, cúm B hoặc cúm C xâm nhập qua đường hô hấp.', 
@@ -120,9 +130,10 @@ INSERT INTO `dbo`.`Diseases` (`DiseaseID`, `CategoryID`, `TenBenh`, `MaICD`, `To
  N'Hạn chế nói to, uống nhiều nước ấm, tránh hút thuốc lá và uống rượu bia.', 
  N'Có thể gây khó thở thanh quản cấp ở trẻ nhỏ (cần cấp cứu kịp thời).', 
  N'Thường gặp', N'Bộ Y tế', '2026-03-04', 1, 1);
+SET IDENTITY_INSERT [dbo].[Diseases] OFF;
 
 -- 5. Thêm toàn bộ liên kết Bệnh lý với Triệu chứng (DiseaseSymptoms)
-INSERT INTO `dbo`.`DiseaseSymptoms` (`DiseaseID`, `SymptomID`, `MoTa`, `MucDoLienQuan`, `Nguon`, `NgayTruyCap`) VALUES
+INSERT INTO [dbo].[DiseaseSymptoms] ([DiseaseID], [SymptomID], [MoTa], [MucDoLienQuan], [Nguon], [NgayTruyCap]) VALUES
 -- Cảm cúm (DiseaseID = 1)
 (1, 1, N'Sốt cao đột ngột từ 38-39 độ C', 4, N'Bộ Y tế', '2026-03-01'),
 (1, 2, N'Ho khan hoặc ho ít đờm', 3, N'Bộ Y tế', '2026-03-01'),
@@ -184,7 +195,8 @@ INSERT INTO `dbo`.`DiseaseSymptoms` (`DiseaseID`, `SymptomID`, `MoTa`, `MucDoLie
 (13, 7, N'Cảm giác khô rát, vướng ở cổ họng', 3, N'Bộ Y tế', '2026-03-04');
 
 -- 6. Thêm toàn bộ các loại thuốc tham khảo từ FPT Long Châu và Pharmacity (MedicineID từ 1 đến 12)
-INSERT INTO `dbo`.`Medicines` (`MedicineID`, `TenThuoc`, `HoatChat`, `DangBaoChe`, `ChiDinh`, `ChongChiDinh`, `TacDungPhu`, `CanHao`, `CanKeDon`, `Nguon`, `NgayTruyCap`, `IsActive`) VALUES
+SET IDENTITY_INSERT [dbo].[Medicines] ON;
+INSERT INTO [dbo].[Medicines] ([MedicineID], [TenThuoc], [HoatChat], [DangBaoChe], [ChiDinh], [ChongChiDinh], [TacDungPhu], [CanhBao], [CanKeDon], [Nguon], [NgayTruyCap], [IsActive]) VALUES
 (1, N'Paracetamol 500mg', N'Paracetamol (Acetaminophen)', N'Viên nén', N'Giảm đau, hạ sốt từ nhẹ đến trung bình.', N'Mẫn cảm với Paracetamol, suy gan nặng.', NULL, NULL, 0, N'Nhà thuốc FPT Long Châu', '2026-03-01', 1),
 (2, N'Decolgen Forte', N'Paracetamol, Phenylephrine HCl, Chlorpheniramine maleate', N'Viên nén dài', N'Điều trị các triệu chứng cảm lạnh, nghẹt mũi, sổ mũi, sốt và đau đầu.', N'Quá mẫn với thành phần thuốc, cao huyết áp nặng, bệnh mạch vành.', NULL, NULL, 0, N'Nhà thuốc Pharmacity', '2026-03-01', 1),
 (3, N'Acetylcystein 200mg', N'Acetylcystein', N'Thuốc bột sủi bọt', N'Thuốc tiêu chất nhầy trong các bệnh viêm phế quản cấp và mạn tính.', N'Tiền sử loét dạ dày, trẻ em dưới 2 tuổi.', NULL, NULL, 0, N'Nhà thuốc FPT Long Châu', '2026-03-02', 1),
@@ -197,9 +209,10 @@ INSERT INTO `dbo`.`Medicines` (`MedicineID`, `TenThuoc`, `HoatChat`, `DangBaoChe
 (10, N'Augmentin 1g', N'Amoxicillin / Acid Clavulanic', N'Viên nén bao phim', N'Kháng sinh điều trị các nhiễm khuẩn đường hô hấp do vi khuẩn nhạy cảm.', N'Dị ứng với kháng sinh nhóm Penicillin hoặc Cephalosporin.', NULL, NULL, 1, N'Nhà thuốc FPT Long Châu', '2026-03-04', 1),
 (11, N'Medrol 16mg', N'Methylprednisolon', N'Viên nén', N'Kháng viêm mạnh, ức chế miễn dịch trong các đợt cấp hen hoặc viêm phế quản nặng.', N'Nhiễm nấm toàn thân, loét dạ dày tá tràng đang tiến triển.', NULL, NULL, 1, N'Nhà thuốc Pharmacity', '2026-03-04', 1),
 (12, N'Rhinathiol Promethazine', N'Carbocisteine, Promethazine', N'Siro ho', N'Trị ho khan, ho có đờm, viêm đường hô hấp kèm tiết dịch nhầy.', N'Trẻ em dưới 2 tuổi, suy hô hấp.', NULL, NULL, 0, N'Nhà thuốc FPT Long Châu', '2026-03-04', 1);
+SET IDENTITY_INSERT [dbo].[Medicines] OFF;
 
 -- 7. Thêm toàn bộ liên kết Bệnh lý với Thuốc tham khảo (DiseaseMedicines)
-INSERT INTO `dbo`.`DiseaseMedicines` (`DiseaseID`, `MedicineID`, `GhiChu`, `Nguon`, `NgayTruyCap`) VALUES
+INSERT INTO [dbo].[DiseaseMedicines] ([DiseaseID], [MedicineID], [GhiChu], [Nguon], [NgayTruyCap]) VALUES
 -- Cảm cúm (DiseaseID = 1)
 (1, 1, N'Uống 1 viên/lần khi sốt cao trên 38.5 độ C, cách nhau từ 4-6 tiếng. Mua tại FPT Long Châu.', N'FPT Long Châu', '2026-03-01'),
 (1, 2, N'Uống 1 viên x 3 lần/ngày sau khi ăn giúp giảm nghẹt mũi và đau đầu. Mua tại Pharmacity.', N'Pharmacity', '2026-03-01'),
@@ -209,7 +222,7 @@ INSERT INTO `dbo`.`DiseaseMedicines` (`DiseaseID`, `MedicineID`, `GhiChu`, `Nguo
 (2, 3, N'Pha 1 gói với nước uống sau bữa ăn giúp loãng đờm, dễ khạc đờm.', N'FPT Long Châu', '2026-03-02'),
 
 -- Hen suyễn (DiseaseID = 3)
-(4, 4, N'Xịt 1-2 nhát khi có cơn khó thở cấp hoặc dùng theo chỉ định dự phòng của bác sĩ. (Thuốc kê đơn)', N'Pharmacity', '2026-03-03'),
+(3, 4, N'Xịt 1-2 nhát khi có cơn khó thở cấp hoặc dùng theo chỉ định dự phòng của bác sĩ. (Thuốc kê đơn)', N'Pharmacity', '2026-03-03'),
 
 -- Viêm họng cấp (DiseaseID = 4)
 (4, 6, N'Ngậm 1 viên x 4 lần/ngày giúp giảm sưng đau họng. Mua tại FPT Long Châu.', N'FPT Long Châu', '2026-03-04'),
