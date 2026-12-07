@@ -19,7 +19,7 @@ namespace HealthClient.UIToiGian
         public override FormField? OBatDau => _ten.Text.Length == 0 ? _ten : _matKhau;
 
         public TrangDangNhap(FrmVo shell, string? nhacNho, string? tenGoiY, int tabTruoc = -1)
-            : base(shell, 0, tabTruoc, 420)
+            : base(shell, 0, tabTruoc, 440)
         {
             Trai.DatCheDo(
                 KieuMinhHoa.DangNhap,
@@ -154,7 +154,7 @@ namespace HealthClient.UIToiGian
                     case MaKetQua.ThanhCong:
                         CauHinhCucBo.LuuTenDaNho(_nho.Checked ? ten : null);
                         CauHinhCucBo.LuuMatKhauDaNho(_nho.Checked ? matKhau : null);
-                        Shell.MoTrangChu(kq.HoTen ?? ten);
+                        Shell.MoTrangChu(kq.HoTen ?? ten, ten);
                         return;
 
                     case MaKetQua.SaiThongTin:

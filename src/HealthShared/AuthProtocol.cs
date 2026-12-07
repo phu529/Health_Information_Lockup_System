@@ -13,7 +13,9 @@ public static class AuthCommands
 
 public sealed record LoginPayload(
     string TenDangNhap,
-    string MatKhau);
+    string MatKhau,
+    string? TenMay = null,
+    string? HeDieuHanh = null);
 
 public sealed record RegisterPayload(
     string TenDangNhap,
@@ -41,4 +43,9 @@ public sealed record ResetPasswordWithTokenPayload(
     string ResetToken,
     string MatKhauMoi);
 
-public sealed record AuthSuccessPayload(string HoTen, string Role = "User");
+public sealed record AuthSuccessPayload(
+    string HoTen,
+    string VaiTro = "User",
+    int UserId = 0);
+
+

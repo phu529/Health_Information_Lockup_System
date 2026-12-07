@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -16,20 +17,20 @@ namespace HealthClient.UIToiGian
 
         // ---- Nen & be mat ----
         public static readonly Color NenTrang = Color.White;
-        public static readonly Color Nen = Color.FromArgb(248, 250, 252);         // #F8FAFC
+        public static readonly Color Nen = Color.FromArgb(247, 250, 254);         // #F7FAFE (Nen trang chuan)
         public static readonly Color NenXanh = Color.FromArgb(238, 244, 251);     // #EEF4FB
-        public static readonly Color NenGradTren = Color.FromArgb(246, 250, 255); // #F6FAFF
-        public static readonly Color NenGradDuoi = Color.FromArgb(231, 241, 252); // #E7F1FC
+        public static readonly Color NenGradTren = Color.FromArgb(247, 250, 254); // #F7FAFE
+        public static readonly Color NenGradDuoi = Color.FromArgb(233, 242, 253); // #E9F2FD
         public static readonly Color NenSong = Color.FromArgb(228, 239, 252);
         public static readonly Color NenHover = Color.FromArgb(241, 245, 249);
         public static readonly Color NenChip = Color.FromArgb(235, 242, 250);
         public static readonly Color NenChipHover = Color.FromArgb(221, 233, 247);
         public static readonly Color ChipXanh = Color.FromArgb(235, 243, 252);    // #EBF3FC
-        public static readonly Color ChipMint = Color.FromArgb(232, 246, 243);    // #E8F6F3
+        public static readonly Color ChipMint = Color.FromArgb(226, 246, 243);    // #E2F6F3
         public static readonly Color ChipCam = Color.FromArgb(255, 243, 230);
 
         // ---- Vien ----
-        public static readonly Color Vien = Color.FromArgb(222, 229, 238);        // #DEE5EE
+        public static readonly Color Vien = Color.FromArgb(220, 230, 242);        // #DCE6F2 (Vien nhe chuan)
         public static readonly Color VienO = Color.FromArgb(196, 208, 222);
         public static readonly Color VienDam = Color.FromArgb(156, 173, 194);
 
@@ -40,19 +41,20 @@ namespace HealthClient.UIToiGian
         public static readonly Color ChuMo = Color.FromArgb(148, 163, 184);       // #94A3B8
 
         // ---- Mau nhan chinh ----
-        public static readonly Color Chinh = Color.FromArgb(31, 75, 130);         // #1F4B82
-        public static readonly Color ChinhSang = Color.FromArgb(43, 108, 192);    // #2B6CC0
+        public static readonly Color Chinh = Color.FromArgb(31, 75, 130);         // #1F4B82 (Navy chu dao)
+        public static readonly Color ChinhSang = Color.FromArgb(29, 99, 184);     // #1D63B8 (Medical blue)
+        public static readonly Color BluePhu = Color.FromArgb(37, 99, 235);       // #2563EB (Blue phu)
         public static readonly Color ChinhDam = Color.FromArgb(22, 56, 99);
         public static readonly Color ChinhNhat = Color.FromArgb(150, 178, 216);
         public static readonly Color XanhPhu = Color.FromArgb(112, 163, 215);
-        public static readonly Color VienOCoFocus = Color.FromArgb(88, 43, 108, 192);
+        public static readonly Color VienOCoFocus = Color.FromArgb(88, 29, 99, 184);
 
         public static readonly Color Loi = Color.FromArgb(185, 28, 28);           // #B91C1C
         public static readonly Color NhanDoBatBuoc = Loi;
 
         // ---- Mau nhan phu & trang thai ----
-        public static readonly Color Phu = Color.FromArgb(15, 118, 110);          // #0F766E
-        public static readonly Color PhuDam = Color.FromArgb(13, 98, 92);
+        public static readonly Color Phu = Color.FromArgb(13, 148, 136);          // #0D9488 (Xanh ngoc phu)
+        public static readonly Color PhuDam = Color.FromArgb(15, 118, 110);
         public static readonly Color PhuNhat = Color.FromArgb(226, 245, 243);
         public static readonly Color ThanhCong = Color.FromArgb(22, 163, 74);
         public static readonly Color ManhYeu = Color.FromArgb(220, 53, 69);
@@ -84,14 +86,29 @@ namespace HealthClient.UIToiGian
         public const int BoGoc = 6;
         public const int BoGocThe = 8;
 
-        // Font sach se, chuan he thong Windows, khong qua tron/nhua
-        private static readonly string FontChinh = "Segoe UI";
+        // Font sach se, chuan he thong Windows, uu tien Segoe UI Variable tren Windows 11 de net chu dam va deu hon
+        private static readonly bool CoSegoeVariable =
+            FontFamily.Families.Any(f => f.Name.Equals("Segoe UI Variable Text", StringComparison.OrdinalIgnoreCase));
+        private static readonly bool CoSegoeVariableDisplay =
+            FontFamily.Families.Any(f => f.Name.Equals("Segoe UI Variable Display", StringComparison.OrdinalIgnoreCase));
+        private static readonly bool CoSegoeSemibold =
+            FontFamily.Families.Any(f => f.Name.Equals("Segoe UI Semibold", StringComparison.OrdinalIgnoreCase));
 
-        private static Font TaoFont(float co, bool semibold = false, bool bold = false)
+        private static readonly string FontChinh = CoSegoeVariable ? "Segoe UI Variable Text" : "Segoe UI";
+        private static readonly string FontTieuDe = CoSegoeVariableDisplay ? "Segoe UI Variable Display" : FontChinh;
+        private static readonly string FontSemibold = CoSegoeVariable
+            ? (FontFamily.Families.Any(f => f.Name.Equals("Segoe UI Variable Text Semibold", StringComparison.OrdinalIgnoreCase))
+                ? "Segoe UI Variable Text Semibold"
+                : FontChinh)
+            : (CoSegoeSemibold ? "Segoe UI Semibold" : FontChinh);
+
+        private static Font TaoFont(float co, bool semibold = false, bool bold = false, bool tieuDe = false)
         {
-            if (semibold && !bold)
-                return new Font("Segoe UI Semibold", co);
-            return new Font(FontChinh, co, bold ? FontStyle.Bold : FontStyle.Regular);
+            if (bold)
+                return new Font(tieuDe ? FontTieuDe : FontChinh, co, FontStyle.Bold);
+            if (semibold)
+                return new Font(FontSemibold, co, FontSemibold == FontChinh ? FontStyle.Bold : FontStyle.Regular);
+            return new Font(FontChinh, co, FontStyle.Regular);
         }
 
         public static readonly Font ChuNho = TaoFont(9.5F);
@@ -110,17 +127,45 @@ namespace HealthClient.UIToiGian
         public static readonly Font KhauHieu = TaoFont(10.5F, semibold: true);
         public static readonly Font KhauHieuLon = TaoFont(12F, semibold: true);
         public static readonly Font KhauHieuNghieng = new Font(FontChinh, 10.5F, FontStyle.Italic | FontStyle.Bold);
-        public static readonly Font TieuDe = TaoFont(20F, semibold: true);
-        public static readonly Font TieuDeLon = TaoFont(24F, bold: true);
+        public static readonly Font TieuDe = TaoFont(20F, semibold: true, tieuDe: true);
+        public static readonly Font TieuDeLon = TaoFont(24F, bold: true, tieuDe: true);
         public static readonly Font ChuCanhBao = TaoFont(10F, semibold: true);
+
+        // Bo font ro net cho cac man nhieu van ban (Tra cuu / Khao sat / Hop thoai tu van)
+        public static readonly Font ChuTieuDeMan = TaoFont(16F, bold: true, tieuDe: true);
+        public static readonly Font ChuTieuDeThe = TaoFont(11F, bold: true);
+        public static readonly Font ChuNhanDam = TaoFont(10F, semibold: true);
+        public static readonly Font ChuPhuRo = TaoFont(9.5F);
+        public static readonly Font ChuDocLon = TaoFont(10.8F);
+
+        public static void MoUrlAnToan(Control? owner, string? url)
+        {
+            if (string.IsNullOrWhiteSpace(url) ||
+                !Uri.TryCreate(url.Trim(), UriKind.Absolute, out Uri? uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                MessageBox.Show(owner?.FindForm(), "Đường dẫn nguồn chưa hợp lệ.", "Thông báo",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            try
+            {
+                Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(owner?.FindForm(), $"Không thể mở trình duyệt cho liên kết:\n{uri.AbsoluteUri}\n\nChi tiết: {ex.Message}",
+                    "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
 
         // Bo font doc lon, thoang, than thien cho nguoi lon tuoi (Tab Gioi thieu & Ho tro)
         public static readonly Font ChuDoc = TaoFont(11.5F);
         public static readonly Font ChuDocDam = TaoFont(11.5F, semibold: true);
         public static readonly Font ChuDocLoc = TaoFont(10.5F, semibold: true);
         public static readonly Font ChuDocMoDau = TaoFont(12F);
-        public static readonly Font ChuDocMuc = TaoFont(13F, semibold: true);
-        public static readonly Font ChuDocMucLon = TaoFont(14.5F, bold: true);
+        public static readonly Font ChuDocMuc = TaoFont(13F, semibold: true, tieuDe: true);
+        public static readonly Font ChuDocMucLon = TaoFont(14.5F, bold: true, tieuDe: true);
 
         public static readonly bool CoFontIcon =
             FontFamily.Families.Any(f => f.Name == "Segoe MDL2 Assets");
@@ -147,6 +192,9 @@ namespace HealthClient.UIToiGian
 
         public static int Px(this Control c, int v) =>
             (int)Math.Round(v * c.DeviceDpi / 96.0);
+
+        public static float DpiScale(this Control c) =>
+            c.DeviceDpi / 96f;
 
         public static Color Tron(Color a, Color b, float t)
         {

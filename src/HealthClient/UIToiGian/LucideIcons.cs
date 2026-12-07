@@ -32,7 +32,33 @@ namespace HealthClient.UIToiGian
         CircleCheck,
         Send,
         Clock,
-        Sparkles
+        Sparkles,
+        Home,
+        ClipboardList,
+        Settings,
+        HelpCircle,
+        Bell,
+        Monitor,
+        Calendar,
+        LogOut,
+        ChevronDown,
+        ChevronLeft,
+        ChevronRight,
+        PhoneCall,
+        Siren,
+        QrCode,
+        Plus,
+        Trash2,
+        Filter,
+        MessageSquare,
+        Lungs,
+        Stomach,
+        SkinCare,
+        BodyOutline,
+        Brain,
+        Bone,
+        ChevronUp,
+        ExternalLink
     }
 
     // Ve bieu tuong Lucide chuan 24x24 (net phang, dau tron muot, fill=none).
@@ -347,6 +373,313 @@ namespace HealthClient.UIToiGian
                     }
                     g.DrawLine(pen, P(19, 16), P(19, 21));
                     g.DrawLine(pen, P(16.5f, 18.5f), P(21.5f, 18.5f));
+                    break;
+
+                case LucideIconKind.Home:
+                    using (var p = new GraphicsPath())
+                    {
+                        p.AddLine(P(3, 10), P(12, 3));
+                        p.AddLine(P(12, 3), P(21, 10));
+                        p.AddLine(P(21, 10), P(21, 20));
+                        p.AddLine(P(21, 20), P(19.5f, 21));
+                        p.AddLine(P(19.5f, 21), P(4.5f, 21));
+                        p.AddLine(P(4.5f, 21), P(3, 20));
+                        p.CloseFigure();
+                        g.DrawPath(pen, p);
+                    }
+                    g.DrawLines(pen, new[] { P(9, 21), P(9, 12.5f), P(15, 12.5f), P(15, 21) });
+                    break;
+
+                case LucideIconKind.ClipboardList:
+                    using (var p = AppTheme.DuongBoGoc(R(8, 2.5f, 8, 3.5f), 1.2f * u))
+                        g.DrawPath(pen, p);
+                    using (var p = AppTheme.DuongBoGoc(R(4.5f, 4.5f, 15, 17), 2f * u))
+                        g.DrawPath(pen, p);
+                    g.DrawLine(pen, P(8.5f, 11.5f), P(15.5f, 11.5f));
+                    g.DrawLine(pen, P(8.5f, 15.8f), P(14, 15.8f));
+                    break;
+
+                case LucideIconKind.Settings:
+                    g.DrawEllipse(pen, R(8.8f, 8.8f, 6.4f, 6.4f));
+                    g.DrawEllipse(pen, R(4.2f, 4.2f, 15.6f, 15.6f));
+                    g.DrawLine(pen, P(12, 2), P(12, 4.2f));
+                    g.DrawLine(pen, P(12, 19.8f), P(12, 22));
+                    g.DrawLine(pen, P(2, 12), P(4.2f, 12));
+                    g.DrawLine(pen, P(19.8f, 12), P(22, 12));
+                    break;
+
+                case LucideIconKind.HelpCircle:
+                    g.DrawEllipse(pen, R(2.5f, 2.5f, 19, 19));
+                    g.DrawArc(pen, R(9.2f, 6.8f, 5.6f, 5.2f), 185f, 235f);
+                    g.DrawLine(pen, P(12, 12.2f), P(12, 14));
+                    {
+                        float rDot = Math.Max(1.2f, stroke * 0.65f);
+                        g.FillEllipse(dotBrush, ox + 12 * u - rDot, oy + 17.1f * u - rDot, rDot * 2f, rDot * 2f);
+                    }
+                    break;
+
+                case LucideIconKind.Bell:
+                    g.DrawArc(pen, R(5.8f, 3.2f, 12.4f, 12.4f), 180f, 180f);
+                    g.DrawLine(pen, P(5.8f, 9.4f), P(4.2f, 17));
+                    g.DrawLine(pen, P(18.2f, 9.4f), P(19.8f, 17));
+                    g.DrawLine(pen, P(3.2f, 17), P(20.8f, 17));
+                    g.DrawArc(pen, R(10, 18.2f, 4, 3), 0f, 180f);
+                    break;
+
+                case LucideIconKind.Monitor:
+                    using (var p = AppTheme.DuongBoGoc(R(2.5f, 3.5f, 19, 13.5f), 1.8f * u))
+                        g.DrawPath(pen, p);
+                    g.DrawLine(pen, P(8, 20.5f), P(16, 20.5f));
+                    g.DrawLine(pen, P(12, 17), P(12, 20.5f));
+                    break;
+
+                case LucideIconKind.Calendar:
+                    using (var p = AppTheme.DuongBoGoc(R(3, 4.5f, 18, 17), 1.8f * u))
+                        g.DrawPath(pen, p);
+                    g.DrawLine(pen, P(8, 2.5f), P(8, 6.5f));
+                    g.DrawLine(pen, P(16, 2.5f), P(16, 6.5f));
+                    g.DrawLine(pen, P(3, 10), P(21, 10));
+                    break;
+
+                case LucideIconKind.LogOut:
+                    g.DrawLines(pen, new[] { P(9, 20.5f), P(4.5f, 20.5f), P(3.5f, 19.5f), P(3.5f, 4.5f), P(4.5f, 3.5f), P(9, 3.5f) });
+                    g.DrawLine(pen, P(9, 12), P(20.5f, 12));
+                    g.DrawLines(pen, new[] { P(16, 7.5f), P(20.5f, 12), P(16, 16.5f) });
+                    break;
+
+                case LucideIconKind.ChevronDown:
+                    g.DrawLines(pen, new[] { P(6, 9), P(12, 15), P(18, 9) });
+                    break;
+
+                case LucideIconKind.ChevronLeft:
+                    g.DrawLines(pen, new[] { P(15, 6), P(9, 12), P(15, 18) });
+                    break;
+
+                case LucideIconKind.ChevronRight:
+                    g.DrawLines(pen, new[] { P(9, 6), P(15, 12), P(9, 18) });
+                    break;
+
+                case LucideIconKind.PhoneCall:
+                    // Ong nghe dien thoai chuan + 2 vong song
+                    using (var p = new GraphicsPath())
+                    {
+                        p.AddBezier(P(14.5f, 16.5f), P(12f, 15.2f), P(8.8f, 12f), P(7.5f, 9.5f));
+                        p.AddLine(P(7.5f, 9.5f), P(9.4f, 7.6f));
+                        p.AddBezier(P(9.4f, 7.6f), P(9.8f, 7.0f), P(9.6f, 6.2f), P(9.2f, 5.5f));
+                        p.AddLine(P(9.2f, 5.5f), P(7.5f, 3.5f));
+                        p.AddBezier(P(7.5f, 3.5f), P(6.5f, 2.7f), P(5.2f, 3.0f), P(4.3f, 3.8f));
+                        p.AddBezier(P(4.3f, 3.8f), P(2.8f, 5.3f), P(3.0f, 9.0f), P(6.5f, 13.5f));
+                        p.AddBezier(P(6.5f, 13.5f), P(10.0f, 17.8f), P(14.7f, 21.0f), P(18.2f, 20.8f));
+                        p.AddBezier(P(18.2f, 20.8f), P(19.6f, 20.4f), P(20.6f, 19.3f), P(20.8f, 17.8f));
+                        p.AddLine(P(20.8f, 17.8f), P(18.5f, 15.2f));
+                        p.AddBezier(P(18.5f, 15.2f), P(17.8f, 14.5f), P(16.8f, 14.6f), P(16.2f, 15.1f));
+                        p.CloseFigure();
+                        g.DrawPath(pen, p);
+                    }
+                    g.DrawArc(pen, R(13f, 4f, 7f, 7f), 270f, 90f);
+                    g.DrawArc(pen, R(13f, 7.2f, 3.8f, 3.8f), 270f, 90f);
+                    break;
+
+                case LucideIconKind.Siren:
+                    // Den coi cap cuu 115 chuan Lucide 24x24: vom den + de + 5 tia sang
+                    using (var p = new GraphicsPath())
+                    {
+                        p.AddLine(P(7, 18), P(7, 12));
+                        p.AddArc(R(7, 7, 10, 10), 180f, 180f);
+                        p.AddLine(P(17, 12), P(17, 18));
+                        g.DrawPath(pen, p);
+                    }
+                    using (var pBase = AppTheme.DuongBoGoc(R(4.5f, 18f, 15f, 3.6f), 1.2f * u))
+                        g.DrawPath(pen, pBase);
+                    g.DrawArc(pen, R(9.8f, 9.8f, 4.4f, 4.4f), 190f, 80f);
+                    g.DrawLine(pen, P(12f, 2.2f), P(12f, 4.2f));
+                    g.DrawLine(pen, P(5.3f, 5.3f), P(6.8f, 6.8f));
+                    g.DrawLine(pen, P(18.7f, 5.3f), P(17.2f, 6.8f));
+                    g.DrawLine(pen, P(2.5f, 12f), P(4.5f, 12f));
+                    g.DrawLine(pen, P(19.5f, 12f), P(21.5f, 12f));
+                    break;
+
+                case LucideIconKind.QrCode:
+                    g.DrawRectangle(pen, ox + 3.5f * u, oy + 3.5f * u, 6.5f * u, 6.5f * u);
+                    g.DrawRectangle(pen, ox + 14f * u, oy + 3.5f * u, 6.5f * u, 6.5f * u);
+                    g.DrawRectangle(pen, ox + 3.5f * u, oy + 14f * u, 6.5f * u, 6.5f * u);
+                    g.DrawLine(pen, P(14.5f, 14.5f), P(20, 14.5f));
+                    g.DrawLine(pen, P(14.5f, 14.5f), P(14.5f, 20));
+                    g.DrawLine(pen, P(18f, 18f), P(20.5f, 20.5f));
+                    break;
+
+                case LucideIconKind.Plus:
+                    g.DrawLine(pen, P(12, 5), P(12, 19));
+                    g.DrawLine(pen, P(5, 12), P(19, 12));
+                    break;
+
+                case LucideIconKind.Trash2:
+                    g.DrawLine(pen, P(3.5f, 6), P(20.5f, 6));
+                    g.DrawLine(pen, P(9, 3.5f), P(15, 3.5f));
+                    g.DrawLines(pen, new[] { P(5.5f, 6), P(6.5f, 20.5f), P(17.5f, 20.5f), P(18.5f, 6) });
+                    g.DrawLine(pen, P(10, 10.5f), P(10, 16.5f));
+                    g.DrawLine(pen, P(14, 10.5f), P(14, 16.5f));
+                    break;
+
+                case LucideIconKind.Filter:
+                    g.DrawLines(pen, new[] { P(3, 4.5f), P(21, 4.5f), P(14, 12.5f), P(14, 19), P(10, 20.8f), P(10, 12.5f), P(3, 4.5f) });
+                    break;
+
+                case LucideIconKind.MessageSquare:
+                    using (var p = AppTheme.DuongBoGoc(R(3.5f, 3.5f, 17, 13.5f), 2f * u))
+                        g.DrawPath(pen, p);
+                    g.DrawLines(pen, new[] { P(7, 17), P(5, 20.5f), P(10.5f, 17) });
+                    break;
+
+                case LucideIconKind.ChevronUp:
+                    g.DrawLines(pen, new[] { P(6, 15), P(12, 9), P(18, 15) });
+                    break;
+
+                case LucideIconKind.Lungs:
+                    // Khi quan + hai nhanh phe quan + hai la phoi ro net (Ho hap)
+                    g.DrawLine(pen, P(12, 2.8f), P(12, 9.8f));
+                    g.DrawLine(pen, P(12, 9.8f), P(8.6f, 12.6f));
+                    g.DrawLine(pen, P(12, 9.8f), P(15.4f, 12.6f));
+                    using (var pL = new GraphicsPath())
+                    {
+                        pL.AddBezier(P(10.2f, 7.6f), P(6.5f, 7.2f), P(3.0f, 11.2f), P(2.8f, 17.5f));
+                        pL.AddBezier(P(2.8f, 17.5f), P(2.8f, 20.4f), P(5.8f, 21.0f), P(8.8f, 20.0f));
+                        pL.AddBezier(P(8.8f, 20.0f), P(10.2f, 19.4f), P(10.4f, 16.5f), P(10.2f, 7.6f));
+                        pL.CloseFigure();
+                        g.DrawPath(pen, pL);
+                    }
+                    using (var pR = new GraphicsPath())
+                    {
+                        pR.AddBezier(P(13.8f, 7.6f), P(17.5f, 7.2f), P(21.0f, 11.2f), P(21.2f, 17.5f));
+                        pR.AddBezier(P(21.2f, 17.5f), P(21.2f, 20.4f), P(18.2f, 21.0f), P(15.2f, 20.0f));
+                        pR.AddBezier(P(15.2f, 20.0f), P(13.8f, 19.4f), P(13.6f, 16.5f), P(13.8f, 7.6f));
+                        pR.CloseFigure();
+                        g.DrawPath(pen, pR);
+                    }
+                    break;
+
+                case LucideIconKind.Stomach:
+                    // Da day hinh chu J (thuc quan tren -> bau vi -> hang vi) (Tieu hoa)
+                    using (var pS = new GraphicsPath())
+                    {
+                        pS.AddLine(P(10.0f, 2.8f), P(10.0f, 6.8f));
+                        pS.AddBezier(P(10.0f, 6.8f), P(13.5f, 5.8f), P(18.8f, 7.5f), P(19.2f, 12.6f));
+                        pS.AddBezier(P(19.2f, 12.6f), P(19.6f, 18.0f), P(14.5f, 21.0f), P(9.2f, 20.2f));
+                        pS.AddBezier(P(9.2f, 20.2f), P(6.5f, 19.6f), P(5.2f, 17.6f), P(4.2f, 19.8f));
+                        g.DrawPath(pen, pS);
+                    }
+                    using (var pIn = new GraphicsPath())
+                    {
+                        pIn.AddLine(P(7.5f, 3.0f), P(7.5f, 7.2f));
+                        pIn.AddBezier(P(7.5f, 7.2f), P(5.8f, 9.2f), P(5.6f, 13.0f), P(8.6f, 14.5f));
+                        pIn.AddBezier(P(8.6f, 14.5f), P(11.4f, 15.8f), P(14.2f, 14.4f), P(14.2f, 12.2f));
+                        g.DrawPath(pen, pIn);
+                    }
+                    break;
+
+                case LucideIconKind.SkinCare:
+                    // Health Icons / Specialties: dermatology.svg (lop bieu bi, duong luon song ha bi, 3 te bao, lop day)
+                    using (var pFrame = AppTheme.DuongBoGoc(R(3.5f, 3.5f, 17.0f, 17.0f), 1.8f * u))
+                        g.DrawPath(pen, pFrame);
+                    g.DrawLine(pen, P(5.8f, 6.6f), P(18.2f, 6.6f));
+                    using (var pWave = new GraphicsPath())
+                    {
+                        pWave.AddCurve(new[]
+                        {
+                            P(5.6f, 11.7f),
+                            P(7.5f, 10.4f),
+                            P(9.75f, 12.2f),
+                            P(12.0f, 10.4f),
+                            P(14.25f, 12.2f),
+                            P(16.5f, 10.4f),
+                            P(18.4f, 11.7f)
+                        }, 0.45f);
+                        g.DrawPath(pen, pWave);
+                    }
+                    {
+                        float rCell = Math.Max(1.35f, 1.05f * u);
+                        g.FillEllipse(dotBrush, ox + 6.8f * u - rCell, oy + 14.9f * u - rCell, rCell * 2f, rCell * 2f);
+                        g.FillEllipse(dotBrush, ox + 12.0f * u - rCell, oy + 14.0f * u - rCell, rCell * 2f, rCell * 2f);
+                        g.FillEllipse(dotBrush, ox + 17.2f * u - rCell, oy + 14.9f * u - rCell, rCell * 2f, rCell * 2f);
+                    }
+                    g.DrawLine(pen, P(5.8f, 17.4f), P(18.2f, 17.4f));
+                    break;
+
+                case LucideIconKind.BodyOutline:
+                    // Health Icons / Body: body.svg (dang co the giai phau dang hai tay can doi)
+                    using (var pBodyPen = new Pen(color, Math.Max(1.35f, stroke * 0.90f))
+                    {
+                        StartCap = LineCap.Round,
+                        EndCap = LineCap.Round,
+                        LineJoin = LineJoin.Round
+                    })
+                    {
+                        g.DrawEllipse(pBodyPen, R(10.0f, 2.4f, 4.0f, 4.0f));
+                        using var pBody = new GraphicsPath();
+                        pBody.AddBezier(P(12.0f, 7.9f), P(9.8f, 7.9f), P(7.6f, 7.5f), P(5.4f, 6.9f));
+                        pBody.AddBezier(P(5.4f, 6.9f), P(4.3f, 7.2f), P(4.3f, 8.7f), P(5.4f, 9.0f));
+                        pBody.AddBezier(P(5.4f, 9.0f), P(7.0f, 9.4f), P(8.3f, 9.7f), P(9.1f, 9.9f));
+                        pBody.AddLine(P(9.1f, 9.9f), P(9.1f, 20.6f));
+                        pBody.AddBezier(P(9.1f, 20.6f), P(9.1f, 21.4f), P(10.4f, 21.4f), P(10.5f, 20.6f));
+                        pBody.AddLine(P(10.5f, 20.6f), P(11.1f, 15.2f));
+                        pBody.AddBezier(P(11.1f, 15.2f), P(11.4f, 14.4f), P(12.6f, 14.4f), P(12.9f, 15.2f));
+                        pBody.AddLine(P(12.9f, 15.2f), P(13.5f, 20.6f));
+                        pBody.AddBezier(P(13.5f, 20.6f), P(13.6f, 21.4f), P(14.9f, 21.4f), P(14.9f, 20.6f));
+                        pBody.AddLine(P(14.9f, 20.6f), P(14.9f, 9.9f));
+                        pBody.AddBezier(P(14.9f, 9.9f), P(15.7f, 9.7f), P(17.0f, 9.4f), P(18.6f, 9.0f));
+                        pBody.AddBezier(P(18.6f, 9.0f), P(19.7f, 8.7f), P(19.7f, 7.2f), P(18.6f, 6.9f));
+                        pBody.AddBezier(P(18.6f, 6.9f), P(16.4f, 7.5f), P(14.2f, 7.9f), P(12.0f, 7.9f));
+                        pBody.CloseFigure();
+                        g.DrawPath(pBodyPen, pBody);
+                    }
+                    break;
+
+                case LucideIconKind.Brain:
+                    // Hai ban cau nao + ranh giua + nep cuon vo nao (Than kinh - Dot quy)
+                    using (var pLeft = new GraphicsPath())
+                    {
+                        pLeft.AddBezier(P(12.0f, 4.2f), P(9.2f, 2.4f), P(5.2f, 4.0f), P(5.0f, 7.6f));
+                        pLeft.AddBezier(P(5.0f, 7.6f), P(3.0f, 9.2f), P(3.2f, 13.4f), P(5.4f, 14.8f));
+                        pLeft.AddBezier(P(5.4f, 14.8f), P(5.2f, 18.4f), P(8.8f, 20.6f), P(12.0f, 18.8f));
+                        pLeft.CloseFigure();
+                        g.DrawPath(pen, pLeft);
+                    }
+                    using (var pRight = new GraphicsPath())
+                    {
+                        pRight.AddBezier(P(12.0f, 4.2f), P(14.8f, 2.4f), P(18.8f, 4.0f), P(19.0f, 7.6f));
+                        pRight.AddBezier(P(19.0f, 7.6f), P(21.0f, 9.2f), P(20.8f, 13.4f), P(18.6f, 14.8f));
+                        pRight.AddBezier(P(18.6f, 14.8f), P(18.8f, 18.4f), P(15.2f, 20.6f), P(12.0f, 18.8f));
+                        pRight.CloseFigure();
+                        g.DrawPath(pen, pRight);
+                    }
+                    g.DrawBezier(pen, P(7.2f, 8.6f), P(8.6f, 7.6f), P(9.8f, 8.4f), P(9.6f, 9.8f));
+                    g.DrawBezier(pen, P(16.8f, 8.6f), P(15.4f, 7.6f), P(14.2f, 8.4f), P(14.4f, 9.8f));
+                    g.DrawBezier(pen, P(6.6f, 13.0f), P(8.4f, 12.6f), P(9.6f, 13.8f), P(9.2f, 15.2f));
+                    g.DrawBezier(pen, P(17.4f, 13.0f), P(15.6f, 12.6f), P(14.4f, 13.8f), P(14.8f, 15.2f));
+                    g.DrawLine(pen, P(12.0f, 18.8f), P(12.0f, 21.2f));
+                    break;
+
+                case LucideIconKind.Bone:
+                    // Khuc xuong chinh hinh sac net (Co xuong khop)
+                    using (var pBone = new GraphicsPath())
+                    {
+                        pBone.AddBezier(P(17.2f, 9.6f), P(19.4f, 10.6f), P(21.6f, 8.8f), P(20.4f, 6.6f));
+                        pBone.AddBezier(P(20.4f, 6.6f), P(21.2f, 4.4f), P(18.8f, 2.4f), P(16.8f, 3.8f));
+                        pBone.AddBezier(P(16.8f, 3.8f), P(14.8f, 2.8f), P(13.2f, 5.2f), P(14.4f, 7.0f));
+                        pBone.AddLine(P(14.4f, 7.0f), P(7.0f, 14.4f));
+                        pBone.AddBezier(P(7.0f, 14.4f), P(5.2f, 13.2f), P(2.8f, 14.8f), P(3.8f, 16.8f));
+                        pBone.AddBezier(P(3.8f, 16.8f), P(2.4f, 18.8f), P(4.4f, 21.2f), P(6.6f, 20.4f));
+                        pBone.AddBezier(P(6.6f, 20.4f), P(8.8f, 21.6f), P(10.6f, 19.4f), P(9.6f, 17.2f));
+                        pBone.AddLine(P(9.6f, 17.2f), P(17.2f, 9.6f));
+                        pBone.CloseFigure();
+                        g.DrawPath(pen, pBone);
+                    }
+                    break;
+
+                case LucideIconKind.ExternalLink:
+                    g.DrawLines(pen, new[] { P(15, 3.5f), P(20.5f, 3.5f), P(20.5f, 9) });
+                    g.DrawLine(pen, P(10.5f, 13.5f), P(20.5f, 3.5f));
+                    g.DrawLines(pen, new[] { P(18, 13), P(18, 19.5f), P(4.5f, 19.5f), P(4.5f, 6), P(11, 6) });
                     break;
             }
 

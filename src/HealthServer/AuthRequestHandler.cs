@@ -59,7 +59,7 @@ internal sealed class AuthRequestHandler
         return LoginResponse(
             ErrorCode.Success,
             "Đăng nhập thành công.",
-            ProtocolHelper.SerializeData(new AuthSuccessPayload(profile.FullName, user.Role)));
+            ProtocolHelper.SerializeData(new AuthSuccessPayload(profile.FullName, user.Role, user.UserId)));
     }
 
     private async Task<bool> VerifyAndRecordAsync(LoginUser user, string password)
