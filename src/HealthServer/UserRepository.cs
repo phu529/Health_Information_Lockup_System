@@ -9,7 +9,8 @@ internal sealed record LoginUser(
     string Salt,
     int Iterations,
     bool IsActive,
-    DateTime? LockedUntil);
+    DateTime? LockedUntil,
+    string Role);
 
 internal sealed record AccountProfile(
     int UserId,
@@ -51,7 +52,7 @@ internal sealed class UserRepository
         using var command = connection.CreateCommand();
 
         command.CommandText = """
-            SELECT UserID, MatKhauBam, Salt, SoVongLap, IsActive, KhoaDenNgay
+            SELECT UserID, MatKhauBam, Salt, SoVongLap, IsActive, KhoaDenNgay, COALESCE(VaiTro, 'User') AS VaiTro
             FROM dbo.Users
             WHERE TenDangNhap = @TenDangNhap;
             """;
@@ -70,7 +71,8 @@ internal sealed class UserRepository
             reader.GetString(2),
             reader.GetInt32(3),
             reader.GetBoolean(4),
-            reader.IsDBNull(5) ? null : reader.GetDateTime(5));
+            reader.IsDBNull(5) ? null : reader.GetDateTime(5),
+            reader.GetString(6));
     }
 
     public async Task<bool> EmailExistsAsync(string? email)

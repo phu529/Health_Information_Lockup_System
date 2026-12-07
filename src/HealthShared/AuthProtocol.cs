@@ -41,4 +41,4 @@ public sealed record ResetPasswordWithTokenPayload(
     string ResetToken,
     string MatKhauMoi);
 
-public sealed record AuthSuccessPayload(string HoTen);
+public sealed record AuthSuccessPayload(string HoTen, string Role = "User");

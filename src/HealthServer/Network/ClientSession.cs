@@ -12,7 +12,7 @@ namespace HealthServer.Network;
 internal sealed class ClientSession : IDisposable
 {
     private readonly TcpClient _client;
-    private readonly NetworkStream _stream;
+    private readonly Stream _stream;
     private readonly LfFrameReader _reader;
 
     // Nhiều tác vụ có thể cùng gửi cho một client (hiện chỉ có phản hồi, sau này có thể có tin đẩy).
@@ -27,15 +27,20 @@ internal sealed class ClientSession : IDisposable
 
     //ID người dùng đã đăng nhập trên phiên này (null nếu chưa đăng nhập)
     public int? UserId { get; private set; }
-    public ClientSession(TcpClient client)
+    public string Role { get; private set; } = "User";
+    public ClientSession(TcpClient client, Stream? customStream = null)
     {
         _client = client;
         DiaChiClient = client.Client.RemoteEndPoint;
-        _stream = client.GetStream();
+        _stream = customStream ?? client.GetStream();   //nếu có truyền SslStream thì dùng, không thì dùng luồng TCP thông thường 
         _reader = new LfFrameReader(_stream);
     }
 
-    public void GanNguoiDung(int userId) => UserId = userId;
+    public void GanNguoiDung(int userId, string? role = "User")
+    {
+        UserId = userId;
+        Role = string.IsNullOrWhiteSpace(role) ? "User" : role.Trim();
+    }
 
     public void DangXuatPhien() => UserId = null;
 

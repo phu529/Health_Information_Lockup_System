@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using HealthClient.Services;
+using System.Net.Security;
 
 namespace HealthClient
 {
@@ -831,10 +832,16 @@ namespace HealthClient
             {
                 using TcpClient client = new TcpClient();
                 await client.ConnectAsync(SERVER_IP, TCP_PORT);
-                using NetworkStream stream = client.GetStream();
-                var utf8NoBom = new UTF8Encoding(false);
-                using StreamReader reader = new StreamReader(stream, utf8NoBom);
-                using StreamWriter writer = new StreamWriter(stream, utf8NoBom) { AutoFlush = true };
+                using var sslStream = new SslStream(
+                    client.GetStream(),
+                    leaveInnerStreamOpen: false,
+                    userCertificateValidationCallback: (_, _, _, _) => true);
+                await sslStream.AuthenticateAsClientAsync("localhost");
+
+                // Khởi tạo bộ mã hóa UTF-8 không có ký tự BOM (tránh lỗi parse JSON ở đầu chuỗi trên Server)
+                var utf8NoBom = new UTF8Encoding(false);     
+                using StreamReader reader = new StreamReader(sslStream, utf8NoBom);
+                using StreamWriter writer = new StreamWriter(sslStream, utf8NoBom) { AutoFlush = true };
 
                 await writer.WriteLineAsync(jsonPayload);
                 return await reader.ReadLineAsync() ?? string.Empty;

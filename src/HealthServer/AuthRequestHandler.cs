@@ -54,12 +54,12 @@ internal sealed class AuthRequestHandler
         _thuHoiPhien?.Invoke(user.UserId);
 
         // Gắn UserId vào phiên hiện tại để sau này có thể thu hồi nếu đổi mật khẩu
-        session?.GanNguoiDung(user.UserId);
+        session?.GanNguoiDung(user.UserId, user.Role);
 
         return LoginResponse(
             ErrorCode.Success,
             "Đăng nhập thành công.",
-            ProtocolHelper.SerializeData(new AuthSuccessPayload(profile.FullName)));
+            ProtocolHelper.SerializeData(new AuthSuccessPayload(profile.FullName, user.Role)));
     }
 
     private async Task<bool> VerifyAndRecordAsync(LoginUser user, string password)
