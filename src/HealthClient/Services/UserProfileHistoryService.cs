@@ -9,6 +9,18 @@ public sealed record KetQuaDichVu<T>(bool ThanhCong, string ThongBao, T? DuLieu 
 
 public sealed class UserProfileHistoryService
 {
+    public static DateTime ChuanHoaGioDiaPhuong(DateTime dt)
+    {
+        if (dt == DateTime.MinValue || dt == DateTime.MaxValue)
+            return dt;
+        return dt.Kind switch
+        {
+            DateTimeKind.Local => dt,
+            DateTimeKind.Utc => dt.ToLocalTime(),
+            _ => DateTime.SpecifyKind(dt, DateTimeKind.Utc).ToLocalTime()
+        };
+    }
+
     public Task<KetQuaDichVu<UserProfilePayload>> LayHoSoAsync(CancellationToken token = default)
         => GuiNhanAsync<UserProfilePayload>(UserCommands.GetProfile, payloadJson: null, token);
 
@@ -48,31 +60,31 @@ public sealed class UserProfileHistoryService
             BaseResponse response = await TcpClientHelper.Shared.SendAsync(command, payloadJson, token);
 
             if (response.Command != command)
-                return new KetQuaDichVu<T>(false, "Phản hồi từ Server không hợp lệ.");
+                return new KetQuaDichVu<T>(false, "Phản hồi từ máy chủ không hợp lệ.");
 
             if (response.Status != ErrorCode.Success)
             {
                 string msg = string.IsNullOrWhiteSpace(response.Message)
-                    ? "Server không xử lý được yêu cầu."
+                    ? "Máy chủ không xử lý được yêu cầu."
                     : response.Message;
                 return new KetQuaDichVu<T>(false, msg);
             }
 
             if (string.IsNullOrWhiteSpace(response.Payload))
-                return new KetQuaDichVu<T>(false, "Server trả về thiếu dữ liệu.");
+                return new KetQuaDichVu<T>(false, "Máy chủ trả về thiếu dữ liệu.");
 
             var data = ProtocolHelper.DeserializeData<T>(response.Payload);
             return data is null
-                ? new KetQuaDichVu<T>(false, "Không đọc được dữ liệu phản hồi từ Server.")
+                ? new KetQuaDichVu<T>(false, "Không đọc được dữ liệu phản hồi từ máy chủ.")
                 : new KetQuaDichVu<T>(true, response.Message, data);
         }
         catch (TimeoutException)
         {
-            return new KetQuaDichVu<T>(false, "Hết thời gian chờ phản hồi từ Server.");
+            return new KetQuaDichVu<T>(false, "Hết thời gian chờ phản hồi từ máy chủ.");
         }
         catch (Exception ex) when (ex is SocketException or IOException)
         {
-            return new KetQuaDichVu<T>(false, "Không kết nối được với Server.");
+            return new KetQuaDichVu<T>(false, "Không kết nối được với máy chủ.");
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
@@ -88,12 +100,12 @@ public sealed class UserProfileHistoryService
             BaseResponse response = await TcpClientHelper.Shared.SendAsync(command, payloadJson, token);
 
             if (response.Command != command)
-                return new KetQuaDichVu<bool>(false, "Phản hồi từ Server không hợp lệ.", false);
+                return new KetQuaDichVu<bool>(false, "Phản hồi từ máy chủ không hợp lệ.", false);
 
             if (response.Status != ErrorCode.Success)
             {
                 string msg = string.IsNullOrWhiteSpace(response.Message)
-                    ? "Server không xử lý được yêu cầu."
+                    ? "Máy chủ không xử lý được yêu cầu."
                     : response.Message;
                 return new KetQuaDichVu<bool>(false, msg, false);
             }
@@ -102,11 +114,11 @@ public sealed class UserProfileHistoryService
         }
         catch (TimeoutException)
         {
-            return new KetQuaDichVu<bool>(false, "Hết thời gian chờ phản hồi từ Server.", false);
+            return new KetQuaDichVu<bool>(false, "Hết thời gian chờ phản hồi từ máy chủ.", false);
         }
         catch (Exception ex) when (ex is SocketException or IOException)
         {
-            return new KetQuaDichVu<bool>(false, "Không kết nối được với Server.", false);
+            return new KetQuaDichVu<bool>(false, "Không kết nối được với máy chủ.", false);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {

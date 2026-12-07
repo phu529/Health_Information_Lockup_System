@@ -21,10 +21,22 @@ namespace HealthClient.UIToiGian
         private readonly int _chiSoTab;
         private int _tabTruoc;
         private bool _dangBoTri;
+        private Bitmap? _cachedBg;
+        private Size _cachedBgSize;
+        private string _cachedBgKey = string.Empty;
 
+        protected bool CheDoNenQuanTri { get; set; }
         protected virtual bool ChoPhepCuonPhai => true;
         protected virtual void OnSauKhiResize() { }
         protected void AnGoiYNoi() => _goiYNoi.An();
+
+        protected void CapNhatNenXacThuc()
+        {
+            _cachedBgKey = string.Empty;
+            Trai.Invalidate();
+            Phai.Invalidate();
+            TheForm.Invalidate();
+        }
 
         public virtual IButtonControl? NutMacDinh => null;
         public virtual FormField? OBatDau => null;
@@ -34,28 +46,65 @@ namespace HealthClient.UIToiGian
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 ?.SetValue(c, true);
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _cachedBg?.Dispose();
+                _cachedBg = null;
+            }
+            base.Dispose(disposing);
+        }
+
+        private Bitmap? LayHoacVeNenCached(int wTong, int hTong)
+        {
+            if (wTong < 4 || hTong < 4) return null;
+            string key = $"{CheDoNenQuanTri}|{AppTheme.NenGradTren.ToArgb()}|{AppTheme.NenGradDuoi.ToArgb()}|{AppTheme.Chinh.ToArgb()}";
+            if (_cachedBg != null && _cachedBgSize.Width == wTong && _cachedBgSize.Height == hTong && _cachedBgKey == key)
+                return _cachedBg;
+
+            _cachedBg?.Dispose();
+            using (var bmp = new Bitmap(wTong, hTong))
+            using (var gb = Graphics.FromImage(bmp))
+            {
+                gb.SmoothingMode = SmoothingMode.AntiAlias;
+                Color cTren = CheDoNenQuanTri ? Color.FromArgb(247, 251, 255) : AppTheme.NenGradTren;
+                Color cDuoi = CheDoNenQuanTri ? Color.FromArgb(234, 244, 255) : AppTheme.NenGradDuoi;
+                using (var bg = new LinearGradientBrush(new Point(0, 0), new Point(wTong, hTong), cTren, cDuoi))
+                    gb.FillRectangle(bg, 0, 0, wTong, hTong);
+
+                Color w1 = CheDoNenQuanTri ? Color.FromArgb(215, 227, 240, 255) : Color.FromArgb(46, 198, 222, 250);
+                Color w2 = CheDoNenQuanTri ? Color.FromArgb(145, 214, 234, 255) : Color.FromArgb(36, 180, 212, 248);
+                using (var bWave1 = new SolidBrush(w1))
+                    gb.FillEllipse(bWave1, -wTong * 0.10f, hTong * 0.62f, wTong * 0.72f, hTong * 0.66f);
+                using (var bWave2 = new SolidBrush(w2))
+                    gb.FillEllipse(bWave2, wTong * 0.56f, -hTong * 0.16f, wTong * 0.62f, hTong * 0.68f);
+                _cachedBg = (Bitmap)bmp.Clone();
+            }
+            _cachedBgSize = new Size(wTong, hTong);
+            _cachedBgKey = key;
+            return _cachedBg;
+        }
+
         private void VeNenToanManXacThuc(Graphics g, Control ctrl)
         {
             int wTong = Math.Max(1, Width);
             int hTong = Math.Max(1, Height);
             Point pt = PointToClient(ctrl.PointToScreen(Point.Empty));
+            Bitmap? cached = LayHoacVeNenCached(wTong, hTong);
+            if (cached != null)
+            {
+                g.DrawImageUnscaled(cached, -pt.X, -pt.Y);
+                return;
+            }
 
             GraphicsState st = g.Save();
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TranslateTransform(-pt.X, -pt.Y);
-
             using (var bg = new LinearGradientBrush(
                        new Point(0, 0), new Point(wTong, hTong),
                        AppTheme.NenGradTren, AppTheme.NenGradDuoi))
                 g.FillRectangle(bg, 0, 0, wTong, hTong);
-
-            // Song nen nhe xuyen suot 2 ben khong bi dut ngang
-            using (var bWave1 = new SolidBrush(Color.FromArgb(46, 198, 222, 250)))
-                g.FillEllipse(bWave1, -wTong * 0.10f, hTong * 0.62f, wTong * 0.72f, hTong * 0.66f);
-
-            using (var bWave2 = new SolidBrush(Color.FromArgb(36, 180, 212, 248)))
-                g.FillEllipse(bWave2, wTong * 0.56f, -hTong * 0.16f, wTong * 0.62f, hTong * 0.68f);
-
             g.Restore(st);
         }
 
@@ -88,7 +137,10 @@ namespace HealthClient.UIToiGian
                 int hV = Math.Max(1, Phai.ClientSize.Height);
                 Rectangle vungTheCam = TheForm.Bounds;
                 vungTheCam.Inflate(this.Px(12), this.Px(12));
-                HoaTietYTeNen.VeNenXacThucPhai(g, wV, hV, Phai.DpiScale(), vungTheCam);
+                if (CheDoNenQuanTri)
+                    HoaTietYTeNen.VeNenQuanTriPhai(g, wV, hV, Phai.DpiScale(), vungTheCam);
+                else
+                    HoaTietYTeNen.VeNenXacThucPhai(g, wV, hV, Phai.DpiScale(), vungTheCam);
             };
 
             TheForm.BackColor = AppTheme.NenTrang;
@@ -98,10 +150,18 @@ namespace HealthClient.UIToiGian
                 var g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 VeNenToanManXacThuc(g, TheForm);
+                if (CheDoNenQuanTri)
+                {
+                    var rSh = new RectangleF(2.5f, 3.5f, TheForm.Width - 5f, TheForm.Height - 5f);
+                    using var pSh = AppTheme.DuongBoGoc(rSh, this.Px(16));
+                    using var bSh = new SolidBrush(Color.FromArgb(16, 37, 99, 235));
+                    g.FillPath(bSh, pSh);
+                }
                 var r = new RectangleF(1.0f, 1.0f, TheForm.Width - 2.5f, TheForm.Height - 2.5f);
-                using var path = AppTheme.DuongBoGoc(r, this.Px(14));
+                using var path = AppTheme.DuongBoGoc(r, this.Px(CheDoNenQuanTri ? 16 : 14));
                 using var bg = new SolidBrush(AppTheme.NenTrang);
-                using var pen = new Pen(Color.FromArgb(190, AppTheme.Vien), 1.2f);
+                Color cBorder = CheDoNenQuanTri ? Color.FromArgb(216, 230, 248) : Color.FromArgb(190, AppTheme.Vien);
+                using var pen = new Pen(cBorder, CheDoNenQuanTri ? 1.35f : 1.2f);
                 g.FillPath(bg, path);
                 g.DrawPath(pen, path);
             };

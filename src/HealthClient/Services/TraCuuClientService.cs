@@ -7,19 +7,116 @@ using HealthShared;
 
 namespace HealthClient.Services;
 
+internal sealed record MucLichSuCucBo(
+    DateTime ThoiGian,
+    string TuKhoa,
+    string Loai,
+    string MoTaPhu,
+    int? DiseaseId,
+    int SoKetQua);
+
 internal sealed class TraCuuClientService
 {
     private readonly UserProfileHistoryService _userHistoryService = new();
+    private readonly List<MucLichSuCucBo> _lichSuCucBo = new();
     private NhomCoQuanItem[] _nhomCache = NhomCoQuan;
     private TrieuChungItem[] _tcCache = TrieuChung;
+    private BenhLyItem[] _benhCache = BenhLy;
+    private ThuocThamKhaoItem[] _thuocCache = Thuoc;
+    private BacSiGoiYItem[] _bacSiCache = BacSi;
     private readonly Dictionary<int, ThuocThamKhaoItem> _thuocServerCache = new();
     private BacSiGoiYItem? _bacSiServerHopLe;
     private string? _chuyenKhoaBacSiServer;
+    private bool? _virtualDoctorAvailableOverride;
+    private readonly Dictionary<int, bool> _doctorAvailableOverrides = new();
+    private string? _lastLogKey;
+    private DateTime _lastLogTimeUtc = DateTime.MinValue;
 
     public bool ChoPhepKetNoiServer { get; set; } = true;
 
+    public IReadOnlyList<MucLichSuCucBo> LayLichSuCucBo() => _lichSuCucBo.ToList();
+
+    public void XoaLichSuCucBo()
+    {
+        _lichSuCucBo.Clear();
+        _lastLogKey = null;
+        _lastLogTimeUtc = DateTime.MinValue;
+    }
+
+    public void GhiLichSuTraCuu(string tuKhoa, string loai, string moTaPhu, int? diseaseId, int soKetQua)
+    {
+        string clean = (tuKhoa ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(clean)) return;
+        if (clean.Length > 480) clean = clean[..480];
+
+        string key = $"{loai}|{clean}";
+        DateTime utcNow = DateTime.UtcNow;
+        if (string.Equals(_lastLogKey, key, StringComparison.OrdinalIgnoreCase) &&
+            (utcNow - _lastLogTimeUtc).TotalSeconds < 2.0)
+        {
+            return;
+        }
+        _lastLogKey = key;
+        _lastLogTimeUtc = utcNow;
+
+        _lichSuCucBo.Insert(0, new MucLichSuCucBo(
+            DateTime.Now,
+            clean,
+            string.IsNullOrWhiteSpace(loai) ? "Bệnh" : loai.Trim(),
+            string.IsNullOrWhiteSpace(moTaPhu) ? $"{soKetQua} kết quả gợi ý tham khảo" : moTaPhu.Trim(),
+            diseaseId,
+            soKetQua));
+        if (_lichSuCucBo.Count > 100)
+            _lichSuCucBo.RemoveRange(100, _lichSuCucBo.Count - 100);
+
+        if (TcpClientHelper.Shared.DangNoi)
+            _ = _userHistoryService.ThemLichSuAsync(clean, diseaseId, soKetQua, CancellationToken.None);
+    }
+
     public IReadOnlyList<NhomCoQuanItem> LayDanhSachNhomCoQuan() => _nhomCache;
     public IReadOnlyList<TrieuChungItem> LayTatCaTrieuChung() => _tcCache;
+    public IReadOnlyList<BenhLyItem> LayTatCaBenh() => _benhCache;
+    public IReadOnlyList<ThuocThamKhaoItem> LayTatCaThuoc() => _thuocCache;
+    public IReadOnlyList<BacSiGoiYItem> LayTatCaBacSi()
+    {
+        if (_doctorAvailableOverrides.Count == 0 && !_virtualDoctorAvailableOverride.HasValue)
+            return _bacSiCache;
+        return _bacSiCache.Select(b =>
+        {
+            if (_doctorAvailableOverrides.TryGetValue(b.Id, out bool perDoc))
+                return b with { DangRanh = perDoc };
+            if (b.LaBacSiAoHeThong && _virtualDoctorAvailableOverride.HasValue)
+                return b with { DangRanh = _virtualDoctorAvailableOverride.Value };
+            return b;
+        }).ToList();
+    }
+
+    public void CapNhatTrangThaiBacSiHeThong(bool dangRanh, int doctorId = 0)
+    {
+        if (doctorId > 0)
+        {
+            _doctorAvailableOverrides[doctorId] = dangRanh;
+            for (int i = 0; i < _bacSiCache.Length; i++)
+            {
+                if (_bacSiCache[i].Id == doctorId)
+                    _bacSiCache[i] = _bacSiCache[i] with { DangRanh = dangRanh };
+            }
+            if (_bacSiServerHopLe != null && _bacSiServerHopLe.Id == doctorId)
+                _bacSiServerHopLe = _bacSiServerHopLe with { DangRanh = dangRanh };
+            return;
+        }
+
+        _doctorAvailableOverrides.Clear();
+        _virtualDoctorAvailableOverride = dangRanh;
+        for (int i = 0; i < _bacSiCache.Length; i++)
+        {
+            if (_bacSiCache[i].LaBacSiAoHeThong)
+                _bacSiCache[i] = _bacSiCache[i] with { DangRanh = dangRanh };
+        }
+        if (_bacSiServerHopLe != null && _bacSiServerHopLe.LaBacSiAoHeThong)
+            _bacSiServerHopLe = _bacSiServerHopLe with { DangRanh = dangRanh };
+    }
+    public IReadOnlyList<DanhBaBenhVienItem> LayDanhBaBenhVien() => DanhBaBenhVien;
     public IReadOnlyList<TrieuChungItem> LayTrieuChungTheoNhom(string maNhom) =>
         _tcCache.Where(t => string.Equals(t.MaNhom, maNhom, StringComparison.OrdinalIgnoreCase)).ToList();
 
@@ -43,7 +140,10 @@ internal sealed class TraCuuClientService
             s.Contains(BoDau(n.Ten), StringComparison.OrdinalIgnoreCase));
     }
 
-    public async Task<bool> NapDanhMucTuServerAsync(CancellationToken ct = default)
+    public Task<bool> NapDanhMucTuServerAsync(CancellationToken ct = default) =>
+        NapDanhMucTuServerAsync(null, ct);
+
+    public async Task<bool> NapDanhMucTuServerAsync(KhoFaqHeThong? khoFaq, CancellationToken ct = default)
     {
         if (!ChoPhepKetNoiServer) return false;
         try
@@ -78,12 +178,213 @@ internal sealed class TraCuuClientService
                     })
                     .ToArray();
             }
+
+            if (SupportAdminClientService.BatLuongSocketGiaiDoan23)
+                await NapCatalogExtrasTuServerAsync(khoFaq, ct);
             return true;
         }
         catch
         {
             return false;
         }
+    }
+
+    private async Task NapCatalogExtrasTuServerAsync(KhoFaqHeThong? khoFaq, CancellationToken ct)
+    {
+        try
+        {
+            var respDocs = await TcpClientHelper.Shared.SendAsync(
+                "CATALOG_EXTRAS_GET",
+                ProtocolHelper.SerializeData(new { Section = "DoctorsAndFaqs" }),
+                ct,
+                TimeSpan.FromSeconds(4));
+            if (respDocs.Status == ErrorCode.Success && !string.IsNullOrWhiteSpace(respDocs.Payload))
+            {
+                using var doc = JsonDocument.Parse(respDocs.Payload);
+                var root = doc.RootElement;
+                if (root.TryGetProperty("Doctors", out var pDocs) && pDocs.ValueKind == JsonValueKind.Array)
+                {
+                    var localDocMap = BacSi.ToDictionary(b => b.Id);
+                    var loadedDocs = new List<BacSiGoiYItem>();
+                    foreach (var el in pDocs.EnumerateArray())
+                    {
+                        int id = JsonInt(el, "Id");
+                        if (id <= 0) continue;
+                        localDocMap.TryGetValue(id, out var lb);
+                        loadedDocs.Add(new BacSiGoiYItem(
+                            id,
+                            JsonStr(el, "HoTen"),
+                            JsonStr(el, "ChuyenKhoa"),
+                            JsonStr(el, "ChucVu"),
+                            JsonStr(el, "NoiCongTac"),
+                            JsonStr(el, "SoDienThoaiCongKhai"),
+                            JsonStr(el, "SoCchn"),
+                            JsonBool(el, "DangRanh", true),
+                            JsonStr(el, "NgayDoiChieu", "28/11/2026"),
+                            JsonStr(el, "Nguon"),
+                            JsonStr(el, "LinkDatKham"),
+                            JsonStr(el, "LinkTraCuuCchn"),
+                            JsonBool(el, "IsPublished", true),
+                            JsonBool(el, "LaBacSiAoHeThong", false),
+                            JsonBool(el, "CoSoCchnCongKhai", false),
+                            lb?.BenhPhuHopIds,
+                            lb?.TaiKhoanPhuTrach));
+                    }
+                    if (loadedDocs.Count > 0)
+                    {
+                        _bacSiCache = loadedDocs.ToArray();
+                        _doctorAvailableOverrides.Clear();
+                        _virtualDoctorAvailableOverride = null;
+                    }
+                }
+
+                if (khoFaq != null)
+                {
+                    var faqs = new List<FaqHeThongItem>();
+                    if (root.TryGetProperty("Faqs", out var pFaqs) && pFaqs.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var el in pFaqs.EnumerateArray())
+                        {
+                            int fid = JsonInt(el, "Id");
+                            string ch = JsonStr(el, "CauHoi");
+                            string tl = JsonStr(el, "CauTraLoi");
+                            if (fid > 0 && !string.IsNullOrWhiteSpace(ch))
+                                faqs.Add(new FaqHeThongItem(fid, JsonStr(el, "Nhom", "Tra cứu"), ch, tl, JsonBool(el, "DongBoTrangDau", true)));
+                        }
+                    }
+                    var delIds = new List<int>();
+                    if (root.TryGetProperty("DeletedFaqIds", out var pDel) && pDel.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var d in pDel.EnumerateArray())
+                            if (d.TryGetInt32(out int did)) delIds.Add(did);
+                    }
+                    if (faqs.Count > 0 || delIds.Count > 0)
+                        khoFaq.ApDungDongBoServer(faqs, delIds);
+                }
+            }
+
+            foreach (string sec in new[] { "Diseases", "Medicines" })
+            {
+                var respCat = await TcpClientHelper.Shared.SendAsync(
+                    "CATALOG_EXTRAS_GET",
+                    ProtocolHelper.SerializeData(new { Section = sec }),
+                    ct,
+                    TimeSpan.FromSeconds(4));
+                if (respCat.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(respCat.Payload))
+                    continue;
+
+                using var doc = JsonDocument.Parse(respCat.Payload);
+                var root = doc.RootElement;
+                if (root.TryGetProperty("Diseases", out var pDis) && pDis.ValueKind == JsonValueKind.Array && pDis.GetArrayLength() > 0)
+                {
+                    var localBenhMap = BenhLy.ToDictionary(b => b.Id);
+                    var loadedBenh = new List<BenhLyItem>();
+                    foreach (var el in pDis.EnumerateArray())
+                    {
+                        int id = JsonInt(el, "Id");
+                        if (id <= 0) continue;
+                        localBenhMap.TryGetValue(id, out var lb);
+                        DateTime ngayCapNhat = el.TryGetProperty("NgayCapNhat", out var pNc) && pNc.TryGetDateTime(out var dtNc)
+                            ? dtNc
+                            : (lb?.NgayCapNhat ?? DateTime.Now);
+                        loadedBenh.Add(new BenhLyItem(
+                            id,
+                            JsonStr(el, "MaNhom", lb?.MaNhom ?? "hohap"),
+                            JsonStr(el, "TenNhom", lb?.TenNhom ?? "Hô hấp"),
+                            JsonStr(el, "TenBenh"),
+                            JsonStr(el, "MaIcd"),
+                            JsonStr(el, "MucDoPhoBien", "Trung bình"),
+                            JsonInt(el, "DiemPhoBien", 60),
+                            ngayCapNhat,
+                            JsonStr(el, "TongQuan"),
+                            JsonStr(el, "NguyenNhan", lb?.NguyenNhan ?? string.Empty),
+                            JsonStr(el, "PhongNgua", lb?.PhongNgua ?? string.Empty),
+                            JsonStr(el, "KhiNaoDiKham"),
+                            Math.Max(1, JsonInt(el, "SoTrieuChungDu", 2)),
+                            JsonIntArray(el, "TrieuChungIds", lb?.TrieuChungIds),
+                            JsonIntArray(el, "ThuocIds", lb?.ThuocIds),
+                            JsonStr(el, "ChuyenKhoa"),
+                            JsonStr(el, "Nguon"),
+                            JsonStr(el, "NgayTruyCap", "28/11/2026"),
+                            lb?.DanhSachNguon ?? Array.Empty<NguonThamKhaoUrl>(),
+                            TuServer: true));
+                    }
+                    if (loadedBenh.Count > 0)
+                        _benhCache = loadedBenh.ToArray();
+                }
+
+                if (root.TryGetProperty("Medicines", out var pMed) && pMed.ValueKind == JsonValueKind.Array && pMed.GetArrayLength() > 0)
+                {
+                    var localThuocMap = Thuoc.ToDictionary(t => t.Id);
+                    var loadedMeds = new List<ThuocThamKhaoItem>();
+                    foreach (var el in pMed.EnumerateArray())
+                    {
+                        int id = JsonInt(el, "Id");
+                        if (id <= 0) continue;
+                        localThuocMap.TryGetValue(id, out var lm);
+                        var mapped = new ThuocThamKhaoItem(
+                            id,
+                            JsonStr(el, "TenThuoc"),
+                            JsonStr(el, "HoatChat"),
+                            JsonStr(el, "DangBaoChe"),
+                            JsonStr(el, "CongDung"),
+                            JsonStr(el, "ChongChiDinh"),
+                            JsonStr(el, "LuuY", lm?.LuuY ?? string.Empty),
+                            JsonBool(el, "CanKeDon", false),
+                            JsonStrArray(el, "TuKhoaDiUng", lm?.TuKhoaDiUng),
+                            JsonStr(el, "PhanUngDiUngCoTheGap", lm?.PhanUngDiUngCoTheGap ?? string.Empty),
+                            JsonStr(el, "CanhBaoBenhNen", lm?.CanhBaoBenhNen ?? string.Empty),
+                            JsonStrArray(el, "TuKhoaBenhNenCanhBao", lm?.TuKhoaBenhNenCanhBao),
+                            JsonStr(el, "Nguon"),
+                            JsonStr(el, "NgayTruyCap", "28/11/2026"),
+                            lm?.DanhSachNguon ?? Array.Empty<NguonThamKhaoUrl>());
+                        loadedMeds.Add(mapped);
+                        _thuocServerCache[id] = mapped;
+                    }
+                    if (loadedMeds.Count > 0)
+                        _thuocCache = loadedMeds.ToArray();
+                }
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static string JsonStr(JsonElement el, string name, string fallback = "") =>
+        el.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String
+            ? (p.GetString() ?? fallback)
+            : fallback;
+
+    private static int JsonInt(JsonElement el, string name, int fallback = 0) =>
+        el.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetInt32(out int v)
+            ? v
+            : fallback;
+
+    private static bool JsonBool(JsonElement el, string name, bool fallback = false) =>
+        el.TryGetProperty(name, out var p)
+            ? (p.ValueKind == JsonValueKind.True ? true : p.ValueKind == JsonValueKind.False ? false : fallback)
+            : fallback;
+
+    private static int[] JsonIntArray(JsonElement el, string name, int[]? fallback)
+    {
+        if (!el.TryGetProperty(name, out var p) || p.ValueKind != JsonValueKind.Array)
+            return fallback ?? Array.Empty<int>();
+        var list = new List<int>();
+        foreach (var item in p.EnumerateArray())
+            if (item.ValueKind == JsonValueKind.Number && item.TryGetInt32(out int v)) list.Add(v);
+        return list.ToArray();
+    }
+
+    private static string[] JsonStrArray(JsonElement el, string name, string[]? fallback)
+    {
+        if (!el.TryGetProperty(name, out var p) || p.ValueKind != JsonValueKind.Array)
+            return fallback ?? Array.Empty<string>();
+        var list = new List<string>();
+        foreach (var item in p.EnumerateArray())
+            if (item.ValueKind == JsonValueKind.String && item.GetString() is string s && !string.IsNullOrWhiteSpace(s))
+                list.Add(s.Trim());
+        return list.ToArray();
     }
 
     private static string BoDau(string? input)
@@ -191,17 +492,7 @@ internal sealed class TraCuuClientService
                 rawKeyword, chonIdsList, maNhomLoc, kieuSapXep,
                 chiDuVaVua, chiCanhBao115, chiThuocKhongKeDon, chiBacSiDangRanh, ct);
             if (serverResult != null)
-            {
-                if (TcpClientHelper.Shared.DangNoi && (!string.IsNullOrWhiteSpace(rawKeyword) || chonIdsList.Length > 0))
-                {
-                    string logText = !string.IsNullOrWhiteSpace(rawKeyword)
-                        ? rawKeyword
-                        : string.Join(", ", chonIdsList.Select(id => TimTrieuChungTheoId(id)?.Ten ?? "").Where(s => s.Length > 0));
-                    if (!string.IsNullOrWhiteSpace(logText))
-                        _ = _userHistoryService.ThemLichSuAsync(logText, serverResult.KetQua.FirstOrDefault()?.Benh.Id, serverResult.KetQua.Count, CancellationToken.None);
-                }
                 return serverResult;
-            }
         }
 
         bool coDauKeyword = CoDauTiengViet(rawKeyword);
@@ -225,7 +516,7 @@ internal sealed class TraCuuClientService
         var thuocKhopTuKhoa = new List<ThuocThamKhaoItem>();
         if (!string.IsNullOrWhiteSpace(rawKeyword))
         {
-            foreach (var med in Thuoc)
+            foreach (var med in _thuocCache)
             {
                 bool matchMed = KhopTuKhoaChinhXac(med.TenThuoc, rawKeyword)
                              || KhopTuKhoaChinhXac(med.HoatChat, rawKeyword)
@@ -236,14 +527,14 @@ internal sealed class TraCuuClientService
         }
 
         bool serverOk = false;
-        string serverNote = "Chế độ giao diện cục bộ (chưa mở Server TCP cổng 5000)";
+        string serverNote = "Chế độ giao diện cục bộ (chưa kết nối máy chủ)";
 
         // 3) Tinh diem khop r = x / SoTrieuChungDu tren danh muc du phong offline
         var matches = new List<KetQuaTraCuuBenh>();
         bool hasQuery = !string.IsNullOrWhiteSpace(rawKeyword) || chonIds.Count > 0 || !string.IsNullOrWhiteSpace(maNhomLoc);
         int soBenhAnDoLocDuVua = 0;
 
-        foreach (var benh in BenhLy)
+        foreach (var benh in _benhCache)
         {
             if (!string.IsNullOrWhiteSpace(maNhomLoc) &&
                 !string.Equals(benh.MaNhom, maNhomLoc, StringComparison.OrdinalIgnoreCase))
@@ -252,12 +543,12 @@ internal sealed class TraCuuClientService
             }
 
             var thuocBenh = benh.ThuocIds
-                .Select(id => Thuoc.FirstOrDefault(m => m.Id == id))
+                .Select(id => _thuocCache.FirstOrDefault(m => m.Id == id))
                 .Where(m => m != null)
                 .Cast<ThuocThamKhaoItem>()
                 .ToList();
             bool coOtc = thuocBenh.Any(m => !m.CanKeDon);
-            bool coBsRanh = HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo && BacSi.Any(bs =>
+            bool coBsRanh = HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo && _bacSiCache.Any(bs =>
                 bs.HopLeNhanPhieu && bs.DangRanh && string.Equals(bs.ChuyenKhoa, benh.ChuyenKhoa, StringComparison.OrdinalIgnoreCase));
 
             string[] thuocKhopTrenBenh = Array.Empty<string>();
@@ -412,16 +703,6 @@ internal sealed class TraCuuClientService
             .DefaultIfEmpty(0)
             .Max();
 
-        // 7) Thu ghi lich su neu dang co phien TCP
-        if (TcpClientHelper.Shared.DangNoi && (!string.IsNullOrWhiteSpace(rawKeyword) || chonIds.Count > 0))
-        {
-            string logText = !string.IsNullOrWhiteSpace(rawKeyword)
-                ? rawKeyword
-                : string.Join(", ", chonIds.Select(id => TimTrieuChungTheoId(id)?.Ten ?? "").Where(s => s.Length > 0));
-            if (!string.IsNullOrWhiteSpace(logText))
-                _ = _userHistoryService.ThemLichSuAsync(logText, ketQua.FirstOrDefault()?.Benh.Id, ketQua.Count, CancellationToken.None);
-        }
-
         return new KetQuaTraCuuTongHop(ketQua, thuocKhopTuKhoa, ghiChuDongNghia, goiYPheu, mucNguyCaoNhat, serverOk, serverNote, soBenhAnDoLocDuVua);
     }
 
@@ -435,18 +716,18 @@ internal sealed class TraCuuClientService
                 return fromServer.Value;
         }
 
-        var benh = BenhLy.FirstOrDefault(b => b.Id == diseaseId);
+        var benh = _benhCache.FirstOrDefault(b => b.Id == diseaseId);
         if (benh == null)
             return (null, new(), new(), false);
 
         var dsThuoc = benh.ThuocIds
-            .Select(id => Thuoc.FirstOrDefault(t => t.Id == id))
+            .Select(id => _thuocCache.FirstOrDefault(t => t.Id == id))
             .Where(t => t != null)
             .Cast<ThuocThamKhaoItem>()
             .ToList();
 
         bool choPhepBacSiMau = HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo;
-        var dsBacSi = BacSi
+        var dsBacSi = _bacSiCache
             .Where(bs => bs.IsPublished &&
                 (choPhepBacSiMau || !bs.LaBacSiAoHeThong) &&
                 (bs.LaBacSiAoHeThong
@@ -479,9 +760,9 @@ internal sealed class TraCuuClientService
             return null;
 
         if (string.IsNullOrWhiteSpace(chuyenKhoa))
-            return BacSi.Where(bs => bs.HopLeNhanPhieu).OrderByDescending(bs => bs.DangRanh).FirstOrDefault();
+            return _bacSiCache.Where(bs => bs.HopLeNhanPhieu).OrderByDescending(bs => bs.DangRanh).FirstOrDefault();
 
-        return BacSi
+        return _bacSiCache
             .Where(bs => bs.HopLeNhanPhieu && string.Equals(bs.ChuyenKhoa, chuyenKhoa, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(bs => bs.DangRanh)
             .FirstOrDefault();
@@ -517,7 +798,7 @@ internal sealed class TraCuuClientService
     public ThuocThamKhaoItem? LayThuocTheoId(int medicineId) =>
         _thuocServerCache.TryGetValue(medicineId, out var cached)
             ? cached
-            : Thuoc.FirstOrDefault(t => t.Id == medicineId);
+            : _thuocCache.FirstOrDefault(t => t.Id == medicineId);
 
     public async Task<ThuocThamKhaoItem?> LayThuocTuServerAsync(int medicineId, CancellationToken ct = default)
     {
@@ -641,6 +922,7 @@ internal sealed class TraCuuClientService
         return new HoSoSucKhoeTomTat
         {
             HoTen = p.HoTen,
+            Email = p.Email ?? macDinh.Email,
             GioiTinh = p.GioiTinh switch
             {
                 "Nu" => "Nữ",
@@ -663,7 +945,7 @@ internal sealed class TraCuuClientService
     public async Task<string> GuiPhieuKhaoSatAsync(PhieuKhaoSatNhanh phieu, CancellationToken ct = default)
     {
         if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
-            return "Đã lưu phiếu khảo sát trong phiên (chế độ giao diện dự phòng — chưa đăng nhập phiên TCP).";
+            return "Đã lưu phiếu khảo sát trên thiết bị (hiện chưa kết nối máy chủ).";
 
         try
         {
@@ -702,14 +984,14 @@ internal sealed class TraCuuClientService
                     if (okData != null)
                         phieu.SurveyId = okData.SurveyId;
                 }
-                return "Đã đồng bộ phiếu khảo sát nhanh lên Server TCP.";
+                return "Đã đồng bộ phiếu khảo sát nhanh lên máy chủ.";
             }
 
-            return $"Server phản hồi mã {(int)resp.Status} ({resp.Message}) — phiếu vẫn được lưu cục bộ trong phiên để lọc gợi ý.";
+            return $"Máy chủ không thể xử lý yêu cầu ({resp.Message}) — phiếu vẫn được lưu trên thiết bị để lọc gợi ý.";
         }
         catch
         {
-            return "Không gửi được phiếu khảo sát lên Server — phiếu vẫn được lưu cục bộ trong phiên.";
+            return "Không gửi được phiếu khảo sát lên máy chủ — phiếu vẫn được lưu cục bộ trong phiên.";
         }
     }
 
@@ -741,6 +1023,9 @@ internal sealed class TraCuuClientService
         long? surveyId = null,
         CancellationToken ct = default)
     {
+        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23 || !ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
+            return (true, ErrorCode.Success, "Đã ghi nhận tin nhắn tư vấn trên giao diện cục bộ (chưa bật luồng máy chủ giai đoạn 2–3).", null);
+
         try
         {
             var payload = new ChatSendPayload(doctorId, chuyenKhoa, noiDung, dinhKemKhaoSat, surveyId);
@@ -758,17 +1043,20 @@ internal sealed class TraCuuClientService
         }
         catch (TimeoutException)
         {
-            return (false, ErrorCode.InternalServerError, "Hết thời gian chờ phản hồi từ Server.", null);
+            return (false, ErrorCode.InternalServerError, "Hết thời gian chờ phản hồi từ máy chủ.", null);
         }
         catch (Exception ex) when (ex is SocketException or IOException)
         {
-            return (false, ErrorCode.InternalServerError, "Không kết nối được với Server.", null);
+            return (false, ErrorCode.InternalServerError, "Không kết nối được với máy chủ.", null);
         }
     }
 
     public async Task<(bool ThanhCong, ErrorCode Status, string ThongBao, EmergencyPushPayload? Data)> GuiCanhBaoKhanCapAsync(
         string trieuChung, int muc, CancellationToken ct = default)
     {
+        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23 || !ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
+            return (true, ErrorCode.Success, "Đã kích hoạt cảnh báo 115 trên giao diện cục bộ.", null);
+
         try
         {
             var payload = new EmergencyAlertPayload(trieuChung, muc);
@@ -786,7 +1074,7 @@ internal sealed class TraCuuClientService
         }
         catch (Exception ex) when (ex is SocketException or IOException or TimeoutException)
         {
-            return (false, ErrorCode.InternalServerError, "Không kết nối được với Server TCP.", null);
+            return (false, ErrorCode.InternalServerError, "Không kết nối được với máy chủ.", null);
         }
     }
 
@@ -887,7 +1175,7 @@ internal sealed class TraCuuClientService
                 pheu,
                 dto.MucNguyHiemCaoNhat,
                 true,
-                $"Đã nối Server TCP ({TcpClientHelper.Shared.Host}:{TcpClientHelper.Shared.Port}) · Dữ liệu SQL Server",
+                "Đã đồng bộ dữ liệu trực tiếp từ máy chủ",
                 dto.SoBenhAnDoLocDuVua);
         }
         catch
@@ -1372,54 +1660,52 @@ internal sealed class TraCuuClientService
 
     private static readonly BacSiGoiYItem[] BacSi =
     {
-        // ==================== BAC SI HE THONG DO QUAN TRI VIEN CONG BO (CO CA RANH & BAN DE LOC) ====================
-        // Ranh (true): Ho hap, Tieu hoa - Gan mat, Tim mach, Co xuong khop
-        // Ban (false): Da lieu, Than kinh - Dot quy
-        // Noi tong quat: Co tinh chua co bac si he thong -> giu trang thai [Khoa nhan tin] danh ba benh vien
-        new(99, "BS. Tư vấn Hô hấp (Quản trị viên công bố)", "Hô hấp",
+        // ==================== BAC SI TU VAN TRUC TUYEN (CO CA RANH & BAN DE LOC) ====================
+        // Cac truong chua co thong tin (SDT, CCHN) de trong de UI hien thi "Chua co du lieu", khong gan so mau.
+        new(99, "Bác sĩ Hô hấp", "Hô hấp",
             "Bác sĩ tiếp nhận phiếu khảo sát & tư vấn trực tuyến",
-            "Hệ thống Tra cứu Sức khỏe", "1900 9095 (Đường dây nóng Bộ Y tế – Mẫu)",
-            "Không có dữ liệu", true, "28/11/2026", "Quản trị viên hệ thống",
+            "Hệ thống Tra cứu Sức khỏe", "",
+            "", true, "28/11/2026", "Quản trị viên hệ thống",
             "https://moh.gov.vn/",
             "https://tracuu.medinet.org.vn",
             IsPublished: true, LaBacSiAoHeThong: true, CoSoCchnCongKhai: false),
 
-        new(100, "BS. Tư vấn Tiêu hóa (Quản trị viên công bố)", "Tiêu hóa – Gan mật",
+        new(100, "Bác sĩ Tiêu hóa – Gan mật", "Tiêu hóa – Gan mật",
             "Bác sĩ tiếp nhận phiếu khảo sát & tư vấn trực tuyến",
-            "Hệ thống Tra cứu Sức khỏe", "1900 9095 (Đường dây nóng Bộ Y tế – Mẫu)",
-            "Không có dữ liệu", true, "28/11/2026", "Quản trị viên hệ thống",
+            "Hệ thống Tra cứu Sức khỏe", "",
+            "", true, "28/11/2026", "Quản trị viên hệ thống",
             "https://moh.gov.vn/",
             "https://tracuu.medinet.org.vn",
             IsPublished: true, LaBacSiAoHeThong: true, CoSoCchnCongKhai: false),
 
-        new(101, "BS. Tư vấn Tim mạch (Quản trị viên công bố)", "Tim mạch",
+        new(101, "Bác sĩ Tim mạch", "Tim mạch",
             "Bác sĩ tiếp nhận phiếu khảo sát & tư vấn trực tuyến",
-            "Hệ thống Tra cứu Sức khỏe", "1900 9095 (Đường dây nóng Bộ Y tế – Mẫu)",
-            "Không có dữ liệu", true, "28/11/2026", "Quản trị viên hệ thống",
+            "Hệ thống Tra cứu Sức khỏe", "",
+            "", true, "28/11/2026", "Quản trị viên hệ thống",
             "https://moh.gov.vn/",
             "https://tracuu.medinet.org.vn",
             IsPublished: true, LaBacSiAoHeThong: true, CoSoCchnCongKhai: false),
 
-        new(102, "BS. Tư vấn Cơ xương khớp (Quản trị viên công bố)", "Cơ xương khớp",
+        new(102, "Bác sĩ Cơ xương khớp", "Cơ xương khớp",
             "Bác sĩ tiếp nhận phiếu khảo sát & tư vấn trực tuyến",
-            "Hệ thống Tra cứu Sức khỏe", "1900 9095 (Đường dây nóng Bộ Y tế – Mẫu)",
-            "Không có dữ liệu", true, "28/11/2026", "Quản trị viên hệ thống",
+            "Hệ thống Tra cứu Sức khỏe", "",
+            "", true, "28/11/2026", "Quản trị viên hệ thống",
             "https://moh.gov.vn/",
             "https://tracuu.medinet.org.vn",
             IsPublished: true, LaBacSiAoHeThong: true, CoSoCchnCongKhai: false),
 
-        new(103, "BS. Tư vấn Da liễu (Quản trị viên công bố)", "Da liễu",
-            "Bác sĩ tiếp nhận phiếu khảo sát & tư vấn trực tuyến (đang bận ca tư vấn)",
-            "Hệ thống Tra cứu Sức khỏe", "1900 9095 (Đường dây nóng Bộ Y tế – Mẫu)",
-            "Không có dữ liệu", false, "28/11/2026", "Quản trị viên hệ thống",
+        new(103, "Bác sĩ Da liễu", "Da liễu",
+            "Bác sĩ tiếp nhận phiếu khảo sát & tư vấn trực tuyến",
+            "Hệ thống Tra cứu Sức khỏe", "",
+            "", true, "28/11/2026", "Quản trị viên hệ thống",
             "https://moh.gov.vn/",
             "https://tracuu.medinet.org.vn",
             IsPublished: true, LaBacSiAoHeThong: true, CoSoCchnCongKhai: false),
 
-        new(104, "BS. Tư vấn Thần kinh – Đột quỵ (Quản trị viên công bố)", "Thần kinh – Đột quỵ",
-            "Bác sĩ tiếp nhận phiếu khảo sát & tư vấn trực tuyến (đang bận ca tư vấn)",
-            "Hệ thống Tra cứu Sức khỏe", "1900 9095 (Đường dây nóng Bộ Y tế – Mẫu)",
-            "Không có dữ liệu", false, "28/11/2026", "Quản trị viên hệ thống",
+        new(104, "Bác sĩ Thần kinh – Đột quỵ", "Thần kinh – Đột quỵ",
+            "Bác sĩ tiếp nhận phiếu khảo sát & tư vấn trực tuyến",
+            "Hệ thống Tra cứu Sức khỏe", "",
+            "", true, "28/11/2026", "Quản trị viên hệ thống",
             "https://moh.gov.vn/",
             "https://tracuu.medinet.org.vn",
             IsPublished: true, LaBacSiAoHeThong: true, CoSoCchnCongKhai: false),
@@ -2245,5 +2531,51 @@ internal sealed class TraCuuClientService
                 new("Bệnh viện Quân y 175 TP.HCM", "https://benhvien175.vn/", "Bệnh viện"),
                 new("Viện Y Dược học Dân tộc TP.HCM", "http://vienydhdt.gov.vn/vn/bac-si-chuyen-gia/noi-co-xuong-khop/le-ngoc-thanh/", "Bệnh viện")
             })
+    };
+
+    private static readonly DanhBaBenhVienItem[] DanhBaBenhVien =
+    {
+        // ==================== MIEN NAM (TP.HCM & MIEN TAY) ====================
+        new(1, "Bệnh viện Chợ Rẫy", "Đa khoa · Tim mạch · Thần kinh – Đột quỵ · Hô hấp · Tiêu hóa", "Miền Nam", "028 3855 4137", "https://bvchoray.vn/"),
+        new(2, "Bệnh viện Đại học Y Dược TP.HCM", "Đa khoa · Tim mạch · Tiêu hóa · Hô hấp · Cơ xương khớp", "Miền Nam", "1900 7178", "https://www.bvdaihoc.com.vn/"),
+        new(3, "Bệnh viện Nhân dân 115", "Đa khoa · Thần kinh – Đột quỵ · Tim mạch · Cơ xương khớp", "Miền Nam", "028 3865 2368", "https://benhviennhandan115.com/"),
+        new(4, "Bệnh viện Nhân dân Gia Định", "Đa khoa · Tim mạch · Tiêu hóa · Hô hấp · Thần kinh – Đột quỵ", "Miền Nam", "028 3841 2692", "https://bvndgiadinh.org.vn/"),
+        new(5, "Viện Tim TP.HCM", "Tim mạch", "Miền Nam", "028 3865 1586", "https://vientimtphcm.vn/"),
+        new(6, "Bệnh viện Phạm Ngọc Thạch", "Hô hấp", "Miền Nam", "028 3855 0207", "https://bvpnt.org.vn/"),
+        new(7, "Bệnh viện Chấn thương Chỉnh hình TP.HCM", "Cơ xương khớp", "Miền Nam", "028 3923 5791", "https://benhvienchanthuongchinhhinh.vn/"),
+        new(8, "Bệnh viện Da liễu TP.HCM", "Da liễu", "Miền Nam", "028 3930 8131", "https://www.bvdl.org.vn/"),
+        new(9, "Bệnh viện Bệnh Nhiệt đới TP.HCM", "Đa khoa · Hô hấp · Da liễu · Truyền nhiễm", "Miền Nam", "028 3923 5804", "https://bvbnd.vn/"),
+        new(10, "Bệnh viện Bình Dân TP.HCM", "Tiêu hóa · Ngoại tổng quát", "Miền Nam", "1900 7123", "https://bvbinhdan.com.vn/"),
+        new(11, "Bệnh viện Tai Mũi Họng TP.HCM", "Hô hấp · Tai Mũi Họng", "Miền Nam", "028 3931 7381", "https://taimuihongtphcm.vn/"),
+        new(12, "Bệnh viện Quân y 175", "Đa khoa · Cơ xương khớp · Tim mạch · Thần kinh – Đột quỵ", "Miền Nam", "1900 1175", "https://benhvien175.vn/"),
+        new(13, "Bệnh viện Thống Nhất TP.HCM", "Đa khoa · Tim mạch · Hô hấp · Cơ xương khớp", "Miền Nam", "028 3864 2142", "https://bvtn.org.vn/"),
+        new(14, "Bệnh viện Từ Dũ", "Nhi – Sản", "Miền Nam", "028 5404 2829", "https://tudu.com.vn/"),
+        new(15, "Bệnh viện Nhi Đồng 1", "Nhi – Sản · Hô hấp · Tiêu hóa", "Miền Nam", "1900 7289", "https://nhidong.org.vn/"),
+        new(16, "Bệnh viện Đa khoa Tâm Anh TP.HCM", "Đa khoa · Tim mạch · Tiêu hóa · Cơ xương khớp · Da liễu", "Miền Nam", "028 7102 6789", "https://tamanhhospital.vn/"),
+        new(27, "Bệnh viện Đa khoa Trung ương Cần Thơ", "Đa khoa · Tim mạch · Thần kinh – Đột quỵ · Hô hấp · Tiêu hóa", "Miền Nam", "1900 2115", "https://bvtwct.vn/"),
+        new(28, "Bệnh viện Đa khoa TP. Cần Thơ", "Đa khoa · Tiêu hóa · Cơ xương khớp · Tim mạch", "Miền Nam", "0292 3821 236", "https://bvcantho.vn/"),
+        new(29, "Bệnh viện Đa khoa Trung tâm An Giang", "Đa khoa · Tim mạch · Thần kinh – Đột quỵ · Hô hấp", "Miền Nam", "0296 3852 989", "https://bvag.com.vn/"),
+        new(30, "Bệnh viện Đa khoa tỉnh Kiên Giang", "Đa khoa · Tim mạch · Tiêu hóa · Nhi – Sản", "Miền Nam", "0297 8552 002", "https://bvdkkiengiang.vn/"),
+        new(31, "Bệnh viện Đa khoa Đồng Tháp", "Đa khoa · Hô hấp · Tiêu hóa · Cơ xương khớp", "Miền Nam", "1900 3367", "https://bvdkdt.dongthap.gov.vn/"),
+        new(32, "Bệnh viện Đa khoa tỉnh Cà Mau", "Đa khoa · Hô hấp · Tiêu hóa · Nhi – Sản", "Miền Nam", "0290 3831 015", "https://bvdkcamau.vn/"),
+
+        // ==================== MIEN BAC (HA NOI) ====================
+        new(17, "Bệnh viện Bạch Mai", "Đa khoa · Hô hấp · Tim mạch · Thần kinh – Đột quỵ · Tiêu hóa", "Miền Bắc", "1900 888 866", "https://bachmai.gov.vn/"),
+        new(18, "Bệnh viện Hữu nghị Việt Đức", "Đa khoa · Cơ xương khớp · Thần kinh – Đột quỵ · Tiêu hóa", "Miền Bắc", "1900 1902", "https://benhvienvietduc.org/"),
+        new(19, "Bệnh viện TW Quân đội 108", "Đa khoa · Tim mạch · Cơ xương khớp · Thần kinh – Đột quỵ", "Miền Bắc", "096 775 1616", "https://www.benhvien108.vn/"),
+        new(20, "Bệnh viện Phổi Trung ương", "Hô hấp", "Miền Bắc", "1900 3463", "https://benhvienphoitrunguong.vn/"),
+        new(21, "Bệnh viện Da liễu Trung ương", "Da liễu", "Miền Bắc", "1900 6951", "https://dalieu.vn/"),
+        new(22, "Bệnh viện Đại học Y Hà Nội", "Đa khoa · Tim mạch · Tiêu hóa · Cơ xương khớp", "Miền Bắc", "1900 6422", "http://benhviendaihocyhanoi.com/"),
+
+        // ==================== MIEN TRUNG ====================
+        new(23, "Bệnh viện Trung ương Huế", "Đa khoa · Tim mạch · Tiêu hóa · Thần kinh – Đột quỵ", "Miền Trung", "0234 382 2325", "https://bvtwhue.com.vn/"),
+        new(24, "Bệnh viện Đà Nẵng", "Đa khoa · Tim mạch · Thần kinh – Đột quỵ · Hô hấp", "Miền Trung", "0236 382 1118", "https://bvdn.danang.gov.vn/"),
+        new(25, "Bệnh viện Trường ĐH Y – Dược Huế", "Đa khoa · Tiêu hóa · Cơ xương khớp · Da liễu", "Miền Trung", "0234 384 7146", "https://bvydhue.vn/"),
+        new(26, "Bệnh viện Phụ sản – Nhi Đà Nẵng", "Nhi – Sản · Hô hấp", "Miền Trung", "0236 395 7777", "https://phusannhidanang.org.vn/"),
+        new(33, "Bệnh viện Đa khoa tỉnh Khánh Hòa", "Đa khoa · Tim mạch · Thần kinh – Đột quỵ · Cơ xương khớp", "Miền Trung", "0258 3822 175", "https://benhvienkhanhhoa.org.vn/"),
+        new(34, "Bệnh viện Bình Định", "Đa khoa · Tim mạch · Tiêu hóa · Nhi – Sản", "Miền Trung", "1900 969 639", "https://benhvienbinhdinh.com.vn/"),
+        new(35, "Bệnh viện Hữu nghị Đa khoa Nghệ An", "Đa khoa · Tim mạch · Thần kinh – Đột quỵ · Hô hấp", "Miền Trung", "1900 8082", "https://bvnghean.vn/"),
+        new(36, "Bệnh viện Đa khoa tỉnh Thanh Hóa", "Đa khoa · Tim mạch · Tiêu hóa · Cơ xương khớp", "Miền Trung", "1900 1536", "https://bvdktinhthanhhoa.com.vn/"),
+        new(37, "Bệnh viện Đa khoa tỉnh Quảng Nam", "Đa khoa · Hô hấp · Tiêu hóa · Da liễu", "Miền Trung", "0235 3851 429", "https://bvdkquangnam.vn/")
     };
 }

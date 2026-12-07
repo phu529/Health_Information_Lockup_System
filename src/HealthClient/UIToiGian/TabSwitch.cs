@@ -10,11 +10,12 @@ namespace HealthClient.UIToiGian
     //  - ThoiGianTruotMs = 170ms EaseOutCubic (dong bo tuyet doi voi HieuUngChuyen 170ms, khong tre)
     internal sealed class TabSwitch : Control
     {
-        private const int ThoiGianTruotMs = 170;
-        private const int ThoiGianHoverMs = 100;
+        private const int ThoiGianTruotMs = 135;
+        private const int ThoiGianHoverMs = 80;
 
         private readonly string[] _muc;
         private readonly float[] _hoverT;
+        private readonly bool[] _canhBaoDo;
         private readonly System.Windows.Forms.Timer _nhip = new() { Interval = 16 };
         private readonly System.Windows.Forms.Timer _nhipHover = new() { Interval = 16 };
         private readonly Stopwatch _dongHo = new();
@@ -28,8 +29,25 @@ namespace HealthClient.UIToiGian
         private float _gachX, _gachW;
         private float _tuX, _tuW, _denX, _denW;
         private bool _daKhoiTao;
+        private Rectangle[]? _cachedRects;
+        private Color? _mauNhanTuyChinh;
+        private Color? _mauNenTabChonTuyChinh;
 
         public event Action<int>? DuocChon;
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public Color? MauNhanTuyChinh
+        {
+            get => _mauNhanTuyChinh;
+            set { _mauNhanTuyChinh = value; Invalidate(); }
+        }
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public Color? MauNenTabChonTuyChinh
+        {
+            get => _mauNenTabChonTuyChinh;
+            set { _mauNenTabChonTuyChinh = value; Invalidate(); }
+        }
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public int ChiSo
@@ -49,7 +67,7 @@ namespace HealthClient.UIToiGian
         public bool CanGiuaTheoChu
         {
             get => _canGiuaTheoChu;
-            set { _canGiuaTheoChu = value; DatNgayGach(); Invalidate(); }
+            set { _canGiuaTheoChu = value; _cachedRects = null; DatNgayGach(); Invalidate(); }
         }
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -63,6 +81,7 @@ namespace HealthClient.UIToiGian
         {
             _muc = muc;
             _hoverT = new float[muc.Length];
+            _canhBaoDo = new bool[muc.Length];
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             Cursor = Cursors.Hand;
@@ -77,6 +96,25 @@ namespace HealthClient.UIToiGian
             _chiSo = Math.Clamp(chiSo, 0, Math.Max(0, _muc.Length - 1));
             _nhip.Stop();
             DatNgayGach();
+            Invalidate();
+        }
+
+        public void CapNhatNhanTab(int idx, string nhanMoi)
+        {
+            if (idx < 0 || idx >= _muc.Length || string.IsNullOrWhiteSpace(nhanMoi)) return;
+            string clean = nhanMoi.Trim();
+            if (string.Equals(_muc[idx], clean, StringComparison.Ordinal)) return;
+            _muc[idx] = clean;
+            _cachedRects = null;
+            if (_canGiuaTheoChu && !_nhip.Enabled) DatNgayGach();
+            Invalidate();
+        }
+
+        public void DatCanhBaoTab(int idx, bool canhBaoDo)
+        {
+            if (idx < 0 || idx >= _canhBaoDo.Length) return;
+            if (_canhBaoDo[idx] == canhBaoDo) return;
+            _canhBaoDo[idx] = canhBaoDo;
             Invalidate();
         }
 
@@ -115,14 +153,21 @@ namespace HealthClient.UIToiGian
 
         private Rectangle[] TinhCacO()
         {
+            if (_cachedRects != null) return _cachedRects;
+
             var kq = new Rectangle[_muc.Length];
-            if (_muc.Length == 0) return kq;
+            if (_muc.Length == 0)
+            {
+                _cachedRects = kq;
+                return kq;
+            }
 
             if (!_canGiuaTheoChu)
             {
                 int w = Math.Max(1, Width / _muc.Length);
                 for (int i = 0; i < _muc.Length; i++)
                     kq[i] = new Rectangle(i * w, 0, i == _muc.Length - 1 ? Width - i * w : w, Height);
+                _cachedRects = kq;
                 return kq;
             }
 
@@ -143,6 +188,7 @@ namespace HealthClient.UIToiGian
                 kq[i] = new Rectangle(x, 0, wMuc[i], Height);
                 x += wMuc[i] + gap;
             }
+            _cachedRects = kq;
             return kq;
         }
 
@@ -166,7 +212,7 @@ namespace HealthClient.UIToiGian
         private void BatDauTruot()
         {
             var (dichX, dichW) = MucTieuGach();
-            if (!_daKhoiTao || !IsHandleCreated || !Visible || Width <= 0 || !SystemInformation.UIEffectsEnabled)
+            if (!_daKhoiTao || !IsHandleCreated || !Visible || Width <= 0 || !SystemInformation.UIEffectsEnabled || AppTheme.GiamChuyenDong)
             {
                 _nhip.Stop();
                 _gachX = dichX;
@@ -228,6 +274,7 @@ namespace HealthClient.UIToiGian
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
+            _cachedRects = null;
             if (!_nhip.Enabled) DatNgayGach();
         }
 
@@ -245,7 +292,7 @@ namespace HealthClient.UIToiGian
             if (i != _hover)
             {
                 _hover = i;
-                if (Visible && SystemInformation.UIEffectsEnabled)
+                if (Visible && SystemInformation.UIEffectsEnabled && !AppTheme.GiamChuyenDong)
                 {
                     _dongHoHover.Restart();
                     _nhipHover.Start();
@@ -265,7 +312,7 @@ namespace HealthClient.UIToiGian
             if (_hover != -1)
             {
                 _hover = -1;
-                if (Visible && SystemInformation.UIEffectsEnabled)
+                if (Visible && SystemInformation.UIEffectsEnabled && !AppTheme.GiamChuyenDong)
                 {
                     _dongHoHover.Restart();
                     _nhipHover.Start();
@@ -285,9 +332,11 @@ namespace HealthClient.UIToiGian
             int i = ChiSoTai(e.Location);
             if (i >= 0 && i != _chiSo)
             {
-                ChiSo = i;
-                Update();
-                BeginInvoke(new Action(() => DuocChon?.Invoke(i)));
+                if (!_daKhoiTao) DatNgayGach();
+                _chiSo = i;
+                DuocChon?.Invoke(i);
+                BatDauTruot();
+                Invalidate();
             }
         }
 
@@ -304,6 +353,7 @@ namespace HealthClient.UIToiGian
                 g.DrawLine(vien, 0, Height - 1, Width, Height - 1);
             }
 
+            bool activeRed = _chiSo >= 0 && _chiSo < _canhBaoDo.Length && _canhBaoDo[_chiSo];
             if (_gachW >= 8f)
             {
                 int padY = _canGiuaTheoChu ? Math.Max(4, (Height - this.Px(36)) / 2) : this.Px(4);
@@ -311,7 +361,8 @@ namespace HealthClient.UIToiGian
                 float hPill = Math.Max(this.Px(22), Height - padY - bottomMargin);
                 var rPill = new RectangleF(_gachX, padY, _gachW, hPill);
                 using var pPill = AppTheme.DuongBoGoc(rPill, this.Px(AppTheme.BoGoc));
-                using var bgPill = new SolidBrush(AppTheme.ChipXanh);
+                Color pillColor = activeRed ? Color.FromArgb(254, 226, 226) : (_mauNenTabChonTuyChinh ?? AppTheme.ChipXanh);
+                using var bgPill = new SolidBrush(pillColor);
                 g.FillPath(bgPill, pPill);
             }
 
@@ -319,20 +370,32 @@ namespace HealthClient.UIToiGian
             for (int i = 0; i < cacO.Length; i++)
             {
                 Rectangle o = cacO[i];
+                bool isRed = i < _canhBaoDo.Length && _canhBaoDo[i];
                 if (i != _chiSo && _hoverT[i] > 0.02f)
                 {
                     int padY = _canGiuaTheoChu ? Math.Max(4, (Height - this.Px(36)) / 2) : this.Px(4);
                     int bottomMargin = _veDuongKeDay ? this.Px(5) : this.Px(4);
                     var rHov = new RectangleF(o.X + this.Px(3), padY, Math.Max(8, o.Width - this.Px(6)), Math.Max(8, Height - padY - bottomMargin));
                     using var pHov = AppTheme.DuongBoGoc(rHov, this.Px(AppTheme.BoGoc));
-                    using var bHov = new SolidBrush(Color.FromArgb((int)(120 * _hoverT[i]), AppTheme.NenHover));
+                    using var bHov = new SolidBrush(Color.FromArgb((int)(120 * _hoverT[i]), isRed ? Color.FromArgb(254, 226, 226) : AppTheme.NenHover));
                     g.FillPath(bHov, pHov);
                 }
 
                 Font fTab = i == _chiSo ? AppTheme.ChuTab : AppTheme.ChuTabPhu;
-                Color chu = i == _chiSo
-                    ? AppTheme.Chinh
-                    : AppTheme.Tron(AppTheme.ChuPhu, AppTheme.TieuDeMau, _hoverT[i]);
+                Color chu = isRed
+                    ? Color.FromArgb(185, 28, 28)
+                    : (i == _chiSo
+                        ? (_mauNhanTuyChinh ?? AppTheme.Chinh)
+                        : AppTheme.Tron(AppTheme.ChuPhu, AppTheme.TieuDeMau, _hoverT[i]));
+
+                if (isRed)
+                {
+                    int wTxt = TextRenderer.MeasureText(g, _muc[i], fTab, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+                    int dDot = this.Px(7);
+                    int xDot = Math.Max(o.X + this.Px(8), o.X + (o.Width - wTxt) / 2 - dDot - this.Px(6));
+                    using var bDot = new SolidBrush(Color.FromArgb(220, 38, 38));
+                    g.FillEllipse(bDot, xDot, (Height - dDot) / 2f, dDot, dDot);
+                }
 
                 TextRenderer.DrawText(g, _muc[i], fTab, o, chu,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
@@ -345,7 +408,8 @@ namespace HealthClient.UIToiGian
                 float yGach = Height - day - (_veDuongKeDay ? 1f : 0f);
                 var rBar = new RectangleF(_gachX, yGach, _gachW, day);
                 using var pBar = AppTheme.DuongBoGoc(rBar, day / 2f);
-                using var bgBar = new SolidBrush(AppTheme.ChinhSang);
+                Color barColor = activeRed ? Color.FromArgb(220, 38, 38) : (_mauNhanTuyChinh ?? AppTheme.ChinhSang);
+                using var bgBar = new SolidBrush(barColor);
                 g.FillPath(bgBar, pBar);
             }
         }

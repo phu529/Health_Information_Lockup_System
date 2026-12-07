@@ -21,12 +21,12 @@ namespace HealthClient.UIToiGian
     //  - Ho tro BanKinhBo tuy chinh va hover 100ms nhanh gon.
     internal class FlatButton : Button
     {
-        private const int ThoiGianHoverMs = 100;
+        private const int ThoiGianHoverMs = 75;
 
         private bool _hover, _down, _dangXuLy;
         private float _goc, _hoverT, _tuHover;
         private readonly Stopwatch _dongHoHover = new();
-        private readonly System.Windows.Forms.Timer _nhipHover = new() { Interval = 16 };
+        private System.Windows.Forms.Timer? _nhipHover;
         private System.Windows.Forms.Timer? _dongHo;
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -37,6 +37,21 @@ namespace HealthClient.UIToiGian
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public Color? MauChuTuyChinh { get; set; }
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public Color? MauNenTuyChinh { get; set; }
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public Color? MauNenGradCuoiTuyChinh { get; set; }
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public Color? MauNenHoverTuyChinh { get; set; }
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public Color? MauVienTuyChinh { get; set; }
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public Color? MauChamTrangThai { get; set; }
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool CanTrai { get; set; }
@@ -89,20 +104,21 @@ namespace HealthClient.UIToiGian
             UseMnemonic = false;
             Cursor = Cursors.Hand;
             Font = AppTheme.ChuNut;
+        }
 
-            _nhipHover.Tick += (_, _) =>
+        private void NhipHoverTick(object? s, EventArgs e)
+        {
+            if (IsDisposed) { _nhipHover?.Stop(); return; }
+            float t = Math.Clamp(_dongHoHover.ElapsedMilliseconds / (float)ThoiGianHoverMs, 0f, 1f);
+            float k = AppTheme.EaseOutCubic(t);
+            float dich = _hover ? 1f : 0f;
+            _hoverT = _tuHover + (dich - _tuHover) * k;
+            if (t >= 1f)
             {
-                float t = Math.Clamp(_dongHoHover.ElapsedMilliseconds / (float)ThoiGianHoverMs, 0f, 1f);
-                float k = AppTheme.EaseOutCubic(t);
-                float dich = _hover ? 1f : 0f;
-                _hoverT = _tuHover + (dich - _tuHover) * k;
-                if (t >= 1f)
-                {
-                    _hoverT = dich;
-                    _nhipHover.Stop();
-                }
-                Invalidate();
-            };
+                _hoverT = dich;
+                _nhipHover?.Stop();
+            }
+            Invalidate();
         }
 
         private void DongHoTick(object? s, EventArgs e)
@@ -115,8 +131,12 @@ namespace HealthClient.UIToiGian
         {
             if (disposing)
             {
-                _nhipHover.Stop();
-                _nhipHover.Dispose();
+                if (_nhipHover != null)
+                {
+                    _nhipHover.Stop();
+                    _nhipHover.Dispose();
+                    _nhipHover = null;
+                }
                 if (_dongHo != null)
                 {
                     _dongHo.Stop();
@@ -132,7 +152,7 @@ namespace HealthClient.UIToiGian
             base.OnVisibleChanged(e);
             if (!Visible)
             {
-                _nhipHover.Stop();
+                _nhipHover?.Stop();
                 _dongHo?.Stop();
                 _hoverT = _hover ? 1f : 0f;
             }
@@ -145,21 +165,26 @@ namespace HealthClient.UIToiGian
         private void BatHover(bool hover)
         {
             _hover = hover;
-            if (!Visible || !IsHandleCreated || !SystemInformation.UIEffectsEnabled)
+            if (!Visible || !IsHandleCreated || !SystemInformation.UIEffectsEnabled || AppTheme.GiamChuyenDong)
             {
-                _nhipHover.Stop();
+                _nhipHover?.Stop();
                 _hoverT = hover ? 1f : 0f;
                 Invalidate();
                 return;
             }
             _tuHover = _hoverT;
             _dongHoHover.Restart();
+            if (_nhipHover == null)
+            {
+                _nhipHover = new System.Windows.Forms.Timer { Interval = 16 };
+                _nhipHover.Tick += NhipHoverTick;
+            }
             _nhipHover.Start();
         }
 
         protected override void OnMouseEnter(EventArgs e) { BatHover(true); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { _down = false; BatHover(false); base.OnMouseLeave(e); }
-        protected override void OnMouseDown(MouseEventArgs e) { _down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { _down = true; _nhipHover?.Stop(); _hoverT = 1f; Invalidate(); base.OnMouseDown(e); }
         protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
         protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
         protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
@@ -169,6 +194,7 @@ namespace HealthClient.UIToiGian
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             Color nenCha = Parent?.BackColor ?? AppTheme.Nen;
             if (Parent is HealthClient.UI.INenChoCon nenHost)
                 nenHost.VeNenChoCon(g, Bounds);
@@ -181,24 +207,55 @@ namespace HealthClient.UIToiGian
             float ht = Enabled ? _hoverT : 0f;
 
             Color nen, vien, chu;
+            Color? nenEnd = null;
             float vienDay = 1.25f;
             switch (Kieu)
             {
                 case KieuNut.Chinh:
-                    nen = !Enabled && !_dangXuLy ? AppTheme.ChinhNhat
-                        : anXuong ? AppTheme.ChinhDam
-                        : AppTheme.Tron(AppTheme.Chinh, AppTheme.ChinhSang, ht);
-                    vien = nen;
-                    chu = _dangXuLy ? Color.FromArgb(217, Color.White) : Color.White;
+                    if (MauNenTuyChinh.HasValue)
+                    {
+                        Color baseC = MauNenTuyChinh.Value;
+                        Color hovC = MauNenHoverTuyChinh ?? AppTheme.Tron(baseC, Color.White, 0.14f);
+                        Color darkC = AppTheme.Tron(baseC, Color.Black, 0.16f);
+                        Color disC = AppTheme.Tron(baseC, Color.White, 0.45f);
+                        nen = !Enabled && !_dangXuLy ? disC
+                            : anXuong ? darkC
+                            : AppTheme.Tron(baseC, hovC, ht);
+                        if (MauNenGradCuoiTuyChinh.HasValue)
+                        {
+                            Color endC = MauNenGradCuoiTuyChinh.Value;
+                            Color hovEnd = MauNenHoverTuyChinh ?? AppTheme.Tron(endC, Color.White, 0.14f);
+                            Color darkEnd = AppTheme.Tron(endC, Color.Black, 0.16f);
+                            nenEnd = !Enabled && !_dangXuLy ? disC
+                                : anXuong ? darkEnd
+                                : AppTheme.Tron(endC, hovEnd, ht);
+                        }
+                    }
+                    else
+                    {
+                        nen = !Enabled && !_dangXuLy ? AppTheme.ChinhNhat
+                            : anXuong ? AppTheme.ChinhDam
+                            : AppTheme.Tron(AppTheme.Chinh, AppTheme.ChinhSang, ht);
+                    }
+                    vien = MauVienTuyChinh ?? nen;
+                    Color chuChinh = MauChuTuyChinh ?? Color.White;
+                    chu = _dangXuLy ? Color.FromArgb(217, chuChinh) : chuChinh;
                     vienDay = 1.2f;
                     break;
                 case KieuNut.Vien:
-                    nen = !Enabled ? AppTheme.Nen
-                        : anXuong ? AppTheme.NenChipHover
-                        : AppTheme.Tron(AppTheme.NenTrang, AppTheme.NenHover, ht);
-                    vien = !Enabled ? AppTheme.Vien : AppTheme.Tron(AppTheme.VienO, AppTheme.Chinh, ht);
-                    chu = Enabled ? AppTheme.Tron(AppTheme.Chu, AppTheme.Chinh, ht) : AppTheme.VienDam;
-                    vienDay = 1.25f;
+                    {
+                        Color restBg = MauNenTuyChinh ?? AppTheme.NenTrang;
+                        Color hovBg = MauNenHoverTuyChinh ?? AppTheme.NenHover;
+                        Color pressBg = MauNenHoverTuyChinh ?? AppTheme.NenChipHover;
+                        nen = !Enabled ? AppTheme.Nen
+                            : anXuong ? pressBg
+                            : AppTheme.Tron(restBg, hovBg, ht);
+                        vien = !Enabled ? AppTheme.Vien : (MauVienTuyChinh ?? AppTheme.Tron(AppTheme.VienO, AppTheme.Chinh, ht));
+                        Color restChu = MauChuTuyChinh ?? AppTheme.Chu;
+                        Color hovChu = MauChuTuyChinh ?? AppTheme.Chinh;
+                        chu = Enabled ? AppTheme.Tron(restChu, hovChu, ht) : AppTheme.VienDam;
+                        vienDay = MauVienTuyChinh.HasValue ? 1.4f : 1.25f;
+                    }
                     break;
                 case KieuNut.Nhat:
                     nen = anXuong ? AppTheme.NenChipHover
@@ -232,41 +289,69 @@ namespace HealthClient.UIToiGian
 
             if (Kieu != KieuNut.Chu)
             {
-                var rect = new RectangleF(1f + coLai, 1f + coLai, Width - 2.5f - coLai * 2f, Height - 3f - coLai * 2f);
-                int bo = BanKinhBo >= 0 ? BanKinhBo : AppTheme.BoGoc;
-                float rBo = bo == 0 ? 0f : this.Px(bo);
+                float inset = 1.25f + coLai;
+                var rect = new RectangleF(inset, inset, Math.Max(4f, Width - inset * 2f), Math.Max(4f, Height - inset * 2f));
+                int boGoc = BanKinhBo >= 0 ? BanKinhBo : AppTheme.BoGoc;
+                int bo = boGoc == 0 ? 0 : boGoc + AppTheme.BoGocNutTangThem;
+                float rBo = bo == 0 ? 0f : Math.Min(this.Px(bo), Math.Max(2f, rect.Height / 2f - 1f));
+                float borderW = MauVienTuyChinh.HasValue ? vienDay : Math.Min(vienDay, 1.15f);
+                bool veVien = Kieu == KieuNut.Vien || Kieu == KieuNut.Nhat || MauVienTuyChinh.HasValue;
 
                 if (rBo <= 0.5f)
                 {
-                    using (var coNen = new SolidBrush(nen))
+                    if (nenEnd.HasValue)
+                    {
+                        using var coNen = new LinearGradientBrush(rect, nen, nenEnd.Value, LinearGradientMode.Horizontal);
                         g.FillRectangle(coNen, rect);
-                    using (var but = new Pen(vien, vienDay))
+                    }
+                    else
+                    {
+                        using var coNen = new SolidBrush(nen);
+                        g.FillRectangle(coNen, rect);
+                    }
+                    if (veVien)
+                    {
+                        using var but = new Pen(vien, borderW) { Alignment = PenAlignment.Center };
                         g.DrawRectangle(but, rect.X, rect.Y, rect.Width, rect.Height);
+                    }
                 }
                 else
                 {
                     using var path = AppTheme.DuongBoGoc(rect, rBo);
-                    using (var coNen = new SolidBrush(nen))
+                    if (nenEnd.HasValue)
+                    {
+                        using var coNen = new LinearGradientBrush(rect, nen, nenEnd.Value, LinearGradientMode.Horizontal);
                         g.FillPath(coNen, path);
-                    using (var but = new Pen(vien, vienDay))
+                    }
+                    else
+                    {
+                        using var coNen = new SolidBrush(nen);
+                        g.FillPath(coNen, path);
+                    }
+                    if (veVien)
+                    {
+                        using var but = new Pen(vien, borderW) { Alignment = PenAlignment.Center };
                         g.DrawPath(but, path);
+                    }
                 }
             }
 
             bool coLucide = LucideIcon != LucideIconKind.None;
             bool coGlyph = !coLucide && AppTheme.CoFontIcon && Icon.Length > 0 && AppTheme.FontIconNho != null;
             bool coIcon = coLucide || coGlyph;
+            bool coCham = MauChamTrangThai.HasValue;
             bool coDuoi = Kieu != KieuNut.Chu && (MuiTen || _dangXuLy);
             int gap = this.Px(8);
             int gs = this.Px(16);
+            int dCham = this.Px(9);
 
-            const TextFormatFlags coDo = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+            const TextFormatFlags coDo = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
             Size szIcon = coLucide ? new Size(gs, gs)
-                : coGlyph ? TextRenderer.MeasureText(g, Icon, AppTheme.FontIconNho!, Size.Empty, coDo)
+                : coGlyph ? TextRenderer.MeasureText(g, Icon, AppTheme.FontIconNho!, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix)
                 : Size.Empty;
             Size szChu = TextRenderer.MeasureText(g, Text, Font, Size.Empty, coDo);
 
-            int tong = (coIcon ? szIcon.Width + gap : 0) + szChu.Width + (coDuoi ? gap + gs : 0);
+            int tong = (coIcon ? szIcon.Width + gap : 0) + (coCham ? dCham + gap : 0) + szChu.Width + (coDuoi ? gap + gs : 0);
             int x0 = CanTrai ? this.Px(2)
                 : CanPhai ? Math.Max(0, Width - tong - this.Px(1))
                 : Math.Max(this.Px(8), (Width - tong) / 2);
@@ -288,10 +373,17 @@ namespace HealthClient.UIToiGian
                 x += szIcon.Width + gap;
             }
 
+            if (coCham)
+            {
+                using var bCham = new SolidBrush(MauChamTrangThai!.Value);
+                g.FillEllipse(bCham, x, (Height - dCham) / 2f + dy, dCham, dCham);
+                x += dCham + gap;
+            }
+
             int wChuToiDa = Math.Max(10, Width - x - (CanPhai ? 0 : this.Px(4)) - (coDuoi ? gap + gs : 0));
-            int wChu = Math.Min(szChu.Width + this.Px(2), wChuToiDa);
+            int wChu = Math.Min(szChu.Width + this.Px(4), wChuToiDa);
             TextRenderer.DrawText(g, Text, Font, new Rectangle(x, dy, wChu, Height), chu,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
                 TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
             if (Kieu == KieuNut.Chu && ht > 0.05f && Enabled)

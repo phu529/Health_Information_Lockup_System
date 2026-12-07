@@ -91,8 +91,10 @@ namespace HealthClient.UIToiGian
             int pad = this.Px(16);
             int wDlg = Math.Min(this.Px(740), Math.Max(this.Px(500), _workArea.Width - this.Px(40)));
             int wContentBase = wDlg - pad * 2;
-            int hFooter = this.Px(50);
-            int maxClientH = Math.Max(this.Px(360), _workArea.Height - this.Px(52));
+            int hFooter = this.Px(56);
+            int chromeH = SystemInformation.CaptionHeight + SystemInformation.FixedFrameBorderSize.Height * 2 + this.Px(36);
+            int ownerCapH = owner is Form ofrm && ofrm.Height > 0 ? Math.Max(this.Px(380), ofrm.Height - chromeH) : int.MaxValue;
+            int maxClientH = Math.Max(this.Px(360), Math.Min(Math.Min(this.Px(580), _workArea.Height - chromeH), ownerCapH));
 
             Color bgAlert = _laCheDo115
                 ? Color.FromArgb(220, 38, 38)
@@ -148,9 +150,11 @@ namespace HealthClient.UIToiGian
             {
                 Dock = DockStyle.Fill,
                 BackColor = AppTheme.Nen,
-                AutoScroll = false,
+                AutoScroll = true,
                 TabStop = false
             };
+            bodyScroll.HorizontalScroll.Enabled = false;
+            bodyScroll.HorizontalScroll.Visible = false;
 
             TheBoGocPanel? cardSoCuu = null;
             BadgeMucControl? badgeMucSoCuu = null;
@@ -485,6 +489,7 @@ namespace HealthClient.UIToiGian
                 cardSoCuu.SuspendLayout();
                 try
                 {
+                    bodyScroll.AutoScrollPosition = Point.Empty;
                     bool coBoChon = _dsTrieuChungNguyHiem.Count > 0;
                     int wSoCuuTxt = wContent - this.Px(32);
                     string badgeTxt = LayNhanMucHienTai();
@@ -520,12 +525,20 @@ namespace HealthClient.UIToiGian
                         yNext = pnlTrangThaiAdmin.Bottom + this.Px(8);
                     }
 
-                    bool canCuonMoi = yNext + hFooter > maxClientH;
-                    bodyScroll.AutoScroll = canCuonMoi;
-                    bodyScroll.AutoScrollMinSize = canCuonMoi ? new Size(0, yNext) : Size.Empty;
+                    int yScrollTotal = yNext + this.Px(8);
+                    int availBodyH = Math.Max(this.Px(120), maxClientH - hFooter);
+                    bool canCuonMoi = yScrollTotal > availBodyH;
+                    bodyScroll.AutoScroll = true;
+                    bodyScroll.AutoScrollMinSize = canCuonMoi ? new Size(0, yScrollTotal) : Size.Empty;
                     int newClientH = Math.Min(yNext + hFooter, maxClientH);
                     if (ClientSize.Height != newClientH)
                         ClientSize = new Size(wDlg, newClientH);
+                    if (Visible && !(StartPosition == FormStartPosition.Manual && Left < -1000))
+                    {
+                        int cx = Math.Clamp(Left, _workArea.Left + 8, Math.Max(_workArea.Left + 8, _workArea.Right - Width - 8));
+                        int cy = Math.Clamp(Top, _workArea.Top + 8, Math.Max(_workArea.Top + 8, _workArea.Bottom - Height - 8));
+                        Location = new Point(cx, cy);
+                    }
                 }
                 finally
                 {
@@ -536,16 +549,14 @@ namespace HealthClient.UIToiGian
             }
 
             // 4) Chan trang co dinh luon hien nut hanh dong tren moi man hinh
-            int wHienTai = wContentBase;
+            int wHienTai = Math.Max(this.Px(420), wContentBase - SystemInformation.VerticalScrollBarWidth - this.Px(4));
             int hContentIdeal = TinhChieuCaoVaBoTri(wHienTai);
             int idealClientH = hContentIdeal + hFooter;
-            if (idealClientH > maxClientH)
-            {
-                wHienTai = Math.Max(this.Px(420), wContentBase - SystemInformation.VerticalScrollBarWidth - this.Px(4));
-                hContentIdeal = TinhChieuCaoVaBoTri(wHienTai);
-                bodyScroll.AutoScroll = true;
-                bodyScroll.AutoScrollMinSize = new Size(0, hContentIdeal);
-            }
+            int availBodyInit = Math.Max(this.Px(120), maxClientH - hFooter);
+            bodyScroll.AutoScroll = true;
+            bodyScroll.AutoScrollMinSize = hContentIdeal + this.Px(8) > availBodyInit
+                ? new Size(0, hContentIdeal + this.Px(8))
+                : Size.Empty;
 
             var pnlFooter = new Panel
             {
@@ -1416,6 +1427,17 @@ namespace HealthClient.UIToiGian
                 y = pnlSpam.Bottom + this.Px(14);
             }
 
+            var chkPhatAm115 = new OTich
+            {
+                Text = "Phát âm thanh còi báo khẩn cấp 115 trên máy của bạn khi tiếp tục (mặc định tắt)",
+                Checked = false,
+                Font = AppTheme.ChuNhoDam,
+                ForeColor = AppTheme.Chu,
+                BackColor = AppTheme.NenTrang,
+                Bounds = new Rectangle(pad, y, wContent, this.Px(28))
+            };
+            y = chkPhatAm115.Bottom + this.Px(12);
+
             int hBtn = this.Px(40);
             int wTiepTuc = this.Px(168);
             int wHuy = this.Px(126);
@@ -1430,6 +1452,7 @@ namespace HealthClient.UIToiGian
             };
             btnTiepTuc.Click += (_, _) =>
             {
+                PhatAmThanh115 = chkPhatAm115.Checked;
                 DialogResult = DialogResult.OK;
                 Close();
             };
@@ -1448,8 +1471,10 @@ namespace HealthClient.UIToiGian
                 Close();
             };
 
-            Controls.AddRange(new Control[] { btnHuy, btnTiepTuc });
-            int maxClientH = Math.Max(this.Px(280), _workArea.Height - this.Px(56));
+            Controls.AddRange(new Control[] { chkPhatAm115, btnHuy, btnTiepTuc });
+            int chromeH115 = SystemInformation.CaptionHeight + SystemInformation.FixedFrameBorderSize.Height * 2 + this.Px(36);
+            int ownerCap115 = owner is Form ofrm115 && ofrm115.Height > 0 ? Math.Max(this.Px(300), ofrm115.Height - chromeH115) : int.MaxValue;
+            int maxClientH = Math.Max(this.Px(280), Math.Min(_workArea.Height - chromeH115, ownerCap115));
             int idealH = btnTiepTuc.Bottom + this.Px(18);
             if (idealH > maxClientH)
             {
@@ -1470,10 +1495,17 @@ namespace HealthClient.UIToiGian
             Location = new Point(x, y);
         }
 
-        public static bool HienXacNhan(IWin32Window? owner, int soGiayChoChongSpam = 0)
+        public bool PhatAmThanh115 { get; private set; }
+
+        public static bool HienXacNhan(IWin32Window? owner, int soGiayChoChongSpam = 0) =>
+            HienXacNhan(owner, soGiayChoChongSpam, out _);
+
+        public static bool HienXacNhan(IWin32Window? owner, int soGiayChoChongSpam, out bool phatAmThanh115)
         {
             using var dlg = new HopThoaiXacNhanKhanCap115(soGiayChoChongSpam, owner);
-            return (owner != null ? dlg.ShowDialog(owner) : dlg.ShowDialog()) == DialogResult.OK;
+            bool ok = (owner != null ? dlg.ShowDialog(owner) : dlg.ShowDialog()) == DialogResult.OK;
+            phatAmThanh115 = ok && dlg.PhatAmThanh115;
+            return ok;
         }
 
         internal static void ChupChoCapture(int soGiayChoChongSpam, string outPath)

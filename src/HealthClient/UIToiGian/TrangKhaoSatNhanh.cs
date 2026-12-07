@@ -395,7 +395,7 @@ namespace HealthClient.UIToiGian
         private void TaoThanhChan()
         {
             _chanKhaoSat.Dock = DockStyle.Bottom;
-            _chanKhaoSat.Height = this.Px(64);
+            _chanKhaoSat.Height = this.Px(74);
             _chanKhaoSat.BackColor = AppTheme.NenTrang;
             _chanKhaoSat.Paint += (_, e) =>
             {
@@ -411,6 +411,7 @@ namespace HealthClient.UIToiGian
             _lblLoi.UseMnemonic = false;
             _lblLoi.Font = AppTheme.ChuNhoDam;
             _lblLoi.ForeColor = AppTheme.Loi;
+            _lblLoi.TextAlign = ContentAlignment.TopLeft;
             _lblLoi.Visible = false;
 
             _nutBoQua.Text = "Bỏ qua";
@@ -438,7 +439,7 @@ namespace HealthClient.UIToiGian
                 _nutBoQua.Location = new Point(_nutHoanTat.Left - this.Px(10) - _nutBoQua.Width, y);
                 int wLeft = Math.Max(this.Px(160), _nutBoQua.Left - pad - this.Px(12));
                 _lblLuuY.Bounds = new Rectangle(pad, this.Px(10), wLeft, this.Px(22));
-                _lblLoi.Bounds = new Rectangle(pad, this.Px(34), wLeft, this.Px(22));
+                _lblLoi.Bounds = new Rectangle(pad, this.Px(34), wLeft, this.Px(34));
             };
         }
 
@@ -482,7 +483,7 @@ namespace HealthClient.UIToiGian
             }
             catch
             {
-                if (!IsDisposed) _lblTrangThaiHoSo.Text = "Chưa lấy được hồ sơ từ Server — dùng hồ sơ trong phiên.";
+                if (!IsDisposed) _lblTrangThaiHoSo.Text = "Chưa lấy được hồ sơ từ máy chủ — dùng hồ sơ trong phiên.";
             }
             finally
             {
@@ -517,7 +518,7 @@ namespace HealthClient.UIToiGian
             if (hienThongBao)
             {
                 _lblTrangThaiHoSo.Text = hs.NguonTuServer
-                    ? "Đã điền sẵn từ Hồ sơ sức khỏe trên Server."
+                    ? "Đã điền sẵn từ Hồ sơ sức khỏe đã đồng bộ."
                     : "Đã điền sẵn từ Hồ sơ sức khỏe trong phiên.";
                 _lblTrangThaiHoSo.Visible = true;
                 BoTri();
@@ -976,7 +977,7 @@ namespace HealthClient.UIToiGian
 
         public static void Hien(Control? owner, BacSiGoiYItem? bacSi, PhieuKhaoSatNhanh? phieu, TraCuuClientService? traCuuService = null)
         {
-            using var dlg = TaoHopThoai(bacSi, phieu, out _, traCuuService);
+            using var dlg = TaoHopThoai(bacSi, phieu, out _, traCuuService, owner);
             dlg.ShowDialog(owner?.FindForm());
         }
 
@@ -1001,13 +1002,16 @@ namespace HealthClient.UIToiGian
             return Regex.Matches(text.Trim(), @"\S+").Count;
         }
 
-        private static Form TaoHopThoai(BacSiGoiYItem? bacSi, PhieuKhaoSatNhanh? phieu, out OTich chkAttachOut, TraCuuClientService? traCuuService = null)
+        private static Form TaoHopThoai(BacSiGoiYItem? bacSi, PhieuKhaoSatNhanh? phieu, out OTich chkAttachOut, TraCuuClientService? traCuuService = null, Control? owner = null)
         {
+            Rectangle workArea = (owner != null ? Screen.FromControl(owner) : Screen.PrimaryScreen)?.WorkingArea
+                ?? new Rectangle(0, 0, 1280, 720);
+
             var dlg = new Form
             {
                 Text = "Nhắn tin tư vấn Bác sĩ (Đính kèm Khảo sát nhanh)",
                 AutoScaleMode = AutoScaleMode.None,
-                StartPosition = FormStartPosition.CenterParent,
+                StartPosition = owner != null ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen,
                 FormBorderStyle = FormBorderStyle.FixedDialog,
                 MaximizeBox = false,
                 MinimizeBox = false,
@@ -1016,9 +1020,19 @@ namespace HealthClient.UIToiGian
             };
 
             int pad = dlg.Px(22);
-            int wDlg = dlg.Px(820);
-            int wContent = wDlg - pad * 2;
+            int wDlg = Math.Min(dlg.Px(820), Math.Max(dlg.Px(520), workArea.Width - dlg.Px(44)));
+            int wContent = wDlg - pad * 2 - SystemInformation.VerticalScrollBarWidth - dlg.Px(4);
             int y = dlg.Px(16);
+
+            var pnlBody = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = AppTheme.Nen,
+                AutoScroll = true,
+                TabStop = false
+            };
+            pnlBody.HorizontalScroll.Enabled = false;
+            pnlBody.HorizontalScroll.Visible = false;
 
             bool coBacSiHopLe = bacSi != null && bacSi.HopLeNhanPhieu;
             string tenBs = coBacSiHopLe
@@ -1102,7 +1116,7 @@ namespace HealthClient.UIToiGian
                     if (bacSi.LaBacSiAoHeThong)
                     {
                         HopThoaiThongBao.HienKhoaTinhNang(dlg, "Hồ sơ bác sĩ hệ thống",
-                            "Tính năng xem hồ sơ chi tiết của bác sĩ do Quản trị viên công bố sẽ được mở khi hoàn thiện phân hệ Quản trị (Admin) và trỏ thẳng tới hồ sơ nội bộ thay vì liên kết ra trang ngoài.");
+                            "Tính năng xem hồ sơ chi tiết của bác sĩ hệ thống sẽ tự động liên kết tới hồ sơ nội bộ khi hoàn tất cập nhật phân hệ quản lý hồ sơ bác sĩ.");
                     }
                     else
                     {
@@ -1139,7 +1153,7 @@ namespace HealthClient.UIToiGian
                     Bounds = new Rectangle(dlg.Px(16), dlg.Px(60), wContent - dlg.Px(32), dlg.Px(20))
                 });
             }
-            dlg.Controls.Add(cardHead);
+            pnlBody.Controls.Add(cardHead);
             y = cardHead.Bottom + dlg.Px(12);
 
             // Bang ra soat Phieu khao sat nhanh
@@ -1252,7 +1266,7 @@ namespace HealthClient.UIToiGian
                     g.DrawPath(p, path);
                 };
 
-                dlg.Controls.Add(cardTable);
+                pnlBody.Controls.Add(cardTable);
                 y = cardTable.Bottom + dlg.Px(12);
             }
 
@@ -1276,7 +1290,7 @@ namespace HealthClient.UIToiGian
                 Text = $"0 / {ToiDaTu} từ",
                 Bounds = new Rectangle(pad + wContent - dlg.Px(185), y, dlg.Px(185), dlg.Px(22))
             };
-            dlg.Controls.AddRange(new Control[] { lblMsgTitle, lblDemTu });
+            pnlBody.Controls.AddRange(new Control[] { lblMsgTitle, lblDemTu });
             y += dlg.Px(26);
 
             // Khung nhap cau hoi (chi khoa nut Gui khi !coBacSiHopLe, van giu noi dung phieu)
@@ -1305,7 +1319,7 @@ namespace HealthClient.UIToiGian
                     lblDemTu.Text = $"{soTu} / {ToiDaTu} từ";
                 }
             };
-            dlg.Controls.Add(txtMsg);
+            pnlBody.Controls.Add(txtMsg);
             y = txtMsg.Bottom + dlg.Px(12);
 
             // O tich dong y nam DUOI CUNG, KHONG tu tich san
@@ -1322,18 +1336,32 @@ namespace HealthClient.UIToiGian
                     : "Chưa có Phiếu khảo sát nhanh (hệ thống chỉ gửi nội dung câu hỏi cho Bác sĩ)"
             };
             chkAttachOut = chkAttach;
-            dlg.Controls.Add(chkAttach);
-            y = chkAttach.Bottom + dlg.Px(14);
+            pnlBody.Controls.Add(chkAttach);
+            y = chkAttach.Bottom + dlg.Px(12);
+
+            int hFooter = dlg.Px(58);
+            var pnlFooter = new Panel
+            {
+                Dock = DockStyle.Bottom,
+                Height = hFooter,
+                BackColor = AppTheme.NenTrang
+            };
+            pnlFooter.Paint += (_, e) =>
+            {
+                using var pLine = new Pen(AppTheme.Vien, 1.2f);
+                e.Graphics.DrawLine(pLine, 0, 0, pnlFooter.Width, 0);
+            };
 
             int wBtnGui = dlg.Px(176);
             int wBtnDong = dlg.Px(116);
+            int yFootBtn = (hFooter - dlg.Px(40)) / 2;
 
             var btnDong = new FlatButton
             {
                 Text = "Đóng",
                 Kieu = KieuNut.Vien,
                 BanKinhBo = 8,
-                Bounds = new Rectangle(pad + wContent - wBtnGui - dlg.Px(10) - wBtnDong, y, wBtnDong, dlg.Px(40))
+                Bounds = new Rectangle(wDlg - pad - wBtnGui - dlg.Px(10) - wBtnDong, yFootBtn, wBtnDong, dlg.Px(40))
             };
             btnDong.Click += (_, _) => dlg.Close();
 
@@ -1344,7 +1372,7 @@ namespace HealthClient.UIToiGian
                 BanKinhBo = 8,
                 Enabled = coBacSiHopLe,
                 LucideIcon = coBacSiHopLe ? LucideIconKind.Send : LucideIconKind.Lock,
-                Bounds = new Rectangle(pad + wContent - wBtnGui, y, wBtnGui, dlg.Px(40))
+                Bounds = new Rectangle(wDlg - pad - wBtnGui, yFootBtn, wBtnGui, dlg.Px(40))
             };
             btnGui.Click += async (_, _) =>
             {
@@ -1399,7 +1427,7 @@ namespace HealthClient.UIToiGian
                         }
 
                         string kemServer = data?.SurveyIdDinhKem is long sid
-                            ? $"{Environment.NewLine}{Environment.NewLine}• Đính kèm: Phiếu khảo sát #{sid} đã lưu trên Server."
+                            ? $"{Environment.NewLine}{Environment.NewLine}• Đính kèm: Phiếu khảo sát #{sid} đã được lưu trên hệ thống."
                             : (chkAttach.Checked
                                 ? $"{Environment.NewLine}{Environment.NewLine}• Đính kèm: Đã gửi kèm Phiếu tóm tắt khảo sát nhanh 6 phần."
                                 : $"{Environment.NewLine}{Environment.NewLine}• Đính kèm: Không đính kèm phiếu khảo sát.");
@@ -1424,13 +1452,31 @@ namespace HealthClient.UIToiGian
                     ? $"{Environment.NewLine}{Environment.NewLine}• Đính kèm: Đã gửi kèm Phiếu tóm tắt khảo sát nhanh 6 phần."
                     : $"{Environment.NewLine}{Environment.NewLine}• Đính kèm: Không đính kèm phiếu khảo sát.";
                 HopThoaiThongBao.HienThanhCong(dlg, "Đã xác nhận gửi Bác sĩ",
-                    $"Đã ghi nhận yêu cầu gửi tới {tenBs}.{kem}{Environment.NewLine}{Environment.NewLine}(Chế độ giao diện offline — chưa nối phiên TCP tới Server).",
+                    $"Đã ghi nhận yêu cầu gửi tới {tenBs}.{kem}{Environment.NewLine}{Environment.NewLine}(Đang lưu tạm trên thiết bị — hiện chưa kết nối tới máy chủ).",
                     "Hoàn tất");
                 dlg.Close();
             };
 
-            dlg.Controls.AddRange(new Control[] { btnDong, btnGui });
-            dlg.ClientSize = new Size(wDlg, btnGui.Bottom + dlg.Px(18));
+            pnlFooter.Controls.AddRange(new Control[] { btnDong, btnGui });
+            int chromeH = SystemInformation.CaptionHeight + SystemInformation.FixedFrameBorderSize.Height * 2 + dlg.Px(36);
+            int ownerCapH = owner?.FindForm() is Form ofrm && ofrm.Height > 0
+                ? Math.Max(dlg.Px(400), ofrm.Height - chromeH)
+                : int.MaxValue;
+            int maxClientH = Math.Max(dlg.Px(400), Math.Min(Math.Min(dlg.Px(680), workArea.Height - chromeH), ownerCapH));
+            int availBodyH = Math.Max(dlg.Px(200), maxClientH - hFooter);
+            pnlBody.AutoScrollMinSize = y > availBodyH ? new Size(0, y + dlg.Px(6)) : Size.Empty;
+
+            dlg.Controls.Add(pnlBody);
+            dlg.Controls.Add(pnlFooter);
+            dlg.ClientSize = new Size(wDlg, Math.Min(y + hFooter, maxClientH));
+            dlg.Shown += (_, _) =>
+            {
+                pnlBody.AutoScrollPosition = Point.Empty;
+                if (dlg.StartPosition == FormStartPosition.Manual && dlg.Left < -1000) return;
+                int cx = Math.Clamp(dlg.Left, workArea.Left + 8, Math.Max(workArea.Left + 8, workArea.Right - dlg.Width - 8));
+                int cy = Math.Clamp(dlg.Top, workArea.Top + 8, Math.Max(workArea.Top + 8, workArea.Bottom - dlg.Height - 8));
+                dlg.Location = new Point(cx, cy);
+            };
             return dlg;
         }
     }

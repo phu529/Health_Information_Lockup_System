@@ -21,6 +21,7 @@ namespace HealthClient
             Application.ThreadException += (_, e) => HienLoiChung(e.Exception);
             AppDomain.CurrentDomain.UnhandledException += (_, e) => HienLoiChung(e.ExceptionObject as Exception);
             bool isCapture = args.Length >= 2 && string.Equals(args[0], "--capture", StringComparison.OrdinalIgnoreCase);
+            bool isUiPreview = !isCapture && args.Any(a => string.Equals(a, "--ui", StringComparison.OrdinalIgnoreCase));
 
             if (isCapture)
             {
@@ -35,6 +36,16 @@ namespace HealthClient
                     Console.Error.WriteLine(ex.ToString());
                     Environment.ExitCode = 1;
                 }
+                return;
+            }
+
+            if (isUiPreview)
+            {
+                ThanhThongBaoHeThong.CheDoDuLieuMauDemo = true;
+                HealthClient.Services.AppServices.Auth = new HealthClient.Services.AuthServiceGiaoDien();
+                using var uiPreviewForm = new FrmVo { CheDoXemTruocGiaoDien = true };
+                uiPreviewForm.TraCuuService.ChoPhepKetNoiServer = false;
+                Application.Run(uiPreviewForm);
                 return;
             }
 
@@ -79,6 +90,15 @@ namespace HealthClient
             loginView.HoanTatChuyenMan();
             Application.DoEvents();
             Chup(frm, Path.Combine(outDir, "01b_login.png"));
+
+            // 01c. Login Cong Quan tri vien (Navy theme, khong co tab Dang ky / Nho tai khoan)
+            loginView.DatCheDoCongQuanTriChoCapture(true);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "01c_admin_portal_login.png"));
+
+            HopThoaiCapTaiKhoanAdmin.ChupMauChoCapture(Path.Combine(outDir, "01d_admin_cap_tai_khoan_tab0.png"), 0);
+            HopThoaiCapTaiKhoanAdmin.ChupMauChoCapture(Path.Combine(outDir, "01e_admin_cap_tai_khoan_tab1.png"), 1);
+            HopThoaiXacThuc2LopAdmin.ChupMauChoCapture(Path.Combine(outDir, "01f_admin_2fa_pin.png"));
 
             // 02. Register scrolled down -> verify ZERO background smear + Health Icons motifs
             var regView = new TrangDangKy(frm, 0);
@@ -365,6 +385,126 @@ namespace HealthClient
             Console.WriteLine($"ScrollbarPersist={(sbOk ? "OK" : "FAIL")}");
             Chup(frm, Path.Combine(outDir, "15c_khaosat_after_resize_switch.png"));
 
+            // ==================== CAC MAN HINH BO SUNG (NV1: 1.4 & 1.7) ====================
+
+            // 20. Man 5: Lich su tra cuu & Lich su phien dang nhap (vai User -> KHONG thay menu Admin)
+            var lsView = new TrangLichSu(frm, 0);
+            frm.ChuyenNgayChoCapture(lsView, 6);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "20_man5_lichsu_tracuu.png"));
+
+            lsView.ChonTabChoCapture(1);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "20b_man5_lichsu_phien.png"));
+
+            // 21. Man 15: Ho so suc khoe, Nhac tai kham & The QR y te chuan ISO 18004
+            var hsView = new TrangHoSoSucKhoe(frm);
+            frm.ChuyenNgayChoCapture(hsView, 7);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "21_man15_hoso_qr.png"));
+
+            // 23. Man 11: Bac si & Tu van (luoi toan chieu ngang, chat toan man hinh, danh ba tach biet)
+            var bsUserView = new TrangBacSiTuVan(frm);
+            frm.ChuyenNgayChoCapture(bsUserView, 8);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "23_man11_bacsi_user.png"));
+
+            bsUserView.ChonCheDoChoCapture(0, moChat: true, moRongPhieu: false);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "23c_man11_bacsi_chat.png"));
+
+            bsUserView.ChonCheDoChoCapture(1, moChat: false);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "23d_man11_danhba_benhvien.png"));
+
+            // 24. Man 2, Man 3 & Am thanh Thong bao
+            frm.DatCanhBaoDangNhapMoiMauChoCapture(new HealthShared.NewLoginAlertPayload("PC-TRAM-02", "192.168.1.35", DateTime.Now));
+            var cdView = new TrangCaiDat(frm, 0);
+            frm.ChuyenNgayChoCapture(cdView, 9);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "24_man2_caidat_thietbi.png"));
+
+            cdView.ChonTabChoCapture(1);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "24b_man3a_caidat_tudangxuat.png"));
+
+            cdView.ChonTabChoCapture(2);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "24d_caidat_amthanh.png"));
+            cdView.CuonXuongGiaoDienChoCapture(false);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "24d2_caidat_giaodien.png"));
+            cdView.CuonXuongGiaoDienChoCapture(true);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "24d3_caidat_ketnoi_server.png"));
+            HopThoaiDemNguocDangXuat.ChupMauChoCapture(Path.Combine(outDir, "24c_man3b_demnguoc_30s.png"));
+
+            // 11t. Man 16: Thong bao he thong kem nut Bat/Tat am thanh nhanh
+            var tbListView = new TrangThongBaoHeThong(frm, frm.KhoThongBaoHeThong, "Nguyễn Văn A", "nguyenvana");
+            frm.ChuyenNgayChoCapture(tbListView, 3);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "11_thongbao_amthanh.png"));
+
+            // 25. Man 12: Hop thoai Bao loi / Gop y dinh kem tep
+            HopThoaiBaoLoi.ChupMauChoCapture(frm, Path.Combine(outDir, "25_man12_baoloi_gopy.png"));
+
+            // Chuyen vai tro ContentAdmin -> thay Quan tri noi dung & Thong bao, KHONG thay Phien toan HT / Tram 115
+            frm.MoTrangChuNgayChoCapture("BS. Trần Thị B", "content01", "ContentAdmin", 2, tuCongQuanTri: true);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "22d_contentadmin_home.png"));
+
+            var qtView = new TrangQuanTriNoiDung(frm, 0);
+            frm.ChuyenNgayChoCapture(qtView, 10);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "22_man14_quantri_benh.png"));
+
+            qtView.ChonTabChoCapture(4);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "22b_man14_quantri_faq.png"));
+
+            qtView.ChonTabChoCapture(3);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "22c_man14_quantri_bacsi.png"));
+
+            var bsAdminView = new TrangBacSiTuVan(frm);
+            bsAdminView.ChonCheDoChoCapture(0, moChat: true, moRongPhieu: true);
+            frm.ChuyenNgayChoCapture(bsAdminView, 8);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "23b_man11b_bacsi_contentadmin.png"));
+
+            var tbAdminView = new TrangSoanThongBao(frm);
+            frm.ChuyenNgayChoCapture(tbAdminView, 11);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "28_man16b_soan_thongbao.png"));
+
+            // Chuyen vai tro SystemAdmin -> thay du muc quan tri tren Sidebar (an Bac si & Tu van)
+            frm.MoTrangChuNgayChoCapture("Quản trị viên hệ thống", "admin01", "SystemAdmin", 1, tuCongQuanTri: true);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "26b_systemadmin_home.png"));
+
+            var phienAdminView = new TrangPhienToanHeThong(frm);
+            frm.ChuyenNgayChoCapture(phienAdminView, 12);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "26_man4_systemadmin_phien.png"));
+
+            phienAdminView.ChonTabChoCapture(1);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "26c_man4_audit_log.png"));
+
+            var cdAdminView = new TrangCaiDat(frm, 3);
+            frm.ChuyenNgayChoCapture(cdAdminView, 9);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "24e_caidat_baomat_admin.png"));
+
+            var tram115View = new TrangTramTruc115HoTro(frm, 0);
+            frm.ChuyenNgayChoCapture(tram115View, 13);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "27_man13a_tramtruc115.png"));
+
+            tram115View.ChonTabChoCapture(1);
+            Application.DoEvents();
+            Chup(frm, Path.Combine(outDir, "27b_man13b_hotro_hethong.png"));
+
             // Stress test doi kich thuoc nho nhat -> khoi phuc -> chuyen tab khong loi
             frm.Size = new Size(320, 220);
             Application.DoEvents();
@@ -392,21 +532,7 @@ namespace HealthClient
                     g.DrawImageUnscaled(ovBmp, ovScreen.X - frm.Left, ovScreen.Y - frm.Top);
                 }
 
-                var kd = frm.TrangKhoiDauHienTai;
-                if (kd != null)
-                {
-                    foreach (Control overlay in kd.OverlayHienThi()) DrawOverlay(overlay);
-                }
-                var tc = frm.TrangTraCuuHienTai;
-                if (tc != null)
-                {
-                    foreach (Control overlay in tc.OverlayHienThi()) DrawOverlay(overlay);
-                }
-                var ks = frm.TrangKhaoSatHienTai;
-                if (ks != null)
-                {
-                    foreach (Control overlay in ks.OverlayHienThi()) DrawOverlay(overlay);
-                }
+                foreach (Control overlay in frm.OverlayHienThiHienTai()) DrawOverlay(overlay);
             }
 
             bmp.Save(path, ImageFormat.Png);

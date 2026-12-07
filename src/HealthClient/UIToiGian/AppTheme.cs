@@ -16,38 +16,188 @@ namespace HealthClient.UIToiGian
         public static readonly bool CheDoDemoMail = false;
 
         // ---- Nen & be mat ----
-        public static readonly Color NenTrang = Color.White;
-        public static readonly Color Nen = Color.FromArgb(247, 250, 254);         // #F7FAFE (Nen trang chuan)
-        public static readonly Color NenXanh = Color.FromArgb(238, 244, 251);     // #EEF4FB
-        public static readonly Color NenGradTren = Color.FromArgb(247, 250, 254); // #F7FAFE
-        public static readonly Color NenGradDuoi = Color.FromArgb(233, 242, 253); // #E9F2FD
-        public static readonly Color NenSong = Color.FromArgb(228, 239, 252);
-        public static readonly Color NenHover = Color.FromArgb(241, 245, 249);
-        public static readonly Color NenChip = Color.FromArgb(235, 242, 250);
-        public static readonly Color NenChipHover = Color.FromArgb(221, 233, 247);
-        public static readonly Color ChipXanh = Color.FromArgb(235, 243, 252);    // #EBF3FC
+        public static Color NenTrang { get; private set; } = Color.White;
+        public static Color Nen { get; private set; } = Color.FromArgb(247, 250, 254);         // #F7FAFE (Nen trang chuan)
+        public static Color NenXanh { get; private set; } = Color.FromArgb(238, 244, 251);     // #EEF4FB
+        public static Color NenGradTren { get; private set; } = Color.FromArgb(247, 250, 254); // #F7FAFE
+        public static Color NenGradDuoi { get; private set; } = Color.FromArgb(233, 242, 253); // #E9F2FD
+        public static Color NenSong { get; private set; } = Color.FromArgb(228, 239, 252);
+        public static Color NenHover { get; private set; } = Color.FromArgb(241, 245, 249);
+        public static Color NenChip { get; private set; } = Color.FromArgb(235, 242, 250);
+        public static Color NenChipHover { get; private set; } = Color.FromArgb(221, 233, 247);
+        public static Color ChipXanh { get; private set; } = Color.FromArgb(235, 243, 252);    // #EBF3FC
         public static readonly Color ChipMint = Color.FromArgb(226, 246, 243);    // #E2F6F3
         public static readonly Color ChipCam = Color.FromArgb(255, 243, 230);
 
         // ---- Vien ----
-        public static readonly Color Vien = Color.FromArgb(220, 230, 242);        // #DCE6F2 (Vien nhe chuan)
-        public static readonly Color VienO = Color.FromArgb(196, 208, 222);
-        public static readonly Color VienDam = Color.FromArgb(156, 173, 194);
+        public static Color Vien { get; private set; } = Color.FromArgb(220, 230, 242);        // #DCE6F2 (Vien nhe chuan)
+        public static Color VienO { get; private set; } = Color.FromArgb(196, 208, 222);
+        public static Color VienDam { get; private set; } = Color.FromArgb(156, 173, 194);
 
         // ---- Chu (den than tu nhien, de doc) ----
-        public static readonly Color TieuDeMau = Color.FromArgb(24, 38, 58);      // #18263A
-        public static readonly Color Chu = Color.FromArgb(30, 41, 59);            // #1E293B
-        public static readonly Color ChuPhu = Color.FromArgb(71, 85, 105);        // #475569
-        public static readonly Color ChuMo = Color.FromArgb(148, 163, 184);       // #94A3B8
+        public static Color TieuDeMau { get; private set; } = Color.FromArgb(24, 38, 58);      // #18263A
+        public static Color Chu { get; private set; } = Color.FromArgb(30, 41, 59);            // #1E293B
+        public static Color ChuPhu { get; private set; } = Color.FromArgb(71, 85, 105);        // #475569
+        public static Color ChuMo { get; private set; } = Color.FromArgb(148, 163, 184);       // #94A3B8
 
-        // ---- Mau nhan chinh ----
-        public static readonly Color Chinh = Color.FromArgb(31, 75, 130);         // #1F4B82 (Navy chu dao)
-        public static readonly Color ChinhSang = Color.FromArgb(29, 99, 184);     // #1D63B8 (Medical blue)
+        // ---- Mau nhan chinh (co the tuy chinh trong Cai dat, giu co dinh do 115 / cam canh bao) ----
+        public static Color Chinh { get; private set; } = Color.FromArgb(31, 75, 130);         // #1F4B82 (Navy chu dao)
+        public static Color ChinhSang { get; private set; } = Color.FromArgb(29, 99, 184);     // #1D63B8 (Medical blue)
         public static readonly Color BluePhu = Color.FromArgb(37, 99, 235);       // #2563EB (Blue phu)
-        public static readonly Color ChinhDam = Color.FromArgb(22, 56, 99);
-        public static readonly Color ChinhNhat = Color.FromArgb(150, 178, 216);
+        public static Color ChinhDam { get; private set; } = Color.FromArgb(22, 56, 99);
+        public static Color ChinhNhat { get; private set; } = Color.FromArgb(150, 178, 216);
         public static readonly Color XanhPhu = Color.FromArgb(112, 163, 215);
-        public static readonly Color VienOCoFocus = Color.FromArgb(88, 29, 99, 184);
+        public static Color VienOCoFocus { get; private set; } = Color.FromArgb(88, 29, 99, 184);
+
+        public static int BoGocNutTangThem { get; private set; }
+        public static bool GiamChuyenDong => HealthClient.Services.CauHinhCucBo.GiamChuyenDong;
+        public static event Action? GiaoDienThayDoi;
+
+        public static void ApDungGiaoDien(string? maBangMau, int kieuBoGoc, string? cheDoHienThi = null, int coChuDoc = 0)
+        {
+            string mode = string.IsNullOrWhiteSpace(cheDoHienThi) ? "Sang" : cheDoHienThi.Trim();
+            switch (mode)
+            {
+                case "DiuMat":
+                    NenTrang = Color.FromArgb(253, 251, 245);
+                    Nen = Color.FromArgb(247, 243, 234);
+                    NenXanh = Color.FromArgb(238, 232, 219);
+                    NenGradTren = Color.FromArgb(248, 244, 235);
+                    NenGradDuoi = Color.FromArgb(238, 233, 220);
+                    NenSong = Color.FromArgb(232, 226, 212);
+                    NenHover = Color.FromArgb(241, 236, 225);
+                    NenChip = Color.FromArgb(238, 233, 221);
+                    NenChipHover = Color.FromArgb(228, 221, 206);
+                    Vien = Color.FromArgb(216, 208, 192);
+                    VienO = Color.FromArgb(189, 180, 162);
+                    VienDam = Color.FromArgb(148, 139, 122);
+                    TieuDeMau = Color.FromArgb(28, 25, 23);
+                    Chu = Color.FromArgb(41, 37, 36);
+                    ChuPhu = Color.FromArgb(87, 83, 78);
+                    ChuMo = Color.FromArgb(135, 128, 118);
+                    break;
+                case "TuongPhanCao":
+                    NenTrang = Color.White;
+                    Nen = Color.FromArgb(241, 245, 249);
+                    NenXanh = Color.FromArgb(226, 232, 240);
+                    NenGradTren = Color.FromArgb(241, 245, 249);
+                    NenGradDuoi = Color.FromArgb(226, 232, 240);
+                    NenSong = Color.FromArgb(218, 226, 236);
+                    NenHover = Color.FromArgb(226, 232, 240);
+                    NenChip = Color.FromArgb(226, 232, 240);
+                    NenChipHover = Color.FromArgb(203, 213, 225);
+                    Vien = Color.FromArgb(100, 116, 139);
+                    VienO = Color.FromArgb(71, 85, 105);
+                    VienDam = Color.FromArgb(30, 41, 59);
+                    TieuDeMau = Color.FromArgb(15, 23, 42);
+                    Chu = Color.FromArgb(15, 23, 42);
+                    ChuPhu = Color.FromArgb(30, 41, 59);
+                    ChuMo = Color.FromArgb(71, 85, 105);
+                    break;
+                default:
+                    NenTrang = Color.White;
+                    Nen = Color.FromArgb(247, 250, 254);
+                    NenXanh = Color.FromArgb(238, 244, 251);
+                    NenGradTren = Color.FromArgb(247, 250, 254);
+                    NenGradDuoi = Color.FromArgb(233, 242, 253);
+                    NenSong = Color.FromArgb(228, 239, 252);
+                    NenHover = Color.FromArgb(241, 245, 249);
+                    NenChip = Color.FromArgb(235, 242, 250);
+                    NenChipHover = Color.FromArgb(221, 233, 247);
+                    Vien = Color.FromArgb(220, 230, 242);
+                    VienO = Color.FromArgb(196, 208, 222);
+                    VienDam = Color.FromArgb(156, 173, 194);
+                    TieuDeMau = Color.FromArgb(24, 38, 58);
+                    Chu = Color.FromArgb(30, 41, 59);
+                    ChuPhu = Color.FromArgb(71, 85, 105);
+                    ChuMo = Color.FromArgb(148, 163, 184);
+                    break;
+            }
+
+            string ma = string.IsNullOrWhiteSpace(maBangMau) ? "NavyYTe" : maBangMau.Trim();
+            switch (ma)
+            {
+                case "XanhHienDai":
+                    Chinh = Color.FromArgb(37, 99, 235);
+                    ChinhSang = Color.FromArgb(29, 78, 216);
+                    ChinhDam = Color.FromArgb(30, 64, 175);
+                    ChinhNhat = Color.FromArgb(147, 197, 253);
+                    ChipXanh = Color.FromArgb(239, 246, 255);
+                    VienOCoFocus = Color.FromArgb(88, 37, 99, 235);
+                    break;
+                case "NgocLamSang":
+                    Chinh = Color.FromArgb(15, 118, 110);
+                    ChinhSang = Color.FromArgb(13, 148, 136);
+                    ChinhDam = Color.FromArgb(17, 94, 89);
+                    ChinhNhat = Color.FromArgb(153, 246, 228);
+                    ChipXanh = Color.FromArgb(240, 253, 250);
+                    VienOCoFocus = Color.FromArgb(88, 13, 148, 136);
+                    break;
+                case "ChamThanhLich":
+                    Chinh = Color.FromArgb(55, 48, 163);
+                    ChinhSang = Color.FromArgb(67, 56, 202);
+                    ChinhDam = Color.FromArgb(49, 46, 129);
+                    ChinhNhat = Color.FromArgb(165, 180, 252);
+                    ChipXanh = Color.FromArgb(238, 242, 255);
+                    VienOCoFocus = Color.FromArgb(88, 67, 56, 202);
+                    break;
+                case "DoRuouTinhGon":
+                    Chinh = Color.FromArgb(122, 31, 61);
+                    ChinhSang = Color.FromArgb(158, 43, 80);
+                    ChinhDam = Color.FromArgb(98, 22, 48);
+                    ChinhNhat = Color.FromArgb(194, 69, 107);
+                    ChipXanh = Color.FromArgb(248, 237, 241);
+                    VienOCoFocus = Color.FromArgb(96, 122, 31, 61);
+                    if (mode == "Sang")
+                    {
+                        NenTrang = Color.White;
+                        Nen = Color.FromArgb(247, 247, 248);
+                        NenXanh = Color.FromArgb(242, 242, 245);
+                        NenGradTren = Color.FromArgb(247, 247, 248);
+                        NenGradDuoi = Color.FromArgb(241, 241, 244);
+                        NenSong = Color.FromArgb(236, 236, 240);
+                        NenHover = Color.FromArgb(244, 244, 246);
+                        NenChip = Color.FromArgb(245, 238, 241);
+                        NenChipHover = Color.FromArgb(239, 225, 230);
+                        Vien = Color.FromArgb(228, 228, 232);
+                        VienO = Color.FromArgb(204, 204, 212);
+                        VienDam = Color.FromArgb(138, 138, 143);
+                        TieuDeMau = Color.FromArgb(31, 31, 35);
+                        Chu = Color.FromArgb(31, 31, 35);
+                        ChuPhu = Color.FromArgb(82, 82, 91);
+                        ChuMo = Color.FromArgb(138, 138, 143);
+                    }
+                    break;
+                default:
+                    Chinh = Color.FromArgb(31, 75, 130);
+                    ChinhSang = Color.FromArgb(29, 99, 184);
+                    ChinhDam = Color.FromArgb(22, 56, 99);
+                    ChinhNhat = Color.FromArgb(150, 178, 216);
+                    ChipXanh = Color.FromArgb(235, 243, 252);
+                    VienOCoFocus = Color.FromArgb(88, 29, 99, 184);
+                    break;
+            }
+
+            float d = Math.Clamp(coChuDoc, -1, 1) switch
+            {
+                -1 => -0.75F,
+                1 => 1.5F,
+                _ => 0F
+            };
+            ChuNho = TaoFont(9.5F + d * 0.5F);
+            ChuNhoDam = TaoFont(9.5F + d * 0.5F, semibold: true);
+            ChuThuong = TaoFont(10F + d * 0.7F);
+            ChuNhap = TaoFont(10.5F + d * 0.6F);
+            ChuDam = TaoFont(10.5F + d * 0.6F, semibold: true);
+            ChuLon = TaoFont(10.5F + d * 0.8F);
+            ChuDocLon = TaoFont(10.8F + d);
+            ChuDoc = TaoFont(11.5F + d);
+            ChuDocDam = TaoFont(11.5F + d, semibold: true);
+            ChuDocMoDau = TaoFont(12F + d);
+
+            BoGocNutTangThem = kieuBoGoc == 1 ? 4 : 0;
+            GiaoDienThayDoi?.Invoke();
+        }
 
         public static readonly Color Loi = Color.FromArgb(185, 28, 28);           // #B91C1C
         public static readonly Color NhanDoBatBuoc = Loi;
@@ -111,16 +261,16 @@ namespace HealthClient.UIToiGian
             return new Font(FontChinh, co, FontStyle.Regular);
         }
 
-        public static readonly Font ChuNho = TaoFont(9.5F);
-        public static readonly Font ChuNhoDam = TaoFont(9.5F, semibold: true);
+        public static Font ChuNho { get; private set; } = TaoFont(9.5F);
+        public static Font ChuNhoDam { get; private set; } = TaoFont(9.5F, semibold: true);
         public static readonly Font ChuNhan = TaoFont(10F, semibold: true);
-        public static readonly Font ChuThuong = TaoFont(10F);
-        public static readonly Font ChuNhap = TaoFont(10.5F);
-        public static readonly Font ChuDam = TaoFont(10.5F, semibold: true);
+        public static Font ChuThuong { get; private set; } = TaoFont(10F);
+        public static Font ChuNhap { get; private set; } = TaoFont(10.5F);
+        public static Font ChuDam { get; private set; } = TaoFont(10.5F, semibold: true);
         public static readonly Font ChuNut = TaoFont(10F, semibold: true);
         public static readonly Font ChuTab = TaoFont(10.5F, bold: true);
         public static readonly Font ChuTabPhu = TaoFont(10.5F, semibold: true);
-        public static readonly Font ChuLon = TaoFont(10.5F);
+        public static Font ChuLon { get; private set; } = TaoFont(10.5F);
         public static readonly Font ChuMuc = TaoFont(11.5F, semibold: true);
         public static readonly Font ChuMucLon = TaoFont(12.5F, semibold: true);
         public static readonly Font ChuTheNho = TaoFont(10.5F, semibold: true);
@@ -136,7 +286,7 @@ namespace HealthClient.UIToiGian
         public static readonly Font ChuTieuDeThe = TaoFont(11F, bold: true);
         public static readonly Font ChuNhanDam = TaoFont(10F, semibold: true);
         public static readonly Font ChuPhuRo = TaoFont(9.5F);
-        public static readonly Font ChuDocLon = TaoFont(10.8F);
+        public static Font ChuDocLon { get; private set; } = TaoFont(10.8F);
 
         public static void MoUrlAnToan(Control? owner, string? url)
         {
@@ -160,10 +310,10 @@ namespace HealthClient.UIToiGian
         }
 
         // Bo font doc lon, thoang, than thien cho nguoi lon tuoi (Tab Gioi thieu & Ho tro)
-        public static readonly Font ChuDoc = TaoFont(11.5F);
-        public static readonly Font ChuDocDam = TaoFont(11.5F, semibold: true);
+        public static Font ChuDoc { get; private set; } = TaoFont(11.5F);
+        public static Font ChuDocDam { get; private set; } = TaoFont(11.5F, semibold: true);
         public static readonly Font ChuDocLoc = TaoFont(10.5F, semibold: true);
-        public static readonly Font ChuDocMoDau = TaoFont(12F);
+        public static Font ChuDocMoDau { get; private set; } = TaoFont(12F);
         public static readonly Font ChuDocMuc = TaoFont(13F, semibold: true, tieuDe: true);
         public static readonly Font ChuDocMucLon = TaoFont(14.5F, bold: true, tieuDe: true);
 

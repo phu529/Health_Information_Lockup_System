@@ -89,8 +89,9 @@ namespace HealthClient.UIToiGian
                 _rXoa = Rectangle.Empty;
             }
             int phai = wBtnX > 0 ? _rXoa.Left - this.Px(4) : Width - this.Px(12);
-            int hTxt = Math.Min(Math.Max(this.Px(22), Height - this.Px(12)), _txt.PreferredHeight + this.Px(6));
-            _txt.Bounds = new Rectangle(xL, Math.Max(this.Px(4), (Height - hTxt) / 2 + this.Px(1)), Math.Max(20, phai - xL), hTxt);
+            int maxTxtH = Math.Max(this.Px(18), Height - this.Px(12));
+            int hTxt = Math.Min(maxTxtH, _txt.PreferredHeight + this.Px(2));
+            _txt.Bounds = new Rectangle(xL, Math.Max(this.Px(5), (Height - hTxt) / 2 + this.Px(1)), Math.Max(20, phai - xL), hTxt);
         }
 
         protected override void OnResize(EventArgs e)
@@ -140,7 +141,7 @@ namespace HealthClient.UIToiGian
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Parent?.BackColor ?? AppTheme.NenTrang);
 
-            var rect = new RectangleF(1.5f, 1.5f, Math.Max(4f, Width - 3.5f), Math.Max(4f, Height - 3.5f));
+            var rect = new RectangleF(1.75f, 1.75f, Math.Max(4f, Width - 4f), Math.Max(4f, Height - 4f));
             Color border = _focus ? AppTheme.ChinhSang : (_hover ? AppTheme.VienDam : Color.FromArgb(203, 213, 225));
             using (var p = AppTheme.DuongBoGoc(rect, this.Px(BanKinhBo)))
             {
@@ -200,6 +201,8 @@ namespace HealthClient.UIToiGian
             _txt.GotFocus += (_, _) => { _focus = true; Invalidate(); };
             _txt.LostFocus += (_, _) => { _focus = false; Invalidate(); };
             _txt.TextChanged += (_, e) => OnTextChanged(e);
+            _txt.KeyDown += (_, e) => OnKeyDown(e);
+            _txt.KeyPress += (_, e) => OnKeyPress(e);
 
             Controls.Add(_txt);
             BoTri();
@@ -266,8 +269,9 @@ namespace HealthClient.UIToiGian
             }
             else
             {
-                int hTxt = Math.Min(Math.Max(this.Px(22), Height - this.Px(10)), _txt.PreferredHeight + this.Px(6));
-                _txt.Bounds = new Rectangle(padX, Math.Max(this.Px(4), (Height - hTxt) / 2 + this.Px(1)), Math.Max(20, Width - padX * 2 - wUnit), hTxt);
+                int maxTxtH = Math.Max(this.Px(18), Height - this.Px(10));
+                int hTxt = Math.Min(maxTxtH, _txt.PreferredHeight + this.Px(2));
+                _txt.Bounds = new Rectangle(padX, Math.Max(this.Px(5), (Height - hTxt) / 2 + this.Px(1)), Math.Max(20, Width - padX * 2 - wUnit), hTxt);
             }
         }
 
@@ -287,7 +291,7 @@ namespace HealthClient.UIToiGian
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Parent?.BackColor ?? AppTheme.NenTrang);
 
-            var rect = new RectangleF(1.25f, 1.25f, Math.Max(4f, Width - 3f), Math.Max(4f, Height - 3f));
+            var rect = new RectangleF(1.75f, 1.75f, Math.Max(4f, Width - 4f), Math.Max(4f, Height - 4f));
             Color border = _focus ? AccentFocusColor : (_hover ? AppTheme.VienDam : Color.FromArgb(203, 213, 225));
             using (var p = AppTheme.DuongBoGoc(rect, this.Px(8)))
             {
@@ -498,7 +502,7 @@ namespace HealthClient.UIToiGian
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Parent?.BackColor ?? AppTheme.NenTrang);
 
-            var rect = new RectangleF(1.25f, 1.25f, Math.Max(4f, Width - 3f), Math.Max(4f, Height - 3f));
+            var rect = new RectangleF(1.75f, 1.75f, Math.Max(4f, Width - 4f), Math.Max(4f, Height - 4f));
             Color border = _focus ? AccentFocusColor : (_hoverZone != 0 ? AppTheme.VienDam : Color.FromArgb(203, 213, 225));
             using (var p = AppTheme.DuongBoGoc(rect, this.Px(8)))
             {
@@ -555,7 +559,7 @@ namespace HealthClient.UIToiGian
         private readonly List<string> _items = new();
         private int _selectedIndex = -1;
         private bool _hover, _open;
-        private ContextMenuStrip? _activeMenu;
+        private ToolStripDropDown? _activeDropDown;
 
         public event EventHandler? SelectedIndexChanged;
 
@@ -604,8 +608,8 @@ namespace HealthClient.UIToiGian
         {
             if (disposing)
             {
-                _activeMenu?.Dispose();
-                _activeMenu = null;
+                _activeDropDown?.Dispose();
+                _activeDropDown = null;
             }
             base.Dispose(disposing);
         }
@@ -615,32 +619,138 @@ namespace HealthClient.UIToiGian
             base.OnMouseDown(e);
             if (IsDisposed || e.Button != MouseButtons.Left || _items.Count == 0) return;
 
-            _activeMenu?.Dispose();
-            var menu = new ContextMenuStrip
+            if (_activeDropDown != null && _activeDropDown.Visible)
             {
-                Font = AppTheme.ChuThuong,
-                ShowImageMargin = false,
-                BackColor = AppTheme.NenTrang
-            };
-            _activeMenu = menu;
-            for (int i = 0; i < _items.Count; i++)
-            {
-                int captured = i;
-                var mi = new ToolStripMenuItem(_items[i])
-                {
-                    AutoSize = false,
-                    Width = Math.Max(this.Px(160), Width - this.Px(4)),
-                    Height = this.Px(34),
-                    BackColor = i == _selectedIndex ? AppTheme.ChipXanh : AppTheme.NenTrang,
-                    ForeColor = i == _selectedIndex ? AppTheme.Chinh : AppTheme.Chu,
-                    Font = i == _selectedIndex ? AppTheme.ChuDam : AppTheme.ChuThuong
-                };
-                mi.Click += (_, _) => { if (!IsDisposed) SelectedIndex = captured; };
-                menu.Items.Add(mi);
+                _activeDropDown.Close();
+                return;
             }
+
+            _activeDropDown?.Dispose();
+
+            int itemH = this.Px(34);
+            int visibleCount = Math.Min(_items.Count, 8);
+            int listW = Math.Max(this.Px(148), Width);
+            int listH = Math.Max(itemH + 2, visibleCount * itemH + 2);
+            int hoverIdx = -1;
+
+            var listBox = new ListBox
+            {
+                DrawMode = DrawMode.OwnerDrawFixed,
+                ItemHeight = itemH,
+                BorderStyle = BorderStyle.None,
+                IntegralHeight = false,
+                BackColor = AppTheme.NenTrang,
+                ForeColor = AppTheme.Chu,
+                Font = Font,
+                Size = new Size(listW, listH),
+                Margin = Padding.Empty,
+                Cursor = Cursors.Hand
+            };
+            listBox.Items.AddRange(_items.Cast<object>().ToArray());
+            if (_selectedIndex >= 0 && _selectedIndex < _items.Count)
+            {
+                listBox.SelectedIndex = _selectedIndex;
+                listBox.TopIndex = Math.Max(0, Math.Min(_items.Count - visibleCount, _selectedIndex - visibleCount / 2));
+            }
+
+            var dropDown = new ToolStripDropDown
+            {
+                AutoSize = true,
+                Padding = new Padding(1),
+                Margin = Padding.Empty,
+                BackColor = Color.FromArgb(203, 213, 225),
+                DropShadowEnabled = true
+            };
+
+            listBox.DrawItem += (_, de) =>
+            {
+                if (de.Index < 0 || de.Index >= _items.Count) return;
+                bool isSel = de.Index == _selectedIndex;
+                bool isHover = de.Index == hoverIdx && !isSel;
+                Color bg = isSel ? AppTheme.ChipXanh : (isHover ? AppTheme.NenHover : AppTheme.NenTrang);
+                Color fg = isSel ? AppTheme.Chinh : AppTheme.Chu;
+
+                using (var b = new SolidBrush(bg))
+                    de.Graphics.FillRectangle(b, de.Bounds);
+
+                int padL = this.Px(12);
+                int padR = this.Px(26);
+                TextRenderer.DrawText(
+                    de.Graphics,
+                    _items[de.Index],
+                    isSel ? AppTheme.ChuDam : Font,
+                    new Rectangle(de.Bounds.X + padL, de.Bounds.Y, Math.Max(20, de.Bounds.Width - padL - padR), de.Bounds.Height),
+                    fg,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+                if (isSel)
+                {
+                    int szCk = this.Px(14);
+                    LucideIcons.Draw(
+                        de.Graphics,
+                        LucideIconKind.Check,
+                        new RectangleF(de.Bounds.Right - this.Px(22), de.Bounds.Y + (de.Bounds.Height - szCk) / 2f, szCk, szCk),
+                        AppTheme.Chinh,
+                        2.2f);
+                }
+            };
+
+            listBox.MouseMove += (_, me) =>
+            {
+                int idx = listBox.IndexFromPoint(me.Location);
+                if (idx != hoverIdx)
+                {
+                    hoverIdx = idx;
+                    listBox.Invalidate();
+                }
+            };
+            listBox.MouseLeave += (_, _) =>
+            {
+                if (hoverIdx != -1)
+                {
+                    hoverIdx = -1;
+                    listBox.Invalidate();
+                }
+            };
+            listBox.MouseClick += (_, me) =>
+            {
+                if (me.Button != MouseButtons.Left) return;
+                int idx = listBox.IndexFromPoint(me.Location);
+                if (idx >= 0 && idx < _items.Count)
+                {
+                    dropDown.Close();
+                    if (!IsDisposed) SelectedIndex = idx;
+                }
+            };
+            listBox.KeyDown += (_, ke) =>
+            {
+                if (ke.KeyCode == Keys.Enter && listBox.SelectedIndex >= 0 && listBox.SelectedIndex < _items.Count)
+                {
+                    int idx = listBox.SelectedIndex;
+                    ke.Handled = true;
+                    dropDown.Close();
+                    if (!IsDisposed) SelectedIndex = idx;
+                }
+                else if (ke.KeyCode == Keys.Escape)
+                {
+                    ke.Handled = true;
+                    dropDown.Close();
+                }
+            };
+
+            var host = new ToolStripControlHost(listBox)
+            {
+                Padding = Padding.Empty,
+                Margin = Padding.Empty,
+                AutoSize = false,
+                Size = new Size(listW, listH)
+            };
+            dropDown.Items.Add(host);
+            _activeDropDown = dropDown;
+
             _open = true;
             Invalidate();
-            menu.Closed += (_, _) =>
+            dropDown.Closed += (_, _) =>
             {
                 if (!IsDisposed)
                 {
@@ -648,7 +758,16 @@ namespace HealthClient.UIToiGian
                     Invalidate();
                 }
             };
-            menu.Show(this, new Point(0, Height + this.Px(3)));
+
+            Point screenBelow = PointToScreen(new Point(0, Height + this.Px(3)));
+            Rectangle work = Screen.FromControl(this).WorkingArea;
+            int yOffset = (screenBelow.Y + listH + 8 > work.Bottom) ? -(listH + this.Px(5)) : Height + this.Px(3);
+            dropDown.Show(this, new Point(0, yOffset));
+            BeginInvoke(() =>
+            {
+                if (!listBox.IsDisposed && listBox.IsHandleCreated)
+                    listBox.Focus();
+            });
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -657,7 +776,7 @@ namespace HealthClient.UIToiGian
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Parent?.BackColor ?? AppTheme.NenTrang);
 
-            var rect = new RectangleF(1.25f, 1.25f, Math.Max(4f, Width - 3f), Math.Max(4f, Height - 3f));
+            var rect = new RectangleF(1.75f, 1.75f, Math.Max(4f, Width - 4f), Math.Max(4f, Height - 4f));
             Color border = _open ? AccentFocusColor : (_hover ? AppTheme.VienDam : Color.FromArgb(203, 213, 225));
             using (var p = AppTheme.DuongBoGoc(rect, this.Px(8)))
             {
@@ -674,15 +793,151 @@ namespace HealthClient.UIToiGian
 
             int szIc = this.Px(15);
             LucideIcons.Draw(g, LucideIconKind.ChevronDown,
-                new RectangleF(Width - this.Px(26), (Height - szIc) / 2f, szIc, szIc),
+                new RectangleF(Width - this.Px(24), (Height - szIc) / 2f, szIc, szIc),
                 _open ? AppTheme.Chinh : AppTheme.ChuPhu, 2.0f);
 
             string txt = SelectedText;
             bool isEmptyDefault = _selectedIndex == 0 && txt.StartsWith("Chưa chọn", StringComparison.OrdinalIgnoreCase);
             TextRenderer.DrawText(g, txt, Font,
-                new Rectangle(this.Px(12), 0, Math.Max(20, Width - this.Px(42)), Height),
+                new Rectangle(this.Px(11), 0, Math.Max(20, Width - this.Px(34)), Height),
                 isEmptyDefault ? AppTheme.ChuPhu : AppTheme.Chu,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    /// <summary>
+    /// O chon ngay bo goc DPI-safe thay cho DateTimePicker Win32 (khong bao gio bi cat chu so o 144 DPI).
+    /// Bam de mo lich MonthCalendar trong ToolStripDropDown.
+    /// </summary>
+    internal sealed class OChonNgayBoGoc : Control
+    {
+        private DateTime _value = DateTime.Today;
+        private bool _hover, _open;
+        private ToolStripDropDown? _activeDrop;
+
+        public event EventHandler? ValueChanged;
+
+        public OChonNgayBoGoc()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            Cursor = Cursors.Hand;
+            Font = AppTheme.ChuNhap;
+            Height = this.Px(38);
+            BackColor = AppTheme.NenTrang;
+        }
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public Color AccentFocusColor { get; set; } = AppTheme.ChinhSang;
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public DateTime Value
+        {
+            get => _value;
+            set
+            {
+                DateTime normalized = value.Date;
+                if (_value == normalized) return;
+                _value = normalized;
+                Invalidate();
+                ValueChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _activeDrop?.Dispose();
+                _activeDrop = null;
+            }
+            base.Dispose(disposing);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (IsDisposed || e.Button != MouseButtons.Left) return;
+
+            _activeDrop?.Dispose();
+            var cal = new MonthCalendar
+            {
+                MaxSelectionCount = 1,
+                ShowToday = true,
+                ShowTodayCircle = true,
+                SelectionStart = _value,
+                SelectionEnd = _value,
+                Font = AppTheme.ChuNho
+            };
+            var host = new ToolStripControlHost(cal)
+            {
+                Margin = Padding.Empty,
+                Padding = new Padding(4)
+            };
+            var drop = new ToolStripDropDown
+            {
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = AppTheme.NenTrang
+            };
+            drop.Items.Add(host);
+            _activeDrop = drop;
+
+            cal.DateSelected += (_, args) =>
+            {
+                if (!IsDisposed)
+                    Value = args.Start.Date;
+                if (!drop.IsDisposed)
+                    drop.Close();
+            };
+
+            _open = true;
+            Invalidate();
+            drop.Closed += (_, _) =>
+            {
+                if (!IsDisposed)
+                {
+                    _open = false;
+                    Invalidate();
+                }
+            };
+            drop.Show(this, new Point(0, Height + this.Px(3)));
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent?.BackColor ?? AppTheme.NenTrang);
+
+            var rect = new RectangleF(1.75f, 1.75f, Math.Max(4f, Width - 4f), Math.Max(4f, Height - 4f));
+            Color border = _open ? AccentFocusColor : (_hover ? AppTheme.VienDam : Color.FromArgb(203, 213, 225));
+            using (var p = AppTheme.DuongBoGoc(rect, this.Px(8)))
+            {
+                using (var b = new SolidBrush(AppTheme.NenTrang))
+                    g.FillPath(b, p);
+                if (_open)
+                {
+                    using var halo = new Pen(Color.FromArgb(64, AccentFocusColor), 2.8f);
+                    g.DrawPath(halo, p);
+                }
+                using var pen = new Pen(border, _open ? 1.75f : 1.25f);
+                g.DrawPath(pen, p);
+            }
+
+            int szIc = this.Px(16);
+            LucideIcons.Draw(g, LucideIconKind.Calendar,
+                new RectangleF(Width - this.Px(28), (Height - szIc) / 2f, szIc, szIc),
+                _open ? AppTheme.Chinh : AppTheme.ChuPhu, 1.9f);
+
+            string txt = _value.ToString("dd/MM/yyyy");
+            TextRenderer.DrawText(g, txt, Font,
+                new Rectangle(this.Px(12), 0, Math.Max(40, Width - this.Px(44)), Height),
+                AppTheme.Chu,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
         }
     }
 
@@ -855,6 +1110,9 @@ namespace HealthClient.UIToiGian
         public Color AccentBg { get; set; } = AppTheme.ChipXanh;
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public bool ChoPhepXuongDong { get; set; }
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool Checked
         {
             get => _checked;
@@ -939,10 +1197,16 @@ namespace HealthClient.UIToiGian
             Font fText = _checked
                 ? new Font(Font.FontFamily, Font.Size, FontStyle.Bold)
                 : Font;
+            TextFormatFlags textFlags = ChoPhepXuongDong
+                ? (TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix)
+                : (TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            Rectangle rText = ChoPhepXuongDong
+                ? new Rectangle(xText, this.Px(2), wText, Math.Max(16, Height - this.Px(4)))
+                : new Rectangle(xText, 0, wText, Height);
             TextRenderer.DrawText(g, Text, fText,
-                new Rectangle(xText, 0, wText, Height),
+                rText,
                 _checked ? AccentColor : AppTheme.Chu,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                textFlags);
             if (_checked) fText.Dispose();
         }
     }
@@ -951,45 +1215,58 @@ namespace HealthClient.UIToiGian
     /// Panel cuon chong vo hinh / de chu va giu thanh cuon doc luon on dinh khi thu phong,
     /// doi trang hoac cuon bang con lan chuot o bat ky vung con nao ben trong.
     /// </summary>
-    internal sealed class KhungCuonMuot : Panel
+    internal sealed class KhungCuonMuot : PanelMuot
     {
-        private static bool _daDangKyLocBanhXe;
         private Form? _formCha;
         private Control? _noiDungChinh;
         private int _hNoiDung;
+        private int _wNoiDung;
+        private int _xNoiDung;
         private bool _choDongBo;
 
         public event Action? CanBoTriLai;
 
         public KhungCuonMuot()
         {
-            if (!_daDangKyLocBanhXe)
-            {
-                _daDangKyLocBanhXe = true;
-                try { Application.AddMessageFilter(new BoLocBanhXeCuon()); } catch { }
-            }
-
             AutoScroll = true;
-            DoubleBuffered = true;
-            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         }
 
         public void CapNhatKhungCuon(Control noiDung, int xNoiDung, int wNoiDung, int hTong)
         {
             if (IsDisposed) return;
+            if (noiDung.Parent != this) Controls.Add(noiDung);
+            int wTarget = Math.Max(1, wNoiDung);
+            int hTarget = Math.Max(0, hTong);
+            if (_noiDungChinh == noiDung &&
+                _hNoiDung == hTarget &&
+                _wNoiDung == wTarget &&
+                _xNoiDung == xNoiDung &&
+                noiDung.Width == wTarget &&
+                noiDung.Height == hTarget &&
+                noiDung.Left == xNoiDung &&
+                AutoScrollMinSize.Height == hTarget)
+            {
+                return;
+            }
+
             _noiDungChinh = noiDung;
-            _hNoiDung = Math.Max(0, hTong);
+            _hNoiDung = hTarget;
+            _wNoiDung = wTarget;
+            _xNoiDung = xNoiDung;
 
             int wTruoc = ClientSize.Width;
-            AutoScroll = true;
-            HorizontalScroll.Enabled = false;
-            HorizontalScroll.Visible = false;
+            if (!AutoScroll) AutoScroll = true;
+            if (HorizontalScroll.Enabled) HorizontalScroll.Enabled = false;
+            if (HorizontalScroll.Visible) HorizontalScroll.Visible = false;
 
             int maxScroll = Math.Max(0, _hNoiDung - ClientSize.Height);
             int curY = Math.Clamp(-AutoScrollPosition.Y, 0, maxScroll);
 
-            AutoScrollMinSize = new Size(0, _hNoiDung);
-            noiDung.SetBounds(xNoiDung, -curY, Math.Max(1, wNoiDung), _hNoiDung);
+            if (AutoScrollMinSize != new Size(0, _hNoiDung))
+                AutoScrollMinSize = new Size(0, _hNoiDung);
+
+            if (noiDung.Left != xNoiDung || noiDung.Top != -curY || noiDung.Width != wTarget || noiDung.Height != _hNoiDung)
+                noiDung.SetBounds(xNoiDung, -curY, wTarget, _hNoiDung);
 
             AdjustFormScrollbars(true);
             PerformLayout();
@@ -1013,22 +1290,19 @@ namespace HealthClient.UIToiGian
                         CanBoTriLai?.Invoke();
                 });
             }
-
-            Invalidate(true);
         }
 
         public void DongBoThanhCuon()
         {
             if (IsDisposed || !IsHandleCreated) return;
-            AutoScroll = true;
-            HorizontalScroll.Enabled = false;
-            HorizontalScroll.Visible = false;
-            if (_hNoiDung > 0)
+            if (!AutoScroll) AutoScroll = true;
+            if (HorizontalScroll.Enabled) HorizontalScroll.Enabled = false;
+            if (HorizontalScroll.Visible) HorizontalScroll.Visible = false;
+            if (_hNoiDung > 0 && AutoScrollMinSize != new Size(0, _hNoiDung))
                 AutoScrollMinSize = new Size(0, _hNoiDung);
             AdjustFormScrollbars(true);
             PerformLayout();
             CanBoTriLai?.Invoke();
-            Invalidate(true);
         }
 
         private void LenLichDongBo()
@@ -1048,13 +1322,11 @@ namespace HealthClient.UIToiGian
             if (ReferenceEquals(_formCha, moi)) return;
             if (_formCha != null)
             {
-                _formCha.SizeChanged -= OnFormChaSizeChanged;
                 _formCha.ResizeEnd -= OnFormChaSizeChanged;
             }
             _formCha = moi;
             if (_formCha != null)
             {
-                _formCha.SizeChanged += OnFormChaSizeChanged;
                 _formCha.ResizeEnd += OnFormChaSizeChanged;
             }
         }
@@ -1087,91 +1359,436 @@ namespace HealthClient.UIToiGian
                 GanFormCha(null);
             base.Dispose(disposing);
         }
+    }
 
-        protected override void WndProc(ref Message m)
+        /// <summary>
+        /// Panel bat DoubleBuffered san va ho tro cuon chuot muot dong bo cho ca KhungCuonMuot lan cac vung cuon chung.
+        /// </summary>
+        internal class PanelMuot : Panel
         {
-            base.WndProc(ref m);
-            // WM_HSCROLL = 0x0114, WM_VSCROLL = 0x0115, WM_MOUSEWHEEL = 0x020A
-            if ((m.Msg == 0x0114 || m.Msg == 0x0115 || m.Msg == 0x020A) && !IsDisposed && IsHandleCreated)
+            private const int WmVscroll = 0x0115;
+            private static bool _daDangKyLocBanhXe;
+
+            private readonly System.Windows.Forms.Timer _nhipCuon = new() { Interval = 14 };
+            private double _cuonHienTai;
+            private double _cuonDich;
+            private bool _dangCuonMuot;
+
+            public PanelMuot()
             {
-                Invalidate(true);
+                if (!_daDangKyLocBanhXe)
+                {
+                    _daDangKyLocBanhXe = true;
+                    try { Application.AddMessageFilter(new BoLocBanhXeCuon()); } catch { }
+                }
+
+                DoubleBuffered = true;
+                SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+                _nhipCuon.Tick += (_, _) => NhipCuonTick();
+            }
+
+            private int MaxScrollY()
+            {
+                int contentH = Math.Max(AutoScrollMinSize.Height, DisplayRectangle.Height);
+                return Math.Max(0, contentH - ClientSize.Height);
+            }
+
+            internal void CuonBanhXeMuot(int delta)
+            {
+                if (IsDisposed || !IsHandleCreated || !AutoScroll || delta == 0) return;
+                int maxScroll = MaxScrollY();
+                if (maxScroll <= 0) return;
+
+                double notches = delta / 120.0;
+                double stepPx = notches * Math.Max(this.Px(88), VerticalScroll.SmallChange * 5);
+
+                if (AppTheme.GiamChuyenDong || !SystemInformation.UIEffectsEnabled)
+                {
+                    HuyCuonMuot();
+                    int cur = Math.Max(0, -AutoScrollPosition.Y);
+                    int next = Math.Clamp((int)Math.Round(cur - stepPx), 0, maxScroll);
+                    if (next != cur)
+                        AutoScrollPosition = new Point(0, next);
+                    return;
+                }
+
+                if (!_dangCuonMuot)
+                {
+                    _cuonHienTai = Math.Max(0, -AutoScrollPosition.Y);
+                    _cuonDich = _cuonHienTai;
+                }
+
+                _cuonDich = Math.Clamp(_cuonDich - stepPx, 0, maxScroll);
+                if (!_dangCuonMuot && Math.Abs(_cuonDich - _cuonHienTai) < 0.5)
+                    return;
+
+                _dangCuonMuot = true;
+                if (!_nhipCuon.Enabled)
+                    _nhipCuon.Start();
+            }
+
+            internal void HuyCuonMuot()
+            {
+                _nhipCuon.Stop();
+                _dangCuonMuot = false;
+            }
+
+            private void NhipCuonTick()
+            {
+                if (IsDisposed || !Visible || !IsHandleCreated || !AutoScroll)
+                {
+                    HuyCuonMuot();
+                    return;
+                }
+
+                int maxScroll = MaxScrollY();
+                _cuonDich = Math.Clamp(_cuonDich, 0, maxScroll);
+                double diff = _cuonDich - _cuonHienTai;
+
+                if (Math.Abs(diff) <= 1.0)
+                {
+                    _cuonHienTai = _cuonDich;
+                    HuyCuonMuot();
+                }
+                else
+                {
+                    _cuonHienTai += diff * 0.34;
+                }
+
+                int targetY = Math.Clamp((int)Math.Round(_cuonHienTai), 0, maxScroll);
+                if (Math.Max(0, -AutoScrollPosition.Y) != targetY)
+                    AutoScrollPosition = new Point(0, targetY);
+            }
+
+            protected override void OnVisibleChanged(EventArgs e)
+            {
+                base.OnVisibleChanged(e);
+                if (!Visible) HuyCuonMuot();
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == WmVscroll && _dangCuonMuot)
+                    HuyCuonMuot();
+                base.WndProc(ref m);
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing)
+                {
+                    _nhipCuon.Stop();
+                    _nhipCuon.Dispose();
+                }
+                base.Dispose(disposing);
+            }
+
+            private sealed class BoLocBanhXeCuon : IMessageFilter
+            {
+                private const int WM_MOUSEWHEEL = 0x020A;
+
+                public bool PreFilterMessage(ref Message m)
+                {
+                    if (m.Msg != WM_MOUSEWHEEL || Control.ModifierKeys != Keys.None)
+                        return false;
+
+                    Control? target = Control.FromHandle(m.HWnd);
+                    if (target == null) return false;
+                    Form? topForm = target.FindForm();
+                    if (topForm == null || !topForm.Visible) return false;
+
+                    // Khong chan khi dang cuon ben trong TextBox nhieu dong co thanh cuon rieng
+                    Point ptScreen = Cursor.Position;
+                    Control? hovered = TimControlTaiDiem(topForm, ptScreen);
+                    Control? walker = hovered ?? target;
+                    if (walker is TextBox tb && tb.Multiline && tb.ScrollBars != ScrollBars.None)
+                        return false;
+
+                    PanelMuot? cuon = null;
+                    while (walker != null)
+                    {
+                        if (walker is PanelMuot pm && pm.Visible && pm.IsHandleCreated && pm.AutoScroll)
+                        {
+                            if (pm.MaxScrollY() > 0)
+                            {
+                                cuon = pm;
+                                break;
+                            }
+                        }
+                        walker = walker.Parent;
+                    }
+                    if (cuon == null) return false;
+
+                    int delta = (short)((long)m.WParam >> 16);
+                    if (delta == 0) return false;
+
+                    cuon.CuonBanhXeMuot(delta);
+                    return true;
+                }
+
+                private static Control? TimControlTaiDiem(Control root, Point ptScreen)
+                {
+                    Control current = root;
+                    while (true)
+                    {
+                        Point ptClient = current.PointToClient(ptScreen);
+                        Control? child = current.GetChildAtPoint(ptClient, GetChildAtPointSkip.Invisible | GetChildAtPointSkip.Disabled | GetChildAtPointSkip.Transparent);
+                        if (child == null)
+                            return current;
+                        current = child;
+                    }
+                }
             }
         }
 
-        private sealed class BoLocBanhXeCuon : IMessageFilter
+        /// <summary>
+        /// Panel bo goc DoubleBuffered co nen/vien tuy bien dung chung cho moi man hinh.
+        /// Cai dat INenChoCon de cac FlatButton ben trong khong bao gio lo goc nen khac mau.
+        /// </summary>
+        internal sealed class TheBoGocPanel : Panel, HealthClient.UI.INenChoCon
         {
-            private const int WM_MOUSEWHEEL = 0x020A;
+            [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+            public int BanKinh { get; set; } = 0;
 
-            public bool PreFilterMessage(ref Message m)
+            [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+            public Color MauNen { get; set; } = Color.Empty;
+
+            [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+            public Color MauVien { get; set; } = Color.Empty;
+
+            [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+            public float DoDayVien { get; set; } = 1.15f;
+
+            public TheBoGocPanel()
             {
-                if (m.Msg != WM_MOUSEWHEEL || Control.ModifierKeys != Keys.None)
-                    return false;
+                DoubleBuffered = true;
+                SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+            }
 
-                Control? target = Control.FromHandle(m.HWnd);
-                if (target == null) return false;
-                Form? topForm = target.FindForm();
-                if (topForm == null || !topForm.Visible) return false;
+            public void VeNenChoCon(Graphics g, Rectangle vung)
+            {
+                Color nen = MauNen.IsEmpty ? BackColor : MauNen;
+                g.Clear(nen);
+            }
 
-                // Khong chan khi dang cuon ben trong TextBox nhieu dong co thanh cuon rieng
-                Point ptScreen = Cursor.Position;
-                Control? hovered = TimControlTaiDiem(topForm, ptScreen);
-                Control? walker = hovered ?? target;
-                if (walker is TextBox tb && tb.Multiline && tb.ScrollBars != ScrollBars.None)
-                    return false;
-
-                KhungCuonMuot? cuon = null;
-                while (walker != null)
+            protected override void OnPaintBackground(PaintEventArgs e)
+            {
+                if (BanKinh <= 0)
                 {
-                    if (walker is KhungCuonMuot km && km.Visible && km.IsHandleCreated)
+                    base.OnPaintBackground(e);
+                    return;
+                }
+
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Parent?.BackColor ?? AppTheme.Nen);
+
+                Color nen = MauNen.IsEmpty ? BackColor : MauNen;
+                Color vien = MauVien.IsEmpty ? AppTheme.Vien : MauVien;
+                float inset = Math.Max(0.75f, DoDayVien / 2f + 0.25f);
+                var rect = new RectangleF(inset, inset, Math.Max(4f, Width - inset * 2f - 0.5f), Math.Max(4f, Height - inset * 2f - 0.5f));
+                using var p = AppTheme.DuongBoGoc(rect, this.Px(BanKinh));
+                using (var b = new SolidBrush(nen))
+                    g.FillPath(b, p);
+                using (var pen = new Pen(vien, DoDayVien))
+                    g.DrawPath(pen, p);
+            }
+        }
+
+        internal static class BoTroNhapLieu
+        {
+            public static bool XuLyEnterChuyenO(Control? activeControl, Control[] thuTuO, Action? khiEnterOCuoi = null)
+            {
+                if (activeControl == null || thuTuO == null || thuTuO.Length == 0)
+                    return false;
+
+                int idx = -1;
+                for (int i = 0; i < thuTuO.Length; i++)
+                {
+                    var c = thuTuO[i];
+                    if (c != null && (c == activeControl || c.Contains(activeControl)))
                     {
-                        cuon = km;
+                        idx = i;
                         break;
                     }
-                    walker = walker.Parent;
                 }
-                if (cuon == null) return false;
+                if (idx < 0) return false;
 
-                int maxScroll = Math.Max(0, cuon.AutoScrollMinSize.Height - cuon.ClientSize.Height);
-                if (maxScroll <= 0) return false;
+                if (thuTuO[idx] is ONhapBoGoc onHienTai && onHienTai.Multiline)
+                    return false;
 
-                int delta = (short)((long)m.WParam >> 16);
-                if (delta == 0) return false;
-
-                int step = Math.Sign(delta) * Math.Max(cuon.Px(46), cuon.VerticalScroll.SmallChange * 3);
-                int currentY = Math.Max(0, -cuon.AutoScrollPosition.Y);
-                int nextY = Math.Clamp(currentY - step, 0, maxScroll);
-                if (nextY != currentY)
+                for (int j = idx + 1; j < thuTuO.Length; j++)
                 {
-                    cuon.AutoScrollPosition = new Point(0, nextY);
-                    cuon.Invalidate(true);
-                }
-                return true;
-            }
+                    var next = thuTuO[j];
+                    if (next == null || !next.Visible || !next.Enabled) continue;
 
-            private static Control? TimControlTaiDiem(Control root, Point ptScreen)
-            {
-                Control current = root;
-                while (true)
-                {
-                    Point ptClient = current.PointToClient(ptScreen);
-                    Control? child = current.GetChildAtPoint(ptClient, GetChildAtPointSkip.Invisible | GetChildAtPointSkip.Disabled | GetChildAtPointSkip.Transparent);
-                    if (child == null)
-                        return current;
-                    current = child;
+                    if (next is FormField ff) ff.Focus();
+                    else if (next is ONhapBoGoc on) on.Focus();
+                    else if (next is O6SoPin pin) pin.Focus();
+                    else next.Focus();
+                    return true;
                 }
+
+                if (khiEnterOCuoi != null)
+                {
+                    khiEnterOCuoi();
+                    return true;
+                }
+                return false;
             }
         }
-    }
 
-    /// <summary>
-    /// Panel bo goc DoubleBuffered giam nhoe/chop tat ben trong vung cuon.
-    /// </summary>
-    internal sealed class TheBoGocPanel : Panel
-    {
-        public TheBoGocPanel()
+        /// <summary>
+        /// Thanh phan trang gon gang (&lt;  1 / N  &gt;) dung icon mui ten tron dong bo Goc suc khoe, ho tro phim Left/Right.
+        /// </summary>
+        internal sealed class ThanhPhanTrang : Control
         {
-            DoubleBuffered = true;
-            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+            private int _trangHienTai = 1;
+            private int _tongTrang = 1;
+            private int _hoverNut; // 0: none, 1: prev, 2: next
+            private Rectangle _rPrev, _rNext;
+            private static readonly Font FontSoTrang = new("Segoe UI", 9.5F, FontStyle.Bold);
+
+            public event Action<int>? TrangThayDoi;
+
+            [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+            public int TrangHienTai => _trangHienTai;
+
+            [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+            public int TongTrang => _tongTrang;
+
+            public ThanhPhanTrang()
+            {
+                BackColor = AppTheme.Nen;
+                Cursor = Cursors.Default;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                         ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+                Size = new Size(this.Px(168), this.Px(36));
+            }
+
+            public void CapNhatTrang(int trangHienTai, int tongTrang)
+            {
+                _tongTrang = Math.Max(1, tongTrang);
+                _trangHienTai = Math.Clamp(trangHienTai, 1, _tongTrang);
+                Visible = _tongTrang > 1;
+                TinhVungNut();
+                Invalidate();
+            }
+
+            public bool XuLyPhimDieuHuong(Keys keyData)
+            {
+                if (!Visible || _tongTrang <= 1) return false;
+                if (keyData == Keys.Left && _trangHienTai > 1)
+                {
+                    ChuyenTrang(_trangHienTai - 1);
+                    return true;
+                }
+                if (keyData == Keys.Right && _trangHienTai < _tongTrang)
+                {
+                    ChuyenTrang(_trangHienTai + 1);
+                    return true;
+                }
+                return false;
+            }
+
+            private void ChuyenTrang(int trangMoi)
+            {
+                int clamped = Math.Clamp(trangMoi, 1, _tongTrang);
+                if (clamped == _trangHienTai) return;
+                _trangHienTai = clamped;
+                Invalidate();
+                TrangThayDoi?.Invoke(_trangHienTai);
+            }
+
+            private void TinhVungNut()
+            {
+                int sz = this.Px(30);
+                int y = Math.Max(0, (Height - sz) / 2);
+                int center = Width / 2;
+                int halfGap = this.Px(46);
+                _rPrev = new Rectangle(Math.Max(this.Px(2), center - halfGap - sz), y, sz, sz);
+                _rNext = new Rectangle(Math.Min(Width - sz - this.Px(2), center + halfGap), y, sz, sz);
+            }
+
+            protected override void OnResize(EventArgs e)
+            {
+                base.OnResize(e);
+                TinhVungNut();
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                base.OnMouseMove(e);
+                int hit = (_trangHienTai > 1 && _rPrev.Contains(e.Location)) ? 1
+                    : (_trangHienTai < _tongTrang && _rNext.Contains(e.Location)) ? 2
+                    : 0;
+                Cursor = hit != 0 ? Cursors.Hand : Cursors.Default;
+                if (hit != _hoverNut)
+                {
+                    _hoverNut = hit;
+                    Invalidate();
+                }
+            }
+
+            protected override void OnMouseLeave(EventArgs e)
+            {
+                base.OnMouseLeave(e);
+                if (_hoverNut != 0)
+                {
+                    _hoverNut = 0;
+                    Cursor = Cursors.Default;
+                    Invalidate();
+                }
+            }
+
+            protected override void OnMouseClick(MouseEventArgs e)
+            {
+                base.OnMouseClick(e);
+                if (e.Button != MouseButtons.Left) return;
+                if (_trangHienTai > 1 && _rPrev.Contains(e.Location))
+                    ChuyenTrang(_trangHienTai - 1);
+                else if (_trangHienTai < _tongTrang && _rNext.Contains(e.Location))
+                    ChuyenTrang(_trangHienTai + 1);
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Parent?.BackColor ?? AppTheme.Nen);
+                if (Width < 40 || Height < 20) return;
+
+                TinhVungNut();
+
+                void VeNut(Rectangle r, bool prev, bool enabled, bool hover)
+                {
+                    Color fill = !enabled ? Color.FromArgb(241, 245, 249) : (hover ? Color.White : Color.FromArgb(248, 250, 252));
+                    Color border = !enabled ? Color.FromArgb(226, 232, 240) : (hover ? AppTheme.Chinh : Color.FromArgb(203, 213, 225));
+                    Color iconFg = !enabled ? Color.FromArgb(148, 163, 184) : (hover ? AppTheme.Chinh : Color.FromArgb(30, 41, 59));
+
+                    if (enabled)
+                    {
+                        using var bShadow = new SolidBrush(Color.FromArgb(24, 15, 23, 42));
+                        g.FillEllipse(bShadow, r.X + 1, r.Y + 2, r.Width, r.Height);
+                    }
+                    using (var b = new SolidBrush(fill)) g.FillEllipse(b, r);
+                    using (var p = new Pen(border, hover && enabled ? 1.5f : 1.15f)) g.DrawEllipse(p, r);
+
+                    float szIc = r.Width * 0.48f;
+                    LucideIcons.Draw(
+                        g,
+                        prev ? LucideIconKind.ChevronLeft : LucideIconKind.ChevronRight,
+                        new RectangleF(r.X + (r.Width - szIc) / 2f, r.Y + (r.Height - szIc) / 2f, szIc, szIc),
+                        iconFg,
+                        2.2f);
+                }
+
+                VeNut(_rPrev, prev: true, enabled: _trangHienTai > 1, hover: _hoverNut == 1);
+                VeNut(_rNext, prev: false, enabled: _trangHienTai < _tongTrang, hover: _hoverNut == 2);
+
+                var rTxt = new Rectangle(_rPrev.Right + this.Px(4), 0, Math.Max(20, _rNext.Left - _rPrev.Right - this.Px(8)), Height);
+                TextRenderer.DrawText(g, $"{_trangHienTai} / {_tongTrang}", FontSoTrang, rTxt, AppTheme.TieuDeMau,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            }
         }
-    }
 }

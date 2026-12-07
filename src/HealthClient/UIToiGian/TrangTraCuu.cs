@@ -60,7 +60,8 @@ namespace HealthClient.UIToiGian
         private ThuocThamKhaoItem? _thuocDangXem;
         private int _tabMan8;
         private bool _thuHoSoTrongMan9;
-        private string _trangThaiKetNoi = "Sẵn sàng tra cứu";
+        private string _trangThaiKetNoi = "Sẵn sàng";
+        private bool LaCheDoXemTruoc => _shell.CoQuyenQuanTri;
         private bool _daNoiServerTcp;
         private bool _hienKetQuaIt;
         private BacSiGoiYItem? _bacSiHopLeMan7;
@@ -92,6 +93,7 @@ namespace HealthClient.UIToiGian
         private int _carouselOffset;
         private readonly FlowLayoutPanel _flpTrieuChungMan6 = new();
         private readonly List<OTichVienBo> _tilesTrieuChung = new();
+        private readonly ToolTip _tipTrieuChung = new();
         private readonly Label _lblChonTomTat = new();
         private readonly FlatButton _btnXoaChonMan6 = new();
         private readonly FlatButton _btnTraCuuTrieuChung = new();
@@ -144,7 +146,9 @@ namespace HealthClient.UIToiGian
 
             _khung = new KhungChucNangTrai(_shell, MucMenuTrai.TraCuu);
             _vungNoiDung = _khung.NoiDung;
-            _popoverBoLoc = new HopBoLocTraCuu(_shell.TraCuuService.LayDanhSachNhomCoQuan());
+            _popoverBoLoc = new HopBoLocTraCuu(
+                _shell.TraCuuService.LayDanhSachNhomCoQuan(),
+                LaCheDoXemTruoc ? "Bộ lọc xem trước" : "Bộ lọc tra cứu");
             _popoverBoLoc.Visible = false;
             _popoverBoLoc.ApDung += (nhom, kieuSort, duVua, canhBao, khongKeDon, bsRanh) =>
             {
@@ -272,6 +276,7 @@ namespace HealthClient.UIToiGian
                     _ctsTimKiem?.Cancel();
                     _ctsTimKiem?.Dispose();
                     _ctsTimKiem = null;
+                    _tipTrieuChung.Dispose();
                 }
                 catch { }
             }
@@ -398,18 +403,21 @@ namespace HealthClient.UIToiGian
                 _ => _viewMan6
             };
 
-            _vungNoiDung.SuspendLayout();
-            _vungNoiDung.Controls.Clear();
-            active.Visible = true;
-            _vungNoiDung.Controls.Add(active);
-            _vungNoiDung.ResumeLayout(true);
-            _vungNoiDung.PerformLayout();
-            if (active is ScrollableControl sc) sc.AutoScrollPosition = Point.Empty;
-            BoTri();
-            if (active is KhungCuonMuot km) km.DongBoThanhCuon();
-            active.PerformLayout();
-            active.Invalidate(true);
-            active.Update();
+            HieuUngChuyen.Chay(
+                _vungNoiDung,
+                () =>
+                {
+                    _vungNoiDung.Controls.Clear();
+                    active.Visible = true;
+                    _vungNoiDung.Controls.Add(active);
+                },
+                khiTruocVe: () =>
+                {
+                    if (active is ScrollableControl sc) sc.AutoScrollPosition = Point.Empty;
+                    BoTri();
+                    if (active is KhungCuonMuot km) km.DongBoThanhCuon();
+                    active.PerformLayout();
+                });
         }
 
         // ==================== MAN 6: CHON NHOM CO QUAN & TRIEU CHUNG ====================
@@ -429,9 +437,13 @@ namespace HealthClient.UIToiGian
             _lblTitleMan6.Font = AppTheme.ChuTieuDeMan;
             _lblTitleMan6.ForeColor = AppTheme.TieuDeMau;
             _lblTitleMan6.BackColor = AppTheme.NenTrang;
-            _lblTitleMan6.Text = "Tra cứu triệu chứng, bệnh lý và thuốc";
+            _lblTitleMan6.Text = LaCheDoXemTruoc
+                ? "Xem trước hiển thị bệnh lý, triệu chứng và thuốc"
+                : "Tra cứu triệu chứng, bệnh lý và thuốc";
 
-            _searchBarMan6.PlaceholderText = "Nhập tên bệnh, tên thuốc hoặc triệu chứng (VD: Cảm cúm, Ói, Paracetamol)...";
+            _searchBarMan6.PlaceholderText = LaCheDoXemTruoc
+                ? "Nhập tên bệnh, thuốc hoặc triệu chứng cần kiểm tra hiển thị..."
+                : "Nhập tên bệnh, tên thuốc hoặc triệu chứng (VD: Cảm cúm, Ói, Paracetamol)...";
             _searchBarMan6.TextChanged += (_, _) =>
             {
                 if (_lblLoiTimKiemMan6.Visible)
@@ -461,7 +473,9 @@ namespace HealthClient.UIToiGian
             _lblLoiTimKiemMan6.ForeColor = AppTheme.Loi;
             _lblLoiTimKiemMan6.BackColor = AppTheme.NenTrang;
             _lblLoiTimKiemMan6.Visible = false;
-            _lblLoiTimKiemMan6.Text = "Vui lòng nhập tên bệnh/thuốc hoặc chọn ít nhất 1 triệu chứng hay bộ lọc để tra cứu.";
+            _lblLoiTimKiemMan6.Text = LaCheDoXemTruoc
+                ? "Vui lòng nhập tên bệnh/thuốc hoặc chọn ít nhất 1 triệu chứng hay bộ lọc để xem trước."
+                : "Vui lòng nhập tên bệnh/thuốc hoặc chọn ít nhất 1 triệu chứng hay bộ lọc để tra cứu.";
 
             _flpChipMan6.BackColor = AppTheme.NenTrang;
             _flpChipMan6.WrapContents = true;
@@ -587,7 +601,7 @@ namespace HealthClient.UIToiGian
                 });
             };
 
-            _btnTraCuuTrieuChung.Text = "Tra cứu triệu chứng →";
+            _btnTraCuuTrieuChung.Text = LaCheDoXemTruoc ? "Xem trước kết quả →" : "Tra cứu triệu chứng →";
             _btnTraCuuTrieuChung.Kieu = KieuNut.Chinh;
             _btnTraCuuTrieuChung.BanKinhBo = 8;
             _btnTraCuuTrieuChung.Font = AppTheme.ChuNut;
@@ -643,8 +657,10 @@ namespace HealthClient.UIToiGian
             {
                 var tile = new OTichVienBo(tc.Ten, _trieuChungChon.Contains(tc.Id))
                 {
-                    Margin = new Padding(0, 0, this.Px(10), this.Px(10))
+                    ChoPhepXuongDong = true,
+                    Margin = new Padding(0, 0, this.Px(10), this.Px(8))
                 };
+                _tipTrieuChung.SetToolTip(tile, string.IsNullOrWhiteSpace(tc.MoTa) ? tc.Ten : $"{tc.Ten}\n{tc.MoTa}");
                 int id = tc.Id;
                 tile.CheckedChanged += (_, _) =>
                 {
@@ -786,7 +802,7 @@ namespace HealthClient.UIToiGian
             _cardBoLocMan7.BackColor = AppTheme.NenTrang;
             _cardBoLocMan7.Paint += VeVienThe(_cardBoLocMan7, 12);
 
-            _btnQuayMan6.Text = "Quay lại tra cứu";
+            _btnQuayMan6.Text = LaCheDoXemTruoc ? "Quay lại xem trước" : "Quay lại tra cứu";
             _btnQuayMan6.Kieu = KieuNut.Vien;
             _btnQuayMan6.BanKinhBo = 8;
             _btnQuayMan6.LucideIcon = LucideIconKind.ArrowLeft;
@@ -804,7 +820,7 @@ namespace HealthClient.UIToiGian
             _lblTieuDeMan7.Font = AppTheme.ChuTieuDeThe;
             _lblTieuDeMan7.ForeColor = AppTheme.TieuDeMau;
             _lblTieuDeMan7.BackColor = AppTheme.NenTrang;
-            _lblTieuDeMan7.Text = "Kết quả tra cứu";
+            _lblTieuDeMan7.Text = LaCheDoXemTruoc ? "Kết quả xem trước y khoa" : "Kết quả tra cứu";
             _lblTieuDeMan7.TextAlign = ContentAlignment.MiddleLeft;
 
             _btnBoLocMan7.Text = "Bộ lọc ▾";
@@ -906,7 +922,7 @@ namespace HealthClient.UIToiGian
                 {
                     HopThoaiThongBao.Hien(FindForm(),
                         "Chưa có bác sĩ nhận phiếu",
-                        "Hiện chưa có bác sĩ chuyên khoa phù hợp được Quản trị viên công bố.\n\nVui lòng vào phần Báo lỗi / Góp ý gửi yêu cầu cho quản trị viên bổ sung. Phiếu khảo sát nhanh của bạn vẫn được lưu lại trong phiên để gửi sau.",
+                        "Hiện chưa có bác sĩ chuyên khoa phù hợp đang nhận phiếu.\n\nVui lòng vào phần Báo lỗi / Góp ý gửi yêu cầu để được hỗ trợ bổ sung. Phiếu khảo sát nhanh của bạn vẫn được lưu lại trong phiên để gửi sau.",
                         LucideIconKind.Lock,
                         AppTheme.Chinh,
                         AppTheme.ChipXanh,
@@ -981,12 +997,82 @@ namespace HealthClient.UIToiGian
                 _ketQuaGanNhat = kq;
                 _hienKetQuaIt = false;
                 _daNoiServerTcp = _ketQuaGanNhat.DaKetNoiServerTcp;
-                _trangThaiKetNoi = _daNoiServerTcp ? "Server TCP (5000): Đã nối" : "Chế độ giao diện cục bộ";
+                _trangThaiKetNoi = _daNoiServerTcp ? "Đã kết nối máy chủ" : "Chế độ giao diện cục bộ";
+
+                if (!_shell.CheDoCapture)
+                    GhiLichSuTimKiem(kq);
 
                 CapNhatNhanNutBoLoc();
                 NapGiaoDienMan7DongBo(_ketQuaGanNhat, fullRes);
                 ChuyenCheDo(CheDoManTraCuu.KetQuaLoc);
             });
+        }
+
+        private void GhiLichSuTimKiem(KetQuaTraCuuTongHop kq)
+        {
+            var dsTenTc = _trieuChungChon
+                .Select(id => _shell.TraCuuService.TimTrieuChungTheoId(id)?.Ten)
+                .Where(t => !string.IsNullOrWhiteSpace(t))
+                .Cast<string>()
+                .ToList();
+
+            var boLocLabels = new List<string>();
+            if (!string.IsNullOrWhiteSpace(_nhomLocMan7))
+            {
+                string tenNhom = _shell.TraCuuService.TimNhomTheoTenHoacMa(_nhomLocMan7)?.Ten ?? _nhomLocMan7!;
+                boLocLabels.Add($"Nhóm {tenNhom}");
+            }
+            if (_locChiDuVaVua) boLocLabels.Add("Đủ & Vừa");
+            if (_locChiCanhBao115) boLocLabels.Add("Cảnh báo 115");
+            if (_locChiThuocKhongKeDon) boLocLabels.Add("Thuốc không kê đơn");
+            if (_locChiBacSiDangRanh) boLocLabels.Add("Bác sĩ đang rảnh");
+            if (_kieuSapXep != KieuSapXepTraCuu.MucKhopGiamDan) boLocLabels.Add(TenSapXep(_kieuSapXep));
+
+            string loai;
+            string tuKhoa;
+            if (_tuKhaoSatFlag)
+            {
+                loai = "Khảo sát nhanh";
+                string tenNhom = !string.IsNullOrWhiteSpace(_nhomLocMan7)
+                    ? (_shell.TraCuuService.TimNhomTheoTenHoacMa(_nhomLocMan7)?.Ten ?? _nhomLocMan7!)
+                    : (_shell.TraCuuService.TimNhomTheoTenHoacMa(_nhomDangChonMan6)?.Ten ?? "Tổng quát");
+                string tcText = dsTenTc.Count > 0 ? string.Join(", ", dsTenTc) : "Phiếu 6 phần A–F";
+                tuKhoa = $"[Khảo sát nhanh] {tenNhom}: {tcText}";
+            }
+            else if (!string.IsNullOrWhiteSpace(_tuKhoaHienTai))
+            {
+                loai = (kq.ThuocKhopTuKhoa.Count > 0 && kq.KetQua.Count == 0) ? "Thuốc" : "Bệnh";
+                tuKhoa = dsTenTc.Count > 0
+                    ? $"{_tuKhoaHienTai} ({string.Join(", ", dsTenTc)})"
+                    : _tuKhoaHienTai;
+            }
+            else if (dsTenTc.Count > 0)
+            {
+                loai = "Triệu chứng";
+                tuKhoa = string.Join(", ", dsTenTc);
+            }
+            else if (boLocLabels.Count > 0)
+            {
+                loai = "Bộ lọc";
+                tuKhoa = "Lọc: " + string.Join(" · ", boLocLabels);
+            }
+            else
+            {
+                return;
+            }
+
+            string moTa = kq.KetQua.Count > 0
+                ? $"Gợi ý hàng đầu: {kq.KetQua[0].Benh.TenBenh} · {kq.KetQua.Count} kết quả"
+                : (kq.ThuocKhopTuKhoa.Count > 0
+                    ? $"Thuốc {kq.ThuocKhopTuKhoa[0].TenThuoc} · {kq.ThuocKhopTuKhoa[0].HoatChat}"
+                    : "Chưa có kết quả khớp hoàn toàn");
+
+            _shell.TraCuuService.GhiLichSuTraCuu(
+                tuKhoa,
+                loai,
+                moTa,
+                kq.KetQua.FirstOrDefault()?.Benh.Id,
+                kq.KetQua.Count + kq.ThuocKhopTuKhoa.Count);
         }
 
         internal async Task MoKetQuaLocCanhBaoChoCaptureAsync()
@@ -1035,9 +1121,13 @@ namespace HealthClient.UIToiGian
 
         private void NapGiaoDienMan7DongBo(KetQuaTraCuuTongHop res, KetQuaTraCuuTongHop fullRes)
         {
-            _lblTieuDeMan7.Text = string.IsNullOrWhiteSpace(_tuKhoaHienTai)
-                ? "Kết quả tra cứu"
+            string nhanMacDinhMan7 = LaCheDoXemTruoc ? "Kết quả xem trước y khoa" : "Kết quả tra cứu";
+            string nhanTuKhoaMan7 = LaCheDoXemTruoc
+                ? $"Kết quả xem trước · \"{_tuKhoaHienTai}\""
                 : $"Kết quả tra cứu · \"{_tuKhoaHienTai}\"";
+            _lblTieuDeMan7.Text = string.IsNullOrWhiteSpace(_tuKhoaHienTai)
+                ? nhanMacDinhMan7
+                : nhanTuKhoaMan7;
 
             _flpPills.SuspendLayout();
             XoaVaHuyCon(_flpPills);
@@ -1408,7 +1498,7 @@ namespace HealthClient.UIToiGian
                 };
                 var btnReset = new FlatButton
                 {
-                    Text = "Xóa bộ lọc & Quay lại tra cứu",
+                    Text = LaCheDoXemTruoc ? "Xóa bộ lọc & Quay lại xem trước" : "Xóa bộ lọc & Quay lại tra cứu",
                     Kieu = KieuNut.Vien,
                     BanKinhBo = 8,
                     Size = new Size(this.Px(260), this.Px(36)),
@@ -1496,6 +1586,16 @@ namespace HealthClient.UIToiGian
                 _idxBacSiMan8 = 0;
                 _tabMan8 = Math.Clamp(tabIdx, 0, 3);
 
+                if (!_shell.CheDoCapture)
+                {
+                    _shell.TraCuuService.GhiLichSuTraCuu(
+                        detail.Benh.TenBenh,
+                        "Bệnh",
+                        $"Xem chi tiết bệnh · Nhóm {detail.Benh.TenNhom}",
+                        detail.Benh.Id,
+                        1);
+                }
+
                 NapGiaoDienMan8();
                 ChuyenCheDo(CheDoManTraCuu.ChiTietBenh);
             });
@@ -1506,6 +1606,15 @@ namespace HealthClient.UIToiGian
             var thuoc = _shell.TraCuuService.LayThuocTheoId(medicineId);
             if (thuoc == null) return;
             _thuocDangXem = thuoc;
+            if (!_shell.CheDoCapture)
+            {
+                _shell.TraCuuService.GhiLichSuTraCuu(
+                    thuoc.TenThuoc,
+                    "Thuốc",
+                    $"Xem chi tiết thuốc · {thuoc.HoatChat}",
+                    null,
+                    1);
+            }
             NapGiaoDienMan9();
             ChuyenCheDo(CheDoManTraCuu.ChiTietThuoc);
         }
@@ -1882,18 +1991,15 @@ namespace HealthClient.UIToiGian
                             AutoEllipsis = true,
                             UseMnemonic = false,
                             Font = AppTheme.ChuNhoDam,
-                            LinkColor = AppTheme.ChuPhu,
-                            ActiveLinkColor = AppTheme.Chu,
-                            VisitedLinkColor = AppTheme.ChuPhu,
+                            LinkColor = AppTheme.Chinh,
+                            ActiveLinkColor = AppTheme.ChinhDam,
+                            VisitedLinkColor = AppTheme.Chinh,
                             LinkBehavior = LinkBehavior.HoverUnderline,
-                            Text = "🔒 Xem hồ sơ bác sĩ (Tạm khóa)",
+                            Text = "Mở trang Bác sĩ & Tư vấn →",
                             Bounds = new Rectangle(this.Px(16), this.Px(158), cardBs.Width - this.Px(32), this.Px(22)),
                             Cursor = Cursors.Hand
                         };
-                        lnkHoSoBs.LinkClicked += (_, _) => HopThoaiThongBao.HienKhoaTinhNang(
-                            FindForm(),
-                            "Hồ sơ bác sĩ hệ thống",
-                            "Tính năng xem hồ sơ chi tiết của bác sĩ do Quản trị viên công bố sẽ được mở khi hoàn thiện phân hệ Quản trị (Admin) và trỏ thẳng tới hồ sơ nội bộ.");
+                        lnkHoSoBs.LinkClicked += (_, _) => _shell.MoTrangBacSiTuVan(bs.Id);
                     }
                     else
                     {
@@ -2528,7 +2634,8 @@ namespace HealthClient.UIToiGian
                 int yNext = yInput + hInput;
                 if (_lblLoiTimKiemMan6.Visible)
                 {
-                    _lblLoiTimKiemMan6.Bounds = new Rectangle(p, yNext + this.Px(6), wTotal - p * 2, this.Px(22));
+                    _lblLoiTimKiemMan6.TextAlign = ContentAlignment.TopLeft;
+                    _lblLoiTimKiemMan6.Bounds = new Rectangle(p, yNext + this.Px(6), wTotal - p * 2, this.Px(34));
                     yNext = _lblLoiTimKiemMan6.Bottom;
                 }
 
@@ -2552,7 +2659,7 @@ namespace HealthClient.UIToiGian
                 _cardSearchMan6.Bounds = new Rectangle(0, y, wTotal, hCard1);
                 y = _cardSearchMan6.Bottom + this.Px(10);
 
-                _bannerKhaoSatMan6.Visible = !_daTatGoiYKhaoSat;
+                _bannerKhaoSatMan6.Visible = !_daTatGoiYKhaoSat && !_shell.CoQuyenQuanTri;
                 if (_bannerKhaoSatMan6.Visible)
                 {
                     _bannerKhaoSatMan6.Bounds = new Rectangle(0, y, wTotal, this.Px(44));
@@ -2604,10 +2711,10 @@ namespace HealthClient.UIToiGian
                 int yTiles = yNhom + hCardNhom + this.Px(12);
                 int wTile = (wAvail - this.Px(20)) / 3;
                 foreach (var t in _tilesTrieuChung)
-                    t.Size = new Size(wTile, this.Px(36));
+                    t.Size = new Size(wTile, this.Px(48));
 
                 int rows = Math.Max(1, (_tilesTrieuChung.Count + 2) / 3);
-                int hFlpTc = rows * this.Px(44);
+                int hFlpTc = rows * this.Px(56);
                 _flpTrieuChungMan6.Bounds = new Rectangle(p, yTiles, wAvail + this.Px(12), hFlpTc);
 
                 int yAct = _flpTrieuChungMan6.Bottom + this.Px(6);
@@ -2652,7 +2759,7 @@ namespace HealthClient.UIToiGian
                 // Row 1 inside _cardBoLocMan7: Quay lai + Tieu de | Bo loc (KHONG co thanh tim kiem thu 2)
                 int yRow1 = this.Px(14);
                 int hRow1 = this.Px(40);
-                _btnQuayMan6.Size = new Size(this.Px(166), this.Px(36));
+                _btnQuayMan6.Size = new Size(this.Px(LaCheDoXemTruoc ? 186 : 166), this.Px(36));
                 _btnQuayMan6.Location = new Point(p, yRow1 + this.Px(2));
 
                 _btnBoLocMan7.Size = new Size(this.Px(132), hRow1);
@@ -2911,7 +3018,7 @@ namespace HealthClient.UIToiGian
             public event Action<string?, KieuSapXepTraCuu, bool, bool, bool, bool>? ApDung;
             public event Action? DatLai;
 
-            public HopBoLocTraCuu(IReadOnlyList<NhomCoQuanItem> nhoms)
+            public HopBoLocTraCuu(IReadOnlyList<NhomCoQuanItem> nhoms, string tieuDe = "Bộ lọc tra cứu")
             {
                 _nhoms = nhoms;
                 Width = this.Px(440);
@@ -2929,7 +3036,7 @@ namespace HealthClient.UIToiGian
                     UseMnemonic = false,
                     Font = AppTheme.ChuTieuDeThe,
                     ForeColor = AppTheme.TieuDeMau,
-                    Text = "Bộ lọc tra cứu",
+                    Text = string.IsNullOrWhiteSpace(tieuDe) ? "Bộ lọc tra cứu" : tieuDe,
                     Bounds = new Rectangle(p, y, wInner, this.Px(24))
                 });
                 y += this.Px(30);
@@ -3297,7 +3404,7 @@ namespace HealthClient.UIToiGian
             }
         }
 
-        private sealed class TheKetQuaBenh : Panel
+        private sealed class TheKetQuaBenh : Panel, HealthClient.UI.INenChoCon
         {
             private readonly KetQuaTraCuuBenh _kq;
             private readonly bool _coTrieuChung;
@@ -3306,6 +3413,8 @@ namespace HealthClient.UIToiGian
             private readonly bool _dangLocOtc;
             private readonly FlatButton _btnChiTiet = new();
             private readonly ToolTip _tip = new();
+
+            public void VeNenChoCon(Graphics g, Rectangle vung) => g.Clear(AppTheme.NenTrang);
 
             public event Action? YeuCauXemChiTiet;
             public int ChieuCaoKhuyenNghi => _kq.ThuocKhopTen.Length > 0 ? this.Px(124) : this.Px(104);
@@ -3452,8 +3561,7 @@ namespace HealthClient.UIToiGian
                         AppTheme.TieuDeMau, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                 }
 
-                string sub = $"{_kq.Benh.TenNhom} · {_kq.Benh.MucDoPhoBien} · Chuyên khoa: {_kq.Benh.ChuyenKhoa}" +
-                    (_kq.CoBacSiTuVanRanh ? " · ● BS tư vấn rảnh" : string.Empty);
+                string sub = $"{_kq.Benh.TenNhom} · {_kq.Benh.MucDoPhoBien} · Chuyên khoa: {_kq.Benh.ChuyenKhoa}";
                 TextRenderer.DrawText(g, sub, AppTheme.ChuNhoDam,
                     new Rectangle(pad, this.Px(40), wText, this.Px(20)),
                     AppTheme.Chinh, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
