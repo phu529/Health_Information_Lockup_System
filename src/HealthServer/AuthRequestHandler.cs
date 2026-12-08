@@ -121,6 +121,10 @@ internal sealed class AuthRequestHandler
                 return RegisterResponse(ErrorCode.Conflict, "Tên đăng nhập đã được sử dụng.");
 
             return RegisterResponse(ErrorCode.Conflict, "Email đã được sử dụng.");
+            string loi = ex.Message.Contains("Email", StringComparison.OrdinalIgnoreCase)
+                ? "Email đã được sử dụng."
+                : "Tên đăng nhập đã được sử dụng.";
+            return RegisterResponse(ErrorCode.Conflict, loi);
         }
 
         return RegisterResponse(
