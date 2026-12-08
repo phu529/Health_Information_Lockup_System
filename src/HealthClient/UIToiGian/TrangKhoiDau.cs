@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Windows.Forms;
+using HealthClient.Services;
 
 namespace HealthClient.UIToiGian
 {
@@ -367,8 +368,23 @@ namespace HealthClient.UIToiGian
             };
             _trangChuSauDangNhap.YeuCauDoiTrangThaiBacSi += async ranh =>
             {
+                if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
+                {
+                    _trangChuSauDangNhap.DatTrangThaiRanhBacSi(_shell.KhoChatBacSi.TrangThaiBacSiCuaToiRanh);
+                    HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                        SupportAdminClientService.ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ", "NV2 Hoàng Anh"),
+                        LucideIconKind.Info, "Đã hiểu");
+                    return;
+                }
+                var (ok, msg) = await _shell.SupportAdminService.CapNhatTrangThaiBacSiAsync(ranh, _shell.CheDoCapture);
+                if (IsDisposed) return;
+                if (!ok)
+                {
+                    _trangChuSauDangNhap.DatTrangThaiRanhBacSi(_shell.KhoChatBacSi.TrangThaiBacSiCuaToiRanh);
+                    HopThoaiThongBao.HienCanhBao(FindForm(), "Chưa cập nhật được trạng thái", msg);
+                    return;
+                }
                 _shell.KhoChatBacSi.TrangThaiBacSiCuaToiRanh = ranh;
-                await _shell.SupportAdminService.CapNhatTrangThaiBacSiAsync(ranh, _shell.CheDoCapture);
             };
             _tabTrangChu.Controls.Add(_trangChuSauDangNhap);
         }

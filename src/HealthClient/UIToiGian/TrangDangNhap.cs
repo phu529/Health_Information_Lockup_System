@@ -180,13 +180,6 @@ namespace HealthClient.UIToiGian
                 DatCheDoCongQuanTri(!_cheDoCongQuanTri);
                 return true;
             }
-            if (keyData == (Keys.Control | Keys.Shift | Keys.N))
-            {
-                Form? chu = FindForm();
-                using var dlg = new HopThoaiCauHinhKetNoiNangCao();
-                dlg.ShowDialog(chu);
-                return true;
-            }
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
@@ -413,17 +406,20 @@ namespace HealthClient.UIToiGian
                         return;
                     }
 
-                    bool? needBindEmail = laAdminServer ? kqSrv?.NeedBindEmail : null;
-                    string? maskedEmail = laAdminServer ? kqSrv?.MaskedEmail : null;
-                    string? pendingAuthToken = laAdminServer ? kqSrv?.PendingAuthToken : null;
-
-                    if (!HopThoaiXacThuc2LopAdmin.HienXacThucDangNhap(
-                            FindForm(), ten, vaiTro, Shell.LaCheDoGiaoDienThuan, laAdminServer,
-                            needBindEmail, maskedEmail, pendingAuthToken))
+                    if (Shell.LaCheDoGiaoDienThuan || SupportAdminClientService.BatLuongSocketGiaiDoan23)
                     {
-                        if (laAdminServer) _ = AppServices.Auth.DangXuatAsync();
-                        _loiChung.Text = "Đã hủy bước xác thực Email OTP.";
-                        return;
+                        bool? needBindEmail = laAdminServer ? kqSrv?.NeedBindEmail : null;
+                        string? maskedEmail = laAdminServer ? kqSrv?.MaskedEmail : null;
+                        string? pendingAuthToken = laAdminServer ? kqSrv?.PendingAuthToken : null;
+
+                        if (!HopThoaiXacThuc2LopAdmin.HienXacThucDangNhap(
+                                FindForm(), ten, vaiTro, Shell.LaCheDoGiaoDienThuan, laAdminServer,
+                                needBindEmail, maskedEmail, pendingAuthToken))
+                        {
+                            if (laAdminServer) _ = AppServices.Auth.DangXuatAsync();
+                            _loiChung.Text = "Đã hủy bước xác thực Email OTP.";
+                            return;
+                        }
                     }
 
                     Shell.ChiPhienNay = true;

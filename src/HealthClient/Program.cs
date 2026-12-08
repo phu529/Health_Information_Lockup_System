@@ -431,12 +431,9 @@ namespace HealthClient
             cdView.ChonTabChoCapture(2);
             Application.DoEvents();
             Chup(frm, Path.Combine(outDir, "24d_caidat_amthanh.png"));
-            cdView.CuonXuongGiaoDienChoCapture(false);
+            cdView.CuonXuongGiaoDienChoCapture();
             Application.DoEvents();
             Chup(frm, Path.Combine(outDir, "24d2_caidat_giaodien.png"));
-            cdView.CuonXuongGiaoDienChoCapture(true);
-            Application.DoEvents();
-            Chup(frm, Path.Combine(outDir, "24d3_caidat_ketnoi_server.png"));
             HopThoaiDemNguocDangXuat.ChupMauChoCapture(Path.Combine(outDir, "24c_man3b_demnguoc_30s.png"));
 
             // 11t. Man 16: Thong bao he thong kem nut Bat/Tat am thanh nhanh

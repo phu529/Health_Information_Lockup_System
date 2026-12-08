@@ -231,15 +231,7 @@ namespace HealthClient.UIToiGian
             if (DaDangNhap && !CheDoCapture && ChiPhienNay)
             {
                 CauHinhCucBo.XoaThongTinPhienTam();
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                try
-                {
-                    Task.Run(() => AppServices.Auth.DangXuatAsync(cts.Token), cts.Token)
-                        .Wait(TimeSpan.FromSeconds(2));
-                }
-                catch
-                {
-                }
+                TcpClientHelper.Shared.NgatKetNoi();
             }
             base.OnFormClosing(e);
         }
@@ -404,7 +396,8 @@ namespace HealthClient.UIToiGian
             if (IsDisposed || !DaDangNhap || CheDoCapture || !Visible) return;
 
             DateTime now = DateTime.Now;
-            if ((now - _kiemTraNhacCuoi).TotalSeconds >= 5)
+            if ((LaCheDoGiaoDienThuan || SupportAdminClientService.BatLuongSocketGiaiDoan23) &&
+                (now - _kiemTraNhacCuoi).TotalSeconds >= 5)
             {
                 _kiemTraNhacCuoi = now;
                 KiemTraNhacTaiKhamDenHan();
@@ -837,7 +830,11 @@ namespace HealthClient.UIToiGian
                 TrinhPhatAmThanh.PhatThuCanhBao115();
 
             string statusText;
-            if (!CheDoCapture && TcpClientHelper.Shared.DangNoi)
+            if (!LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
+            {
+                statusText = "• Chế độ hiển thị giao diện sơ cứu & Thẻ QR y tế (luồng gửi tín hiệu báo động 115 tới Trạm trực Quản trị đang chờ hoàn thiện trên máy chủ — NV2 Hoàng Anh).";
+            }
+            else if (!CheDoCapture && TcpClientHelper.Shared.DangNoi)
             {
                 var (ok, statusCode, msg, _) = await TraCuuService.GuiCanhBaoKhanCapAsync("Khẩn cấp 115", 2);
                 if (IsDisposed) return;
@@ -1100,17 +1097,20 @@ namespace HealthClient.UIToiGian
             if (!string.IsNullOrWhiteSpace(EmailHienTai))
                 HoSoHienTai.Email = EmailHienTai;
             _tabXacThucCu = -1;
-            KiemTraNhacTaiKhamDenHan();
-            if (!CheDoCapture && !_daGhiThongBaoDangNhapPhienNay)
+            if (LaCheDoGiaoDienThuan || SupportAdminClientService.BatLuongSocketGiaiDoan23)
             {
-                _daGhiThongBaoDangNhapPhienNay = true;
-                DateTime nowLogin = DateTime.Now;
-                GhiNhanSuKienBaoMatCucBo(
-                    $"Phiên đăng nhập mới trên {Environment.MachineName} lúc {nowLogin:HH:mm}",
-                    $"Tài khoản @{TenDangNhapHienTai} vừa bắt đầu phiên làm việc trên thiết bị {Environment.MachineName} lúc {nowLogin:HH:mm:ss dd/MM/yyyy}.");
-            }
+                KiemTraNhacTaiKhamDenHan();
+                if (!CheDoCapture && !_daGhiThongBaoDangNhapPhienNay)
+                {
+                    _daGhiThongBaoDangNhapPhienNay = true;
+                    DateTime nowLogin = DateTime.Now;
+                    GhiNhanSuKienBaoMatCucBo(
+                        $"Phiên đăng nhập mới trên {Environment.MachineName} lúc {nowLogin:HH:mm}",
+                        $"Tài khoản @{TenDangNhapHienTai} vừa bắt đầu phiên làm việc trên thiết bị {Environment.MachineName} lúc {nowLogin:HH:mm:ss dd/MM/yyyy}.");
+                }
 
-            KiemTraNhacThietLapSauDangNhap(kiemTraHoSo: !TcpClientHelper.Shared.DangNoi);
+                KiemTraNhacThietLapSauDangNhap(kiemTraHoSo: !TcpClientHelper.Shared.DangNoi);
+            }
 
             if (!CheDoCapture && TcpClientHelper.Shared.DangNoi)
             {
@@ -1134,8 +1134,12 @@ namespace HealthClient.UIToiGian
             try
             {
                 var hsTask = TraCuuService.LayHoSoDeDienSanAsync(HoSoSucKhoeTomTat.TaoTrong(HoTenHienTai));
-                var catTask = TraCuuService.NapDanhMucTuServerAsync(KhoFaqHeThong);
-                var tbTask = TraCuuService.TaiThongBaoHeThongAsync();
+                Task<bool> catTask = SupportAdminClientService.BatLuongSocketGiaiDoan23
+                    ? TraCuuService.NapDanhMucTuServerAsync(KhoFaqHeThong)
+                    : Task.FromResult(false);
+                Task<List<BroadcastItemDto>?> tbTask = SupportAdminClientService.BatLuongSocketGiaiDoan23
+                    ? TraCuuService.TaiThongBaoHeThongAsync()
+                    : Task.FromResult<List<BroadcastItemDto>?>(null);
 
                 var extraTasks = new List<Task>();
                 if (SupportAdminClientService.BatLuongSocketGiaiDoan23)
@@ -1199,7 +1203,8 @@ namespace HealthClient.UIToiGian
                     }
                     if (tb != null && !ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
                         KhoThongBaoHeThong.NapTuServer(tb);
-                    KiemTraNhacThietLapSauDangNhap(kiemTraHoSo: true);
+                    if (LaCheDoGiaoDienThuan || SupportAdminClientService.BatLuongSocketGiaiDoan23)
+                        KiemTraNhacThietLapSauDangNhap(kiemTraHoSo: true);
                 }
 
                 if (IsHandleCreated) BeginInvoke(new Action(CapNhatUi));
@@ -1209,7 +1214,7 @@ namespace HealthClient.UIToiGian
             }
             catch
             {
-                if (!IsDisposed)
+                if (!IsDisposed && (LaCheDoGiaoDienThuan || SupportAdminClientService.BatLuongSocketGiaiDoan23))
                 {
                     if (IsHandleCreated) BeginInvoke(new Action(() => KiemTraNhacThietLapSauDangNhap(kiemTraHoSo: true)));
                     else KiemTraNhacThietLapSauDangNhap(kiemTraHoSo: true);
@@ -1426,15 +1431,18 @@ namespace HealthClient.UIToiGian
                 if (IsDisposed || DaDangNhap) return;
 
                 List<BroadcastItemDto>? tb = null;
-                for (int attempt = 0; attempt < 3 && tb == null && !IsDisposed && !DaDangNhap; attempt++)
+                if (SupportAdminClientService.BatLuongSocketGiaiDoan23)
                 {
-                    if (attempt > 0)
-                        await Task.Delay(attempt == 1 ? 450 : 900);
-                    tb = await TraCuuService.TaiThongBaoHeThongAsync();
-                    if (tb == null && attempt == 0 && !string.Equals(TcpClientHelper.Shared.Host, "127.0.0.1", StringComparison.Ordinal))
+                    for (int attempt = 0; attempt < 3 && tb == null && !IsDisposed && !DaDangNhap; attempt++)
                     {
-                        TcpClientHelper.Shared.NgatKetNoi();
-                        TcpClientHelper.Shared.Host = "127.0.0.1";
+                        if (attempt > 0)
+                            await Task.Delay(attempt == 1 ? 450 : 900);
+                        tb = await TraCuuService.TaiThongBaoHeThongAsync();
+                        if (tb == null && attempt == 0 && !string.Equals(TcpClientHelper.Shared.Host, "127.0.0.1", StringComparison.Ordinal))
+                        {
+                            TcpClientHelper.Shared.NgatKetNoi();
+                            TcpClientHelper.Shared.Host = "127.0.0.1";
+                        }
                     }
                 }
                 if (IsDisposed || DaDangNhap) return;

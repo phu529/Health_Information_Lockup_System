@@ -755,10 +755,20 @@ namespace HealthClient.UIToiGian
                 this.Px(24))
         };
 
+        private bool ChoServerGiaiDoan23 => !_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23;
+
         private async Task MoHopThoaiSoanBai(HealthCornerArticle? baiCu)
         {
             if (baiCu != null && !CoQuyenQuanLyBai(baiCu)) return;
             if (baiCu == null && !CoQuyenTaoBai) return;
+
+            if (ChoServerGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng / chỉnh sửa bài viết Góc sức khỏe", "NV2 Hoàng Anh & NV3 Vĩnh Phú"),
+                    LucideIconKind.Info, "Đã hiểu");
+                return;
+            }
 
             var (authorName, authorRole) = KhoGocSucKhoe.LayTenHienThiAnDanh(_shell.TenDangNhapHienTai, _shell.LaSystemAdmin);
             string authorUsername = _shell.TenDangNhapHienTai ?? string.Empty;
@@ -826,6 +836,13 @@ namespace HealthClient.UIToiGian
         private async Task XuLyDangNgay(HealthCornerArticle bai)
         {
             if (!CoQuyenQuanLyBai(bai)) return;
+            if (ChoServerGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng bài viết Góc sức khỏe", "NV2 Hoàng Anh & NV3 Vĩnh Phú"),
+                    LucideIconKind.Info, "Đã hiểu");
+                return;
+            }
             if (!HopThoaiThongBao.HoiXacNhan(
                 FindForm(),
                 "Đăng bài viết ngay?",
@@ -861,6 +878,13 @@ namespace HealthClient.UIToiGian
         private async Task XuLyXoaBai(HealthCornerArticle bai)
         {
             if (!CoQuyenQuanLyBai(bai)) return;
+            if (ChoServerGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Xóa bài viết Góc sức khỏe", "NV2 Hoàng Anh & NV3 Vĩnh Phú"),
+                    LucideIconKind.Info, "Đã hiểu");
+                return;
+            }
             if (!HopThoaiThongBao.HoiXacNhan(
                 FindForm(),
                 "Xóa bài viết?",

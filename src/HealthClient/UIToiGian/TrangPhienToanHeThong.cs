@@ -397,8 +397,17 @@ namespace HealthClient.UIToiGian
             BoTri();
         }
 
+        private bool ChoServerGiaiDoan23 => !_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23;
+
         private async Task MoCapTaiKhoanAdminAsync()
         {
+            if (ChoServerGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Cấp tài khoản nội bộ", "NV4 Trọng Phú"),
+                    LucideIconKind.Info, "Đã hiểu");
+                return;
+            }
             string actor = _shell.TenDangNhapHienTai ?? "admin01";
             using var dlg = new HopThoaiCapTaiKhoanAdmin(tuCongDangNhap: false, nguoiCap: actor);
             if (dlg.ShowDialog(FindForm()) != DialogResult.OK || dlg.TaiKhoanMoi == null)
@@ -602,6 +611,13 @@ namespace HealthClient.UIToiGian
         private async Task CapThuHoiQuyenAsync(TaiKhoanPhienAdminItem tk)
         {
             if (string.Equals(tk.VaiTro, "SystemAdmin", StringComparison.OrdinalIgnoreCase)) return;
+            if (ChoServerGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Cấp / thu hồi quyền tài khoản", "NV4 Trọng Phú"),
+                    LucideIconKind.Info, "Đã hiểu");
+                return;
+            }
 
             bool seCapQuyen = !string.Equals(tk.VaiTro, "ContentAdmin", StringComparison.OrdinalIgnoreCase);
             string vaiTroMoi = seCapQuyen ? "ContentAdmin" : "User";
@@ -800,6 +816,13 @@ namespace HealthClient.UIToiGian
 
         private void MoKhoaHoSoKhanCap(TaiKhoanPhienAdminItem tk)
         {
+            if (ChoServerGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Mở khóa hồ sơ khẩn cấp người dùng", "NV4 Trọng Phú & NV2 Hoàng Anh"),
+                    LucideIconKind.Info, "Đã hiểu");
+                return;
+            }
             var hoSo = KhoHoSoKhanCapUser.LayHoSo(tk.TenDangNhap);
             if (!KhoHoSoKhanCapUser.CoThongTinLienHe(hoSo))
             {
@@ -1007,6 +1030,13 @@ namespace HealthClient.UIToiGian
 
         private async Task CuongBucMotPhienAsync(TaiKhoanPhienAdminItem tk, SessionInfoPayload phien)
         {
+            if (ChoServerGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất cưỡng bức thiết bị từ xa", "NV4 Trọng Phú"),
+                    LucideIconKind.Info, "Đã hiểu");
+                return;
+            }
             if (!HopThoaiStepUpAdmin.XacThucThaoTacNhayCam(
                 FindForm(),
                 _shell.TenDangNhapHienTai,
@@ -1045,6 +1075,13 @@ namespace HealthClient.UIToiGian
         {
             var danhSachKhac = tk.PhienOnline.Where(p => !LaPhienThietBiNay(tk, p)).ToList();
             if (danhSachKhac.Count == 0) return;
+            if (ChoServerGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất cưỡng bức toàn bộ phiên", "NV4 Trọng Phú"),
+                    LucideIconKind.Info, "Đã hiểu");
+                return;
+            }
             if (!HopThoaiStepUpAdmin.XacThucThaoTacNhayCam(
                 FindForm(),
                 _shell.TenDangNhapHienTai,

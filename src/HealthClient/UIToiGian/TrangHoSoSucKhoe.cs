@@ -224,6 +224,13 @@ namespace HealthClient.UIToiGian
             _btnXoaTatCaNhac.Visible = false;
             _btnXoaTatCaNhac.Click += (_, _) =>
             {
+                if (ChoServerGiaiDoan23)
+                {
+                    HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                        SupportAdminClientService.ThongBaoChoHoanThienServer("Lịch nhắc tái khám", "NV2 Hoàng Anh & NV3 Vĩnh Phú"),
+                        LucideIconKind.Info, "Đã hiểu");
+                    return;
+                }
                 if (HopThoaiThongBao.HoiXacNhan(
                     FindForm(),
                     "Xóa các lịch nhắc tự tạo?",
@@ -798,6 +805,8 @@ namespace HealthClient.UIToiGian
             }
         }
 
+        private bool ChoServerGiaiDoan23 => !_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23;
+
         private void TaiDanhSachNhac()
         {
             foreach (Control old in _pnlDsNhac.Controls) old.Dispose();
@@ -840,6 +849,13 @@ namespace HealthClient.UIToiGian
                     laMoiNhat,
                     onDaKham: () =>
                     {
+                        if (ChoServerGiaiDoan23)
+                        {
+                            HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                                SupportAdminClientService.ThongBaoChoHoanThienServer("Lịch nhắc tái khám", "NV2 Hoàng Anh & NV3 Vĩnh Phú"),
+                                LucideIconKind.Info, "Đã hiểu");
+                            return;
+                        }
                         _shell.KhoNhacTaiKham.DanhDauDaKham(cur.Id);
                         _shell.KhoThongBaoCaNhan.DanhDauDaDocTheoReminder(cur.Id);
                         if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
@@ -849,6 +865,13 @@ namespace HealthClient.UIToiGian
                     },
                     onDoiGio: () =>
                     {
+                        if (ChoServerGiaiDoan23)
+                        {
+                            HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                                SupportAdminClientService.ThongBaoChoHoanThienServer("Lịch nhắc tái khám", "NV2 Hoàng Anh & NV3 Vĩnh Phú"),
+                                LucideIconKind.Info, "Đã hiểu");
+                            return;
+                        }
                         using var dlg = new HopThoaiThemNhacTaiKham(cur);
                         if (dlg.ShowDialog(FindForm()) == DialogResult.OK)
                         {
@@ -865,9 +888,26 @@ namespace HealthClient.UIToiGian
                             _shell.KiemTraNhacTaiKhamDenHan();
                         }
                     },
-                    onToggleTatNhac: () => _shell.KhoNhacTaiKham.DatTatNhac(cur.Id, !cur.TatNhac),
+                    onToggleTatNhac: () =>
+                    {
+                        if (ChoServerGiaiDoan23)
+                        {
+                            HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                                SupportAdminClientService.ThongBaoChoHoanThienServer("Lịch nhắc tái khám", "NV2 Hoàng Anh & NV3 Vĩnh Phú"),
+                                LucideIconKind.Info, "Đã hiểu");
+                            return;
+                        }
+                        _shell.KhoNhacTaiKham.DatTatNhac(cur.Id, !cur.TatNhac);
+                    },
                     onXoa: () =>
                     {
+                        if (ChoServerGiaiDoan23)
+                        {
+                            HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                                SupportAdminClientService.ThongBaoChoHoanThienServer("Lịch nhắc tái khám", "NV2 Hoàng Anh & NV3 Vĩnh Phú"),
+                                LucideIconKind.Info, "Đã hiểu");
+                            return;
+                        }
                         _shell.KhoNhacTaiKham.Xoa(cur.Id);
                         if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
                         {
@@ -880,6 +920,13 @@ namespace HealthClient.UIToiGian
 
         private async Task MoHopThoaiThemNhacAsync()
         {
+            if (ChoServerGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Đặt lịch nhắc tái khám", "NV2 Hoàng Anh & NV3 Vĩnh Phú"),
+                    LucideIconKind.Info, "Đã hiểu");
+                return;
+            }
             using var dlg = new HopThoaiThemNhacTaiKham();
             if (dlg.ShowDialog(FindForm()) == DialogResult.OK)
             {

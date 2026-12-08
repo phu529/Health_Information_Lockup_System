@@ -145,7 +145,7 @@ internal sealed class TraCuuClientService
 
     public async Task<bool> NapDanhMucTuServerAsync(KhoFaqHeThong? khoFaq, CancellationToken ct = default)
     {
-        if (!ChoPhepKetNoiServer) return false;
+        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23 || !ChoPhepKetNoiServer) return false;
         try
         {
             var resp = await TcpClientHelper.Shared.SendAsync(
@@ -486,7 +486,7 @@ internal sealed class TraCuuClientService
         string rawKeyword = (tuKhoa ?? string.Empty).Trim();
         var chonIdsList = trieuChungIds.Distinct().ToArray();
 
-        if (ChoPhepKetNoiServer)
+        if (SupportAdminClientService.BatLuongSocketGiaiDoan23 && ChoPhepKetNoiServer)
         {
             var serverResult = await ThuTimKiemQuaTcpAsync(
                 rawKeyword, chonIdsList, maNhomLoc, kieuSapXep,
@@ -709,7 +709,7 @@ internal sealed class TraCuuClientService
     public async Task<(BenhLyItem? Benh, List<ThuocThamKhaoItem> ThuocLienQuan, List<BacSiGoiYItem> BacSiLienQuan, bool TuServer)> LayChiTietBenhAsync(
         int diseaseId, CancellationToken ct = default)
     {
-        if (ChoPhepKetNoiServer)
+        if (SupportAdminClientService.BatLuongSocketGiaiDoan23 && ChoPhepKetNoiServer)
         {
             var fromServer = await ThuLayChiTietQuaTcpAsync(diseaseId, ct);
             if (fromServer != null)
@@ -802,7 +802,7 @@ internal sealed class TraCuuClientService
 
     public async Task<ThuocThamKhaoItem?> LayThuocTuServerAsync(int medicineId, CancellationToken ct = default)
     {
-        if (!ChoPhepKetNoiServer)
+        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23 || !ChoPhepKetNoiServer)
             return LayThuocTheoId(medicineId);
 
         try
@@ -944,8 +944,8 @@ internal sealed class TraCuuClientService
 
     public async Task<string> GuiPhieuKhaoSatAsync(PhieuKhaoSatNhanh phieu, CancellationToken ct = default)
     {
-        if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
-            return "Đã lưu phiếu khảo sát trên thiết bị (hiện chưa kết nối máy chủ).";
+        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23 || !ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
+            return "Đã lưu phiếu khảo sát trong phiên giao diện để gợi ý tra cứu (chưa bật luồng lưu phiếu lên máy chủ).";
 
         try
         {
@@ -997,7 +997,7 @@ internal sealed class TraCuuClientService
 
     public async Task<QuickSurveyDto?> LayPhieuKhaoSatMoiNhatAsync(CancellationToken ct = default)
     {
-        if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
+        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23 || !ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
             return null;
 
         try
@@ -1023,8 +1023,14 @@ internal sealed class TraCuuClientService
         long? surveyId = null,
         CancellationToken ct = default)
     {
-        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23 || !ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
-            return (true, ErrorCode.Success, "Đã ghi nhận tin nhắn tư vấn trên giao diện cục bộ (chưa bật luồng máy chủ giai đoạn 2–3).", null);
+        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23)
+        {
+            return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
+                ? (true, ErrorCode.Success, "Đã ghi nhận tin nhắn tư vấn trong chế độ xem trước giao diện.", null)
+                : (false, ErrorCode.NotFound, SupportAdminClientService.ThongBaoChoHoanThienServer("Nhắn tin tư vấn trực tuyến với bác sĩ", "NV2 Hoàng Anh"), null);
+        }
+        if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
+            return (false, ErrorCode.InternalServerError, "Không kết nối được với máy chủ.", null);
 
         try
         {
@@ -1054,8 +1060,14 @@ internal sealed class TraCuuClientService
     public async Task<(bool ThanhCong, ErrorCode Status, string ThongBao, EmergencyPushPayload? Data)> GuiCanhBaoKhanCapAsync(
         string trieuChung, int muc, CancellationToken ct = default)
     {
-        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23 || !ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
-            return (true, ErrorCode.Success, "Đã kích hoạt cảnh báo 115 trên giao diện cục bộ.", null);
+        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23)
+        {
+            return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
+                ? (true, ErrorCode.Success, "Đã kích hoạt cảnh báo 115 trên chế độ xem trước giao diện.", null)
+                : (false, ErrorCode.NotFound, SupportAdminClientService.ThongBaoChoHoanThienServer("Gửi tín hiệu báo động 115 tới Trạm trực Quản trị", "NV2 Hoàng Anh"), null);
+        }
+        if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
+            return (false, ErrorCode.InternalServerError, "Không kết nối được với máy chủ.", null);
 
         try
         {
@@ -1080,7 +1092,7 @@ internal sealed class TraCuuClientService
 
     public async Task<List<BroadcastItemDto>?> TaiThongBaoHeThongAsync(CancellationToken ct = default)
     {
-        if (!ChoPhepKetNoiServer) return null;
+        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23 || !ChoPhepKetNoiServer) return null;
         try
         {
             var resp = await TcpClientHelper.Shared.SendAsync(

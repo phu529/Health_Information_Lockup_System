@@ -87,19 +87,6 @@ namespace HealthClient.UIToiGian
         private readonly Label _lblBoGocNut = new();
         private readonly NhomNutChonDon _chonBoGocNut = new("Gọn gàng (8px)", "Bo tròn mềm (12px)");
         private readonly OTich _chkGiamChuyenDong = new();
-        private readonly TheBoGocPanel _cardKetNoiServer = new();
-        private readonly Label _lblTrangThaiDichVu = new();
-        private readonly FlatButton _btnKiemTraDichVu = new();
-        private readonly FlatButton _btnMoNangCao = new();
-        private readonly Panel _pnlKetNoiNangCao = new();
-        private readonly OTich _chkTuDongDoLan = new();
-        private readonly FlatButton _btnDoLan8888 = new();
-        private readonly Label _lblServerHost = new();
-        private readonly ONhapBoGoc _txtServerHost = new();
-        private readonly Label _lblServerPort = new();
-        private readonly ONhapBoGoc _txtServerPort = new();
-        private readonly FlatButton _btnLuuKetNoi = new();
-        private readonly Label _lblTrangThaiServer = new();
 
         // Tab 3: Bao mat & Du lieu
         private readonly Panel _pnlTabBaoMat = new();
@@ -131,7 +118,6 @@ namespace HealthClient.UIToiGian
         private int _subTabThietBi;
         private int _phutDangChon;
         private bool _coBannerMoi;
-        private bool _moCauHinhNangCao;
         private List<SessionInfoPayload> _dsPhien = new();
         private List<LichSuPhienItem> _dsLichSuPhien = new();
         private bool _dangBoTri;
@@ -202,12 +188,10 @@ namespace HealthClient.UIToiGian
 
         internal void ChonTabChoCapture(int tab) => ChonTab(tab);
 
-        internal void CuonXuongGiaoDienChoCapture(bool cuonDenKetNoi = false)
+        internal void CuonXuongGiaoDienChoCapture()
         {
             ChonTab(2);
-            int targetY = cuonDenKetNoi
-                ? Math.Max(0, _cuon.AutoScrollMinSize.Height - _cuon.ClientSize.Height)
-                : Math.Max(0, _pnlTabAmThanh.Top + _cardGiaoDien.Top - this.Px(8));
+            int targetY = Math.Max(0, _pnlTabAmThanh.Top + _cardGiaoDien.Top - this.Px(8));
             _cuon.AutoScrollPosition = new Point(0, targetY);
             _cuon.DongBoThanhCuon();
         }
@@ -733,7 +717,7 @@ namespace HealthClient.UIToiGian
             {
                 int pad = this.Px(22);
                 int w = _cardGiaoDien.Width - pad * 2;
-                TextRenderer.DrawText(e.Graphics, "Tùy chỉnh giao diện, Trợ năng & Kết nối", AppTheme.ChuTieuDeThe,
+                TextRenderer.DrawText(e.Graphics, "Tùy chỉnh giao diện & Trợ năng", AppTheme.ChuTieuDeThe,
                     new Rectangle(pad, this.Px(18), w, this.Px(26)), AppTheme.TieuDeMau,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                 TextRenderer.DrawText(e.Graphics,
@@ -844,244 +828,8 @@ namespace HealthClient.UIToiGian
                 _chkGiamChuyenDong
             });
 
-            _cardKetNoiServer.BackColor = AppTheme.NenTrang;
-            _cardKetNoiServer.BanKinh = 12;
-            _cardKetNoiServer.Paint += (_, e) =>
-            {
-                int pad = this.Px(22);
-                int w = _cardKetNoiServer.Width - pad * 2;
-                TextRenderer.DrawText(e.Graphics, "Trạng thái dịch vụ", AppTheme.ChuTieuDeThe,
-                    new Rectangle(pad, this.Px(18), w, this.Px(26)), AppTheme.TieuDeMau,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-                TextRenderer.DrawText(e.Graphics,
-                    "Kiểm tra khả năng kết nối tới máy chủ của hệ thống.",
-                    AppTheme.ChuThuong, new Rectangle(pad, this.Px(46), w, this.Px(24)), AppTheme.ChuPhu,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            };
-
-            _lblTrangThaiDichVu.AutoSize = false;
-            _lblTrangThaiDichVu.UseMnemonic = false;
-            _lblTrangThaiDichVu.Font = AppTheme.ChuDam;
-            _lblTrangThaiDichVu.ForeColor = TcpClientHelper.Shared.DangNoi ? AppTheme.ThanhCong : AppTheme.Chu;
-            _lblTrangThaiDichVu.BackColor = AppTheme.NenTrang;
-            _lblTrangThaiDichVu.TextAlign = ContentAlignment.MiddleLeft;
-            _lblTrangThaiDichVu.Text = TcpClientHelper.Shared.DangNoi
-                ? "Trạng thái dịch vụ: Đã kết nối ổn định"
-                : "Trạng thái dịch vụ: Sẵn sàng kết nối máy chủ";
-
-            _btnKiemTraDichVu.Text = "Kiểm tra kết nối";
-            _btnKiemTraDichVu.Kieu = KieuNut.Chinh;
-            _btnKiemTraDichVu.BanKinhBo = 8;
-            _btnKiemTraDichVu.LucideIcon = LucideIconKind.Monitor;
-            _btnKiemTraDichVu.Font = AppTheme.ChuNhoDam;
-            _btnKiemTraDichVu.Click += async (_, _) => await KiemTraDichVuChungAsync();
-
-            _btnMoNangCao.Text = "Cấu hình kết nối nâng cao ▾";
-            _btnMoNangCao.Kieu = KieuNut.Chu;
-            _btnMoNangCao.CanTrai = true;
-            _btnMoNangCao.Font = AppTheme.ChuNhoDam;
-            _btnMoNangCao.Visible = _shell.LaSystemAdmin;
-            _btnMoNangCao.Click += (_, _) =>
-            {
-                _moCauHinhNangCao = !_moCauHinhNangCao;
-                _btnMoNangCao.Text = _moCauHinhNangCao ? "Thu gọn cấu hình nâng cao ▴" : "Cấu hình kết nối nâng cao ▾";
-                BoTri();
-            };
-
-            _pnlKetNoiNangCao.BackColor = AppTheme.NenTrang;
-            _pnlKetNoiNangCao.Visible = false;
-
-            _chkTuDongDoLan.Text = "Tự động tìm máy chủ nội bộ";
-            _chkTuDongDoLan.Font = AppTheme.ChuThuong;
-            _chkTuDongDoLan.ForeColor = AppTheme.Chu;
-            _chkTuDongDoLan.BackColor = AppTheme.NenTrang;
-            _chkTuDongDoLan.Checked = CauHinhCucBo.TuDongDoServerLan;
-            _chkTuDongDoLan.CheckedChanged += (_, _) =>
-            {
-                CauHinhCucBo.TuDongDoServerLan = _chkTuDongDoLan.Checked;
-            };
-
-            _btnDoLan8888.Text = "Tìm tự động";
-            _btnDoLan8888.Kieu = KieuNut.Vien;
-            _btnDoLan8888.BanKinhBo = 8;
-            _btnDoLan8888.Font = AppTheme.ChuNhoDam;
-            _btnDoLan8888.Click += async (_, _) => await DoServerLanAsync();
-
-            _lblServerHost.AutoSize = false;
-            _lblServerHost.UseMnemonic = false;
-            _lblServerHost.Text = "Địa chỉ máy chủ:";
-            _lblServerHost.Font = AppTheme.ChuNhoDam;
-            _lblServerHost.ForeColor = AppTheme.ChuPhu;
-            _lblServerHost.BackColor = AppTheme.NenTrang;
-            _lblServerHost.TextAlign = ContentAlignment.BottomLeft;
-
-            _txtServerHost.PlaceholderText = "VD: 127.0.0.1 hoặc tên miền máy chủ";
-            _txtServerHost.Text = string.IsNullOrWhiteSpace(CauHinhCucBo.DiaChiServerThuCong)
-                ? TcpClientHelper.Shared.Host
-                : CauHinhCucBo.DiaChiServerThuCong;
-
-            _lblServerPort.AutoSize = false;
-            _lblServerPort.UseMnemonic = false;
-            _lblServerPort.Text = "Cổng kết nối:";
-            _lblServerPort.Font = AppTheme.ChuNhoDam;
-            _lblServerPort.ForeColor = AppTheme.ChuPhu;
-            _lblServerPort.BackColor = AppTheme.NenTrang;
-            _lblServerPort.TextAlign = ContentAlignment.BottomLeft;
-
-            _txtServerPort.PlaceholderText = "5000";
-            _txtServerPort.Text = (CauHinhCucBo.CongTcpServer > 0 ? CauHinhCucBo.CongTcpServer : TcpClientHelper.Shared.Port).ToString();
-
-            _btnLuuKetNoi.Text = "Lưu & Áp dụng";
-            _btnLuuKetNoi.Kieu = KieuNut.Vien;
-            _btnLuuKetNoi.BanKinhBo = 8;
-            _btnLuuKetNoi.Font = AppTheme.ChuNhoDam;
-            _btnLuuKetNoi.Click += async (_, _) => await LuuVaPingServerAsync(tuLuu: true);
-
-            _lblTrangThaiServer.AutoSize = false;
-            _lblTrangThaiServer.UseMnemonic = false;
-            _lblTrangThaiServer.Font = AppTheme.ChuNho;
-            _lblTrangThaiServer.ForeColor = TcpClientHelper.Shared.DangNoi ? AppTheme.ThanhCong : AppTheme.ChuPhu;
-            _lblTrangThaiServer.BackColor = AppTheme.NenTrang;
-            _lblTrangThaiServer.TextAlign = ContentAlignment.MiddleLeft;
-            _lblTrangThaiServer.Text = TcpClientHelper.Shared.DangNoi
-                ? "Kết nối máy chủ đang hoạt động bình thường."
-                : "Nhập địa chỉ máy chủ rồi bấm \"Lưu & Áp dụng\" để cập nhật đích kết nối.";
-
-            _pnlKetNoiNangCao.Controls.AddRange(new Control[]
-            {
-                _chkTuDongDoLan, _btnDoLan8888,
-                _lblServerHost, _txtServerHost,
-                _lblServerPort, _txtServerPort,
-                _btnLuuKetNoi, _lblTrangThaiServer
-            });
-
-            _cardKetNoiServer.Controls.AddRange(new Control[]
-            {
-                _lblTrangThaiDichVu, _btnKiemTraDichVu, _btnMoNangCao, _pnlKetNoiNangCao
-            });
-
-            _pnlTabAmThanh.Controls.AddRange(new Control[] { _cardAmThanh, _cardTuyChonThongBao, _cardGiaoDien, _cardKetNoiServer });
+            _pnlTabAmThanh.Controls.AddRange(new Control[] { _cardAmThanh, _cardTuyChonThongBao, _cardGiaoDien });
             DongBoTrangThaiAmThanh();
-        }
-
-        private async Task KiemTraDichVuChungAsync()
-        {
-            _btnKiemTraDichVu.Enabled = false;
-            _lblTrangThaiDichVu.ForeColor = AppTheme.ChuPhu;
-            _lblTrangThaiDichVu.Text = "Trạng thái dịch vụ: Đang kiểm tra kết nối...";
-            try
-            {
-                bool ok = await TcpClientHelper.Shared.PingAsync(TimeSpan.FromSeconds(4));
-                if (IsDisposed) return;
-
-                _lblTrangThaiDichVu.ForeColor = ok ? AppTheme.ThanhCong : AppTheme.Loi;
-                _lblTrangThaiDichVu.Text = ok
-                    ? "Trạng thái dịch vụ: Đã kết nối ổn định"
-                    : "Trạng thái dịch vụ: Không thể kết nối máy chủ";
-            }
-            finally
-            {
-                if (!IsDisposed)
-                    _btnKiemTraDichVu.Enabled = true;
-            }
-        }
-
-        private async Task DoServerLanAsync()
-        {
-            _btnDoLan8888.Enabled = false;
-            _lblTrangThaiServer.ForeColor = AppTheme.ChuPhu;
-            _lblTrangThaiServer.Text = "Đang tìm máy chủ trong mạng nội bộ...";
-            try
-            {
-                bool found = await TcpClientHelper.Shared.ThuDoServerQuaUdpAsync(1500);
-                if (IsDisposed) return;
-                if (found)
-                {
-                    CauHinhCucBo.DiaChiServerThuCong = TcpClientHelper.Shared.Host;
-                    _txtServerHost.Text = TcpClientHelper.Shared.Host;
-                    _lblTrangThaiServer.ForeColor = AppTheme.ThanhCong;
-                    _lblTrangThaiServer.Text = $"Đã tìm thấy máy chủ nội bộ ({TcpClientHelper.Shared.Host}). Bấm \"Kiểm tra kết nối\" để xác nhận.";
-                }
-                else
-                {
-                    _lblTrangThaiServer.ForeColor = AppTheme.CamDam;
-                    _lblTrangThaiServer.Text = "Chưa tìm thấy máy chủ nội bộ. Bạn có thể nhập tay địa chỉ máy chủ bên dưới.";
-                }
-            }
-            finally
-            {
-                if (!IsDisposed)
-                    _btnDoLan8888.Enabled = true;
-            }
-        }
-
-        private async Task LuuVaPingServerAsync(bool tuLuu)
-        {
-            _ = tuLuu;
-            string host = _txtServerHost.Text.Trim();
-            if (string.IsNullOrWhiteSpace(host))
-            {
-                _lblTrangThaiServer.ForeColor = AppTheme.Loi;
-                _lblTrangThaiServer.Text = "Vui lòng nhập địa chỉ máy chủ.";
-                return;
-            }
-            if (!int.TryParse(_txtServerPort.Text.Trim(), out int port) || port < 1 || port > 65535)
-            {
-                _lblTrangThaiServer.ForeColor = AppTheme.Loi;
-                _lblTrangThaiServer.Text = "Cổng kết nối phải là số nguyên từ 1 đến 65535.";
-                return;
-            }
-
-            bool daDoiDich = !string.Equals(TcpClientHelper.Shared.Host, host, StringComparison.OrdinalIgnoreCase)
-                             || TcpClientHelper.Shared.Port != port;
-
-            CauHinhCucBo.DiaChiServerThuCong = host;
-            CauHinhCucBo.CongTcpServer = port;
-            TcpClientHelper.Shared.Host = host;
-            TcpClientHelper.Shared.Port = port;
-            if (daDoiDich)
-                TcpClientHelper.Shared.NgatKetNoi();
-
-            _btnLuuKetNoi.Enabled = false;
-            _btnKiemTraDichVu.Enabled = false;
-            _lblTrangThaiServer.ForeColor = AppTheme.ChuPhu;
-            _lblTrangThaiServer.Text = "Đang áp dụng và kiểm tra kết nối...";
-            try
-            {
-                bool ok = await TcpClientHelper.Shared.PingAsync(TimeSpan.FromSeconds(4));
-                if (IsDisposed) return;
-
-                if (ok)
-                {
-                    _lblTrangThaiDichVu.ForeColor = AppTheme.ThanhCong;
-                    _lblTrangThaiDichVu.Text = "Trạng thái dịch vụ: Đã kết nối ổn định";
-                    if (daDoiDich && _shell.DaDangNhap)
-                    {
-                        _lblTrangThaiServer.ForeColor = AppTheme.CamDam;
-                        _lblTrangThaiServer.Text = "Đã cập nhật địa chỉ máy chủ mới. Hãy Đăng xuất rồi Đăng nhập lại để đồng bộ phiên.";
-                    }
-                    else
-                    {
-                        _lblTrangThaiServer.ForeColor = AppTheme.ThanhCong;
-                        _lblTrangThaiServer.Text = "Kết nối ổn định.";
-                    }
-                }
-                else
-                {
-                    _lblTrangThaiDichVu.ForeColor = AppTheme.Loi;
-                    _lblTrangThaiDichVu.Text = "Trạng thái dịch vụ: Không thể kết nối máy chủ";
-                    _lblTrangThaiServer.ForeColor = AppTheme.Loi;
-                    _lblTrangThaiServer.Text = "Không thể kết nối máy chủ. Kiểm tra lại địa chỉ và cổng kết nối.";
-                }
-            }
-            finally
-            {
-                if (!IsDisposed)
-                {
-                    _btnLuuKetNoi.Enabled = true;
-                    _btnKiemTraDichVu.Enabled = true;
-                }
-            }
         }
 
         private void ApDungTuyChinhGiaoDien()
@@ -1106,8 +854,6 @@ namespace HealthClient.UIToiGian
             _cardAmThanh.MauVien = AppTheme.Vien;
             _cardGiaoDien.MauNen = AppTheme.NenTrang;
             _cardGiaoDien.MauVien = AppTheme.Vien;
-            _cardKetNoiServer.MauNen = AppTheme.NenTrang;
-            _cardKetNoiServer.MauVien = AppTheme.Vien;
             _cardThietBi.MauNen = AppTheme.NenTrang;
             _cardThietBi.MauVien = AppTheme.Vien;
             _cardLichSuPhien.MauNen = AppTheme.NenTrang;
@@ -1134,7 +880,6 @@ namespace HealthClient.UIToiGian
             foreach (var lbl in new[]
             {
                 _lblCheDoHienThi, _lblCoChuDoc, _lblBoGocNut, _lblTepTuyChinh,
-                _lblTrangThaiDichVu, _lblServerHost, _lblServerPort, _lblTrangThaiServer,
                 _lblTieuDeTb, _lblGhiChuOtp,
                 _lblTieuDeLsPhien, _lblGhiChuHetGio, _lblTrangThaiPinTab1, _lblCheDoKhoaAdmin, _lblMoTaCheDoPhien, _lblGhiChuDoiMk,
                 _lblTieuDeDongBo, _lblCapNhatGanNhat, _lblDungLuongDem
@@ -1142,7 +887,6 @@ namespace HealthClient.UIToiGian
             {
                 lbl.BackColor = AppTheme.NenTrang;
             }
-            _pnlKetNoiNangCao.BackColor = AppTheme.NenTrang;
             _pnlDsThietBi.BackColor = AppTheme.NenTrang;
             _pnlDsLsPhien.BackColor = AppTheme.NenTrang;
             _lblCheDoHienThi.ForeColor = AppTheme.TieuDeMau;
@@ -1151,8 +895,6 @@ namespace HealthClient.UIToiGian
             _lblTieuDeDongBo.ForeColor = AppTheme.TieuDeMau;
             _chkGiamChuyenDong.BackColor = AppTheme.NenTrang;
             _chkGiamChuyenDong.ForeColor = AppTheme.Chu;
-            _chkTuDongDoLan.BackColor = AppTheme.NenTrang;
-            _chkTuDongDoLan.ForeColor = AppTheme.Chu;
 
             _lblBadgeSoMay.ForeColor = AppTheme.Chinh;
             _lblBadgeSoMay.BackColor = AppTheme.ChipXanh;
@@ -1954,6 +1696,14 @@ namespace HealthClient.UIToiGian
 
         private async Task DangXuatMotThietBiAsync(SessionInfoPayload item, bool hoiLai)
         {
+            if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất thiết bị từ xa", "NV4 Trọng Phú"),
+                    LucideIconKind.Info, "Đã hiểu");
+                return;
+            }
+
             if (hoiLai && !HopThoaiThongBao.HoiXacNhan(
                 FindForm(),
                 $"Đăng xuất {item.TenMay}?",
@@ -1990,6 +1740,14 @@ namespace HealthClient.UIToiGian
 
         private async Task DangXuatTatCaKhacAsync()
         {
+            if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất tất cả thiết bị khác", "NV4 Trọng Phú"),
+                    LucideIconKind.Info, "Đã hiểu");
+                return;
+            }
+
             if (!HopThoaiThongBao.HoiXacNhan(
                 FindForm(),
                 "Đăng xuất tất cả thiết bị khác?",
@@ -2230,50 +1988,7 @@ namespace HealthClient.UIToiGian
 
                     _cardGiaoDien.Bounds = new Rectangle(0, yCardTheme, wNoiDung, _chkGiamChuyenDong.Bottom + this.Px(16));
 
-                    int yCardSrv = _cardGiaoDien.Bottom + this.Px(14);
-                    int yDichVu = this.Px(78);
-                    int wBtnKt = this.Px(168);
-                    _btnKiemTraDichVu.Bounds = new Rectangle(wNoiDung - padC - wBtnKt, yDichVu, wBtnKt, this.Px(36));
-                    _lblTrangThaiDichVu.Bounds = new Rectangle(padC, yDichVu + this.Px(2), Math.Max(180, _btnKiemTraDichVu.Left - padC - this.Px(12)), this.Px(32));
-
-                    int yCardSrvBottom = _btnKiemTraDichVu.Bottom;
-                    _btnMoNangCao.Visible = _shell.LaSystemAdmin;
-                    _pnlKetNoiNangCao.Visible = _shell.LaSystemAdmin && _moCauHinhNangCao;
-                    if (_btnMoNangCao.Visible)
-                    {
-                        _btnMoNangCao.Bounds = new Rectangle(padC, yCardSrvBottom + this.Px(8), this.Px(244), this.Px(28));
-                        yCardSrvBottom = _btnMoNangCao.Bottom;
-
-                        if (_pnlKetNoiNangCao.Visible)
-                        {
-                            int yLan = this.Px(8);
-                            int wBtnDoLan = this.Px(136);
-                            _btnDoLan8888.Bounds = new Rectangle(wCIn - wBtnDoLan, yLan, wBtnDoLan, this.Px(34));
-                            _chkTuDongDoLan.Bounds = new Rectangle(0, yLan + this.Px(3), Math.Max(180, _btnDoLan8888.Left - this.Px(12)), this.Px(28));
-
-                            int yLblSrv = _btnDoLan8888.Bottom + this.Px(10);
-                            int wPort = this.Px(116);
-                            int wHost = Math.Max(200, wCIn - wPort - this.Px(12));
-                            _lblServerHost.Bounds = new Rectangle(0, yLblSrv, wHost, this.Px(20));
-                            _lblServerPort.Bounds = new Rectangle(wHost + this.Px(12), yLblSrv, wPort, this.Px(20));
-
-                            int yInpSrv = _lblServerHost.Bottom + this.Px(4);
-                            _txtServerHost.Bounds = new Rectangle(0, yInpSrv, wHost, this.Px(38));
-                            _txtServerPort.Bounds = new Rectangle(_txtServerHost.Right + this.Px(12), yInpSrv, wPort, this.Px(38));
-
-                            int yBtnSrv = _txtServerHost.Bottom + this.Px(12);
-                            int wLuuSrv = this.Px(148);
-                            _btnLuuKetNoi.Bounds = new Rectangle(wCIn - wLuuSrv, yBtnSrv, wLuuSrv, this.Px(36));
-                            _lblTrangThaiServer.Bounds = new Rectangle(0, yBtnSrv + this.Px(2), Math.Max(140, _btnLuuKetNoi.Left - this.Px(12)), this.Px(32));
-
-                            _pnlKetNoiNangCao.Bounds = new Rectangle(padC, _btnMoNangCao.Bottom + this.Px(6), wCIn, Math.Max(_btnLuuKetNoi.Bottom, _lblTrangThaiServer.Bottom) + this.Px(6));
-                            yCardSrvBottom = _pnlKetNoiNangCao.Bottom;
-                        }
-                    }
-
-                    _cardKetNoiServer.Bounds = new Rectangle(0, yCardSrv, wNoiDung, yCardSrvBottom + this.Px(16));
-
-                    _pnlTabAmThanh.Bounds = new Rectangle(0, y, wNoiDung, _cardKetNoiServer.Bottom + this.Px(4));
+                    _pnlTabAmThanh.Bounds = new Rectangle(0, y, wNoiDung, _cardGiaoDien.Bottom + this.Px(4));
                     hTong = _pnlTabAmThanh.Bottom + this.Px(24);
                 }
                 else

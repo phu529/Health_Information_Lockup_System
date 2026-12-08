@@ -305,6 +305,13 @@ namespace HealthClient.UIToiGian
                         onReply: () => _ = PhanHoiCa115Async(bdCopy),
                         onDone: () =>
                         {
+                            if (ChoServerGiaiDoan23)
+                            {
+                                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                                    SupportAdminClientService.ThongBaoChoHoanThienServer("Xử lý cảnh báo khẩn cấp 115", "NV2 Hoàng Anh & NV4 Trọng Phú"),
+                                    LucideIconKind.Info, "Đã hiểu");
+                                return;
+                            }
                             _shell.KhoTramTruc115.DanhDauDaXuLy(bdCopy.AlertId);
                             if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
                             {
@@ -373,6 +380,13 @@ namespace HealthClient.UIToiGian
                         onPhanHoi: () => _ = PhanHoiBaoLoiAsync(blCopy),
                         onDaSua: () =>
                         {
+                            if (ChoServerGiaiDoan23)
+                            {
+                                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                                    SupportAdminClientService.ThongBaoChoHoanThienServer("Cập nhật trạng thái xử lý báo lỗi", "NV2 Hoàng Anh & NV4 Trọng Phú"),
+                                    LucideIconKind.Info, "Đã hiểu");
+                                return;
+                            }
                             _shell.KhoBaoLoiHoTro.DanhDauDaSua(blCopy.Id);
                             if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
                             {
@@ -519,8 +533,17 @@ namespace HealthClient.UIToiGian
             dlg.ShowDialog(FindForm());
         }
 
+        private bool ChoServerGiaiDoan23 => !_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23;
+
         private async Task PhanHoiCa115Async(BaoDong115Item bd)
         {
+            if (ChoServerGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Phản hồi khẩn cấp 115", "NV2 Hoàng Anh & NV4 Trọng Phú"),
+                    LucideIconKind.Info, "Đã hiểu");
+                return;
+            }
             using var dlg = new HopThoaiPhanHoiAdmin(
                 $"Phản hồi hỗ trợ 115 tới {bd.HoTen} ({bd.TenDangNhap})",
                 $"Triệu chứng báo động: {bd.TrieuChung} · Thời gian: {bd.ThoiGian:HH:mm dd/MM}",
@@ -562,6 +585,13 @@ namespace HealthClient.UIToiGian
 
         private async Task PhanHoiBaoLoiAsync(BaoLoiHoTroItem bl)
         {
+            if (ChoServerGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Phản hồi báo lỗi & hỗ trợ", "NV2 Hoàng Anh & NV4 Trọng Phú"),
+                    LucideIconKind.Info, "Đã hiểu");
+                return;
+            }
             using var dlg = new HopThoaiPhanHoiAdmin(
                 $"Phản hồi {bl.PhanLoai.ToLowerInvariant()} tới @{bl.NguoiGui}",
                 bl.MoTa,
@@ -603,6 +633,13 @@ namespace HealthClient.UIToiGian
         private async Task DuyetCapQuyenTuBaoLoiAsync(BaoLoiHoTroItem bl)
         {
             if (bl.DaSua) return;
+            if (ChoServerGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Duyệt cấp quyền quản trị", "NV4 Trọng Phú"),
+                    LucideIconKind.Info, "Đã hiểu");
+                return;
+            }
             if (!HopThoaiStepUpAdmin.XacThucThaoTacNhayCam(
                 FindForm(),
                 _shell.TenDangNhapHienTai,

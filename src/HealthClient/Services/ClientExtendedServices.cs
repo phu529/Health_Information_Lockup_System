@@ -107,17 +107,11 @@ public sealed record HoSoKhanCapUserItem(
 public static class KhoHoSoKhanCapUser
 {
     private static readonly Dictionary<string, HoSoKhanCapUserItem> _store = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly string _filePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "HealthClient",
-        "emergency_profiles.json");
-    private static readonly JsonSerializerOptions _jsonOpts = new() { WriteIndented = true };
 
     static KhoHoSoKhanCapUser()
     {
         lock (_store)
         {
-            NapTuDia_NoLock();
             if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo && !_store.ContainsKey("nguyenvana"))
             {
                 _store["nguyenvana"] = new HoSoKhanCapUserItem(
@@ -135,44 +129,12 @@ public static class KhoHoSoKhanCapUser
         }
     }
 
-    private static void NapTuDia_NoLock()
-    {
-        try
-        {
-            if (!File.Exists(_filePath)) return;
-            string json = File.ReadAllText(_filePath);
-            var list = JsonSerializer.Deserialize<List<HoSoKhanCapUserItem>>(json, _jsonOpts);
-            if (list == null) return;
-            _store.Clear();
-            foreach (var item in list)
-            {
-                if (!string.IsNullOrWhiteSpace(item.TenDangNhap))
-                    _store[item.TenDangNhap.Trim()] = item;
-            }
-        }
-        catch { }
-    }
-
-    private static void GhiXuongDia_NoLock()
-    {
-        try
-        {
-            string? dir = Path.GetDirectoryName(_filePath);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            string json = JsonSerializer.Serialize(_store.Values.ToList(), _jsonOpts);
-            File.WriteAllText(_filePath, json);
-        }
-        catch { }
-    }
-
     public static void LuuHoSo(HoSoKhanCapUserItem item)
     {
         if (string.IsNullOrWhiteSpace(item.TenDangNhap)) return;
         lock (_store)
         {
-            NapTuDia_NoLock();
             _store[item.TenDangNhap.Trim()] = item;
-            GhiXuongDia_NoLock();
         }
     }
 
@@ -181,7 +143,6 @@ public static class KhoHoSoKhanCapUser
         if (string.IsNullOrWhiteSpace(tenDangNhap)) return null;
         lock (_store)
         {
-            NapTuDia_NoLock();
             return _store.TryGetValue(tenDangNhap.Trim(), out var item) ? item : null;
         }
     }
@@ -191,11 +152,7 @@ public static class KhoHoSoKhanCapUser
         if (string.IsNullOrWhiteSpace(tenDangNhap)) return false;
         lock (_store)
         {
-            NapTuDia_NoLock();
-            bool removed = _store.Remove(tenDangNhap.Trim());
-            if (removed)
-                GhiXuongDia_NoLock();
-            return removed;
+            return _store.Remove(tenDangNhap.Trim());
         }
     }
 
@@ -276,16 +233,9 @@ public sealed record KetQuaAdminCrud(
 
 public sealed class KhoNhacTaiKham
 {
-    private static readonly string _filePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "HealthClient",
-        "reminders.json");
-    private static readonly JsonSerializerOptions _jsonOpts = new() { WriteIndented = true };
-
     private readonly object _lock = new();
     private readonly List<LichNhacTaiKhamItem> _ds = new();
     private long _nextId = 1;
-    private DateTime _lastFileWriteUtc = DateTime.MinValue;
     private bool _cheDoDemo;
 
     public event Action? ThayDoi;
@@ -295,7 +245,7 @@ public sealed class KhoNhacTaiKham
         _cheDoDemo = napDuLieuDemo;
         lock (_lock)
         {
-            if (!NapTuDia_NoLock() && napDuLieuDemo)
+            if (napDuLieuDemo)
                 NapDuLieuMau_NoLock();
         }
     }
@@ -306,7 +256,6 @@ public sealed class KhoNhacTaiKham
         {
             lock (_lock)
             {
-                DongBoTuDiaNeuMoi_NoLock();
                 return _ds.OrderBy(x => x.ThoiGian).ToList();
             }
         }
@@ -317,25 +266,13 @@ public sealed class KhoNhacTaiKham
         lock (_lock)
         {
             _cheDoDemo = napDemo;
-            if (!NapTuDia_NoLock())
-            {
-                _ds.Clear();
-                if (napDemo) NapDuLieuMau_NoLock();
-            }
+            _ds.Clear();
+            if (napDemo) NapDuLieuMau_NoLock();
         }
         ThayDoi?.Invoke();
     }
 
-    public bool DongBoNeuCoThayDoiTuBenNgoai()
-    {
-        bool changed;
-        lock (_lock)
-        {
-            changed = DongBoTuDiaNeuMoi_NoLock();
-        }
-        if (changed) ThayDoi?.Invoke();
-        return changed;
-    }
+    public bool DongBoNeuCoThayDoiTuBenNgoai() => false;
 
     private void NapDuLieuMau_NoLock()
     {
@@ -352,36 +289,6 @@ public sealed class KhoNhacTaiKham
             "nguyenvana", "Nguyễn Văn A", "bacsi01", "BacSiDat", "Bác sĩ tư vấn", "SapToi"));
     }
 
-    private bool DongBoTuDiaNeuMoi_NoLock()
-    {
-        try
-        {
-            if (!File.Exists(_filePath)) return false;
-            DateTime wt = File.GetLastWriteTimeUtc(_filePath);
-            if (wt <= _lastFileWriteUtc) return false;
-            return NapTuDia_NoLock();
-        }
-        catch { return false; }
-    }
-
-    private bool NapTuDia_NoLock()
-    {
-        try
-        {
-            if (!File.Exists(_filePath)) return false;
-            DateTime wt = File.GetLastWriteTimeUtc(_filePath);
-            string json = File.ReadAllText(_filePath);
-            var list = JsonSerializer.Deserialize<List<LichNhacTaiKhamItem>>(json, _jsonOpts);
-            if (list == null) return false;
-            _ds.Clear();
-            _ds.AddRange(list);
-            _nextId = Math.Max(_nextId, (_ds.Count > 0 ? _ds.Max(x => x.Id) : 0) + 1);
-            _lastFileWriteUtc = wt;
-            return true;
-        }
-        catch { return false; }
-    }
-
     public void ApDungPushTuServer(string action, LichNhacTaiKhamItem item)
     {
         if (item == null) return;
@@ -389,7 +296,6 @@ public sealed class KhoNhacTaiKham
         var normalized = item with { ThoiGian = tgLocal };
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             int idx = _ds.FindIndex(x =>
                 x.Id == normalized.Id ||
                 (string.Equals(x.UserTenDangNhap, normalized.UserTenDangNhap, StringComparison.OrdinalIgnoreCase) &&
@@ -414,7 +320,6 @@ public sealed class KhoNhacTaiKham
             }
 
             if (normalized.Id >= _nextId) _nextId = normalized.Id + 1;
-            GhiXuongDia_NoLock();
         }
         ThayDoi?.Invoke();
     }
@@ -425,7 +330,6 @@ public sealed class KhoNhacTaiKham
         var list = items.ToList();
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             if (laBacSi)
             {
                 _ds.RemoveAll(x => LaDoBacSiDat(x.NguonTao));
@@ -460,22 +364,8 @@ public sealed class KhoNhacTaiKham
             }
             if (laBacSi)
                 _ds.RemoveAll(x => !LaDoBacSiDat(x.NguonTao));
-            GhiXuongDia_NoLock();
         }
         ThayDoi?.Invoke();
-    }
-
-    private void GhiXuongDia_NoLock()
-    {
-        try
-        {
-            string? dir = Path.GetDirectoryName(_filePath);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            string json = JsonSerializer.Serialize(_ds, _jsonOpts);
-            File.WriteAllText(_filePath, json);
-            _lastFileWriteUtc = File.GetLastWriteTimeUtc(_filePath);
-        }
-        catch { }
     }
 
     public static bool LaDoBacSiDat(string? nguonTao) =>
@@ -486,7 +376,6 @@ public sealed class KhoNhacTaiKham
     {
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             IEnumerable<LichNhacTaiKhamItem> q;
             if (string.IsNullOrWhiteSpace(userTenDangNhap))
             {
@@ -509,7 +398,6 @@ public sealed class KhoNhacTaiKham
     {
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             string doc = doctorUsername?.Trim() ?? string.Empty;
             return _ds
                 .Where(x => LaDoBacSiDat(x.NguonTao) &&
@@ -541,7 +429,6 @@ public sealed class KhoNhacTaiKham
             : (string.IsNullOrWhiteSpace(nguonTao) ? "TuTao" : nguonTao.Trim());
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             long maxId = fixedId is > 0
                 ? fixedId.Value
                 : Math.Max(_nextId, (_ds.Count > 0 ? _ds.Max(x => x.Id) : 0) + 1);
@@ -563,7 +450,6 @@ public sealed class KhoNhacTaiKham
             int existIdx = _ds.FindIndex(x => x.Id == item.Id);
             if (existIdx >= 0) _ds[existIdx] = item;
             else _ds.Add(item);
-            GhiXuongDia_NoLock();
         }
         ThayDoi?.Invoke();
         return item;
@@ -574,7 +460,6 @@ public sealed class KhoNhacTaiKham
         bool changed = false;
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             int idx = _ds.FindIndex(x => x.Id == id);
             if (idx >= 0)
             {
@@ -591,7 +476,6 @@ public sealed class KhoNhacTaiKham
                     TrangThai = "SapToi",
                     UpdatedAtUtc = DateTime.UtcNow
                 };
-                GhiXuongDia_NoLock();
                 changed = true;
             }
         }
@@ -604,9 +488,7 @@ public sealed class KhoNhacTaiKham
         bool changed;
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             changed = _ds.RemoveAll(x => x.Id == id) > 0;
-            if (changed) GhiXuongDia_NoLock();
         }
         if (changed) ThayDoi?.Invoke();
     }
@@ -616,7 +498,6 @@ public sealed class KhoNhacTaiKham
         var removedIds = new List<long>();
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             for (int i = _ds.Count - 1; i >= 0; i--)
             {
                 var x = _ds[i];
@@ -631,7 +512,6 @@ public sealed class KhoNhacTaiKham
                     _ds.RemoveAt(i);
                 }
             }
-            if (removedIds.Count > 0) GhiXuongDia_NoLock();
         }
         if (removedIds.Count > 0) ThayDoi?.Invoke();
         return removedIds;
@@ -642,12 +522,10 @@ public sealed class KhoNhacTaiKham
         bool changed = false;
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             int idx = _ds.FindIndex(x => x.Id == id);
             if (idx >= 0 && _ds[idx].TatNhac != tatNhac)
             {
                 _ds[idx] = _ds[idx] with { TatNhac = tatNhac };
-                GhiXuongDia_NoLock();
                 changed = true;
             }
         }
@@ -661,12 +539,10 @@ public sealed class KhoNhacTaiKham
         bool changed = false;
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             int idx = _ds.FindIndex(x => x.Id == id);
             if (idx >= 0)
             {
                 _ds[idx] = _ds[idx] with { DaHoanThanh = true, DaThongBao = true, TrangThai = "DaKham" };
-                GhiXuongDia_NoLock();
                 changed = true;
             }
         }
@@ -678,12 +554,10 @@ public sealed class KhoNhacTaiKham
         bool changed = false;
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             int idx = _ds.FindIndex(x => x.Id == id);
             if (idx >= 0)
             {
                 _ds[idx] = _ds[idx] with { DaThongBao = true, TrangThai = "DaHuy" };
-                GhiXuongDia_NoLock();
                 changed = true;
             }
         }
@@ -701,7 +575,6 @@ public sealed class KhoNhacTaiKham
         var ketQua = new List<(LichNhacTaiKhamItem, bool)>();
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             string u = userTenDangNhap?.Trim() ?? string.Empty;
             for (int i = 0; i < _ds.Count; i++)
             {
@@ -728,7 +601,6 @@ public sealed class KhoNhacTaiKham
                     ketQua.Add((updated, true));
                 }
             }
-            if (ketQua.Count > 0) GhiXuongDia_NoLock();
         }
         if (ketQua.Count > 0) ThayDoi?.Invoke();
         return ketQua;
@@ -737,15 +609,9 @@ public sealed class KhoNhacTaiKham
 
 public sealed class KhoThongBaoCaNhan
 {
-    private static readonly string _filePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "HealthClient",
-        "personal_notifications.json");
-    private static readonly JsonSerializerOptions _jsonOpts = new() { WriteIndented = true };
-
     private readonly object _lock = new();
     private readonly List<ThongBaoCaNhanItem> _ds = new();
-    private DateTime _lastFileWriteUtc = DateTime.MinValue;
+    private readonly HashSet<string> _dismissedIds = new(StringComparer.Ordinal);
 
     public event Action? ThayDoi;
 
@@ -753,7 +619,7 @@ public sealed class KhoThongBaoCaNhan
     {
         lock (_lock)
         {
-            if (!NapTuDia_NoLock() && napDuLieuDemo)
+            if (napDuLieuDemo)
             {
                 _ds.Add(new ThongBaoCaNhanItem(
                     "cn-demo-1",
@@ -769,102 +635,7 @@ public sealed class KhoThongBaoCaNhan
         }
     }
 
-    public bool DongBoNeuCoThayDoiTuBenNgoai()
-    {
-        bool changed;
-        lock (_lock)
-        {
-            changed = DongBoTuDiaNeuMoi_NoLock();
-        }
-        if (changed) ThayDoi?.Invoke();
-        return changed;
-    }
-
-    private bool DongBoTuDiaNeuMoi_NoLock()
-    {
-        try
-        {
-            if (!File.Exists(_filePath)) return false;
-            DateTime wt = File.GetLastWriteTimeUtc(_filePath);
-            if (wt <= _lastFileWriteUtc) return false;
-            return NapTuDia_NoLock();
-        }
-        catch { return false; }
-    }
-
-    private bool NapTuDia_NoLock()
-    {
-        try
-        {
-            if (!File.Exists(_filePath)) return false;
-            DateTime wt = File.GetLastWriteTimeUtc(_filePath);
-            string json = File.ReadAllText(_filePath);
-            var list = JsonSerializer.Deserialize<List<ThongBaoCaNhanItem>>(json, _jsonOpts);
-            if (list == null) return false;
-            _ds.Clear();
-            _ds.AddRange(list);
-            _lastFileWriteUtc = wt;
-            return true;
-        }
-        catch { return false; }
-    }
-
-    private static readonly string _dismissedFilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "HealthClient",
-        "personal_notifications_dismissed.json");
-    private readonly HashSet<string> _dismissedIds = new(StringComparer.Ordinal);
-    private bool _daNapDismissed;
-
-    private void NapDismissed_NoLock()
-    {
-        if (_daNapDismissed) return;
-        _daNapDismissed = true;
-        try
-        {
-            if (!File.Exists(_dismissedFilePath)) return;
-            var arr = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(_dismissedFilePath));
-            if (arr != null)
-            {
-                foreach (var s in arr)
-                    if (!string.IsNullOrWhiteSpace(s)) _dismissedIds.Add(s);
-            }
-        }
-        catch { }
-    }
-
-    private void GhiDismissed_NoLock()
-    {
-        try
-        {
-            string? dir = Path.GetDirectoryName(_dismissedFilePath);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.WriteAllText(_dismissedFilePath, JsonSerializer.Serialize(_dismissedIds.TakeLast(400).ToList()));
-        }
-        catch { }
-    }
-
-    private void GhiXuongDia_NoLock()
-    {
-        for (int attempt = 0; attempt < 3; attempt++)
-        {
-            try
-            {
-                string? dir = Path.GetDirectoryName(_filePath);
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                string json = JsonSerializer.Serialize(_ds, _jsonOpts);
-                string tmp = _filePath + $".tmp.{Guid.NewGuid():N}";
-                File.WriteAllText(tmp, json);
-                File.Move(tmp, _filePath, overwrite: true);
-                _lastFileWriteUtc = File.GetLastWriteTimeUtc(_filePath);
-                return;
-            }
-            catch
-            {
-                Thread.Sleep(15);
-            }
-        }
-    }
+    public bool DongBoNeuCoThayDoiTuBenNgoai() => false;
 
     public ThongBaoCaNhanItem Them(
         string userTenDangNhap,
@@ -892,8 +663,6 @@ public sealed class KhoThongBaoCaNhan
             string.IsNullOrWhiteSpace(maHanhDong) ? null : maHanhDong.Trim());
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
-            NapDismissed_NoLock();
             if (!string.IsNullOrWhiteSpace(fixedId) && _dismissedIds.Contains($"{item.UserTenDangNhap}:{item.Id}"))
                 return item;
             DateTime tgItem = item.ThoiGian;
@@ -906,7 +675,6 @@ public sealed class KhoThongBaoCaNhan
             if (daTonTai)
                 return item;
             _ds.Insert(0, item);
-            GhiXuongDia_NoLock();
         }
         ThayDoi?.Invoke();
         return item;
@@ -919,8 +687,6 @@ public sealed class KhoThongBaoCaNhan
         bool changed = false;
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
-            NapDismissed_NoLock();
             foreach (var raw in serverItems)
             {
                 DateTime tgLocal = UserProfileHistoryService.ChuanHoaGioDiaPhuong(raw.ThoiGian);
@@ -937,7 +703,6 @@ public sealed class KhoThongBaoCaNhan
                 _ds.Add(item);
                 changed = true;
             }
-            if (changed) GhiXuongDia_NoLock();
         }
         if (changed) ThayDoi?.Invoke();
     }
@@ -946,7 +711,6 @@ public sealed class KhoThongBaoCaNhan
     {
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             if (string.IsNullOrWhiteSpace(userTenDangNhap))
                 return new List<ThongBaoCaNhanItem>();
             string u = userTenDangNhap.Trim();
@@ -961,7 +725,6 @@ public sealed class KhoThongBaoCaNhan
     {
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             if (string.IsNullOrWhiteSpace(userTenDangNhap)) return 0;
             string u = userTenDangNhap.Trim();
             return _ds.Count(x => x.ChuaDoc && string.Equals(x.UserTenDangNhap, u, StringComparison.OrdinalIgnoreCase));
@@ -973,12 +736,10 @@ public sealed class KhoThongBaoCaNhan
         bool changed = false;
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             int idx = _ds.FindIndex(x => x.Id == id && x.ChuaDoc);
             if (idx >= 0)
             {
                 _ds[idx] = _ds[idx] with { ChuaDoc = false };
-                GhiXuongDia_NoLock();
                 changed = true;
             }
         }
@@ -990,7 +751,6 @@ public sealed class KhoThongBaoCaNhan
         bool changed = false;
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             for (int i = 0; i < _ds.Count; i++)
             {
                 if (_ds[i].ReminderId == reminderId && _ds[i].ChuaDoc)
@@ -999,7 +759,6 @@ public sealed class KhoThongBaoCaNhan
                     changed = true;
                 }
             }
-            if (changed) GhiXuongDia_NoLock();
         }
         if (changed) ThayDoi?.Invoke();
     }
@@ -1011,7 +770,6 @@ public sealed class KhoThongBaoCaNhan
         bool changed = false;
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             for (int i = 0; i < _ds.Count; i++)
             {
                 if (_ds[i].ChuaDoc && string.Equals(_ds[i].UserTenDangNhap, u, StringComparison.OrdinalIgnoreCase))
@@ -1020,7 +778,6 @@ public sealed class KhoThongBaoCaNhan
                     changed = true;
                 }
             }
-            if (changed) GhiXuongDia_NoLock();
         }
         if (changed) ThayDoi?.Invoke();
     }
@@ -1031,17 +788,11 @@ public sealed class KhoThongBaoCaNhan
         bool removed = false;
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
-            NapDismissed_NoLock();
             foreach (var x in _ds.Where(x => string.Equals(x.Id, id, StringComparison.Ordinal)))
                 _dismissedIds.Add($"{x.UserTenDangNhap}:{x.Id}");
             int count = _ds.RemoveAll(x => string.Equals(x.Id, id, StringComparison.Ordinal));
             if (count > 0)
-            {
-                GhiDismissed_NoLock();
-                GhiXuongDia_NoLock();
                 removed = true;
-            }
         }
         if (removed) ThayDoi?.Invoke();
         return removed;
@@ -1054,16 +805,9 @@ public sealed class KhoThongBaoCaNhan
         int removed = 0;
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
-            NapDismissed_NoLock();
             foreach (var x in _ds.Where(x => string.Equals(x.UserTenDangNhap, u, StringComparison.OrdinalIgnoreCase)))
                 _dismissedIds.Add($"{u}:{x.Id}");
             removed = _ds.RemoveAll(x => string.Equals(x.UserTenDangNhap, u, StringComparison.OrdinalIgnoreCase));
-            if (removed > 0)
-            {
-                GhiDismissed_NoLock();
-                GhiXuongDia_NoLock();
-            }
         }
         if (removed > 0) ThayDoi?.Invoke();
         return removed;
@@ -1077,7 +821,6 @@ public sealed class KhoThongBaoCaNhan
         string code = maHanhDong.Trim();
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             return _ds.Any(x =>
                 string.Equals(x.UserTenDangNhap, u, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(x.MaHanhDong, code, StringComparison.OrdinalIgnoreCase));
@@ -1093,12 +836,9 @@ public sealed class KhoThongBaoCaNhan
         int removed = 0;
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             removed = _ds.RemoveAll(x =>
                 string.Equals(x.UserTenDangNhap, u, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(x.MaHanhDong, code, StringComparison.OrdinalIgnoreCase));
-            if (removed > 0)
-                GhiXuongDia_NoLock();
         }
         if (removed > 0) ThayDoi?.Invoke();
         return removed;
@@ -1108,7 +848,6 @@ public sealed class KhoThongBaoCaNhan
     {
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             if (string.IsNullOrWhiteSpace(userTenDangNhap)) return new List<ThongBaoCaNhanItem>();
             string u = userTenDangNhap.Trim();
             return _ds
@@ -1461,16 +1200,9 @@ public sealed class KhoFaqHeThong
 
 public sealed class KhoChatBacSi
 {
-    private static readonly string _filePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "HealthClient",
-        "consult_chats.json");
-    private static readonly JsonSerializerOptions _jsonOpts = new() { WriteIndented = true };
-
     private readonly object _lock = new();
     private readonly List<HoiThoaiBenhNhanItem> _hopThuBacSiAdmin = new();
     private long _nextMsgId = 1;
-    private DateTime _lastFileWriteUtc = DateTime.MinValue;
 
     public bool TrangThaiBacSiCuaToiRanh { get; set; } = true;
     public event Action? ThayDoi;
@@ -1479,65 +1211,12 @@ public sealed class KhoChatBacSi
     {
         lock (_lock)
         {
-            if (!NapTuDia_NoLock() && napDuLieuDemo)
+            if (napDuLieuDemo)
                 NapDuLieuDemo();
         }
     }
 
-    public bool DongBoNeuCoThayDoiTuBenNgoai()
-    {
-        bool changed;
-        lock (_lock)
-        {
-            changed = DongBoTuDiaNeuMoi_NoLock();
-        }
-        if (changed) ThayDoi?.Invoke();
-        return changed;
-    }
-
-    private bool DongBoTuDiaNeuMoi_NoLock()
-    {
-        try
-        {
-            if (!File.Exists(_filePath)) return false;
-            DateTime wt = File.GetLastWriteTimeUtc(_filePath);
-            if (wt <= _lastFileWriteUtc) return false;
-            return NapTuDia_NoLock();
-        }
-        catch { return false; }
-    }
-
-    private bool NapTuDia_NoLock()
-    {
-        try
-        {
-            if (!File.Exists(_filePath)) return false;
-            DateTime wt = File.GetLastWriteTimeUtc(_filePath);
-            string json = File.ReadAllText(_filePath);
-            var list = JsonSerializer.Deserialize<List<HoiThoaiBenhNhanItem>>(json, _jsonOpts);
-            if (list == null) return false;
-            _hopThuBacSiAdmin.Clear();
-            _hopThuBacSiAdmin.AddRange(list);
-            long maxId = _hopThuBacSiAdmin.SelectMany(x => x.TinNhan).Select(m => m.Id).DefaultIfEmpty(0).Max();
-            if (maxId >= _nextMsgId) _nextMsgId = maxId + 1;
-            _lastFileWriteUtc = wt;
-            return true;
-        }
-        catch { return false; }
-    }
-
-    private void GhiXuongDia_NoLock()
-    {
-        try
-        {
-            string? dir = Path.GetDirectoryName(_filePath);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            string json = JsonSerializer.Serialize(_hopThuBacSiAdmin, _jsonOpts);
-            File.WriteAllText(_filePath, json);
-            _lastFileWriteUtc = File.GetLastWriteTimeUtc(_filePath);
-        }
-        catch { }
-    }
+    public bool DongBoNeuCoThayDoiTuBenNgoai() => false;
 
     private void NapDuLieuDemo()
     {
@@ -1600,7 +1279,6 @@ public sealed class KhoChatBacSi
     {
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             string u = (userTenDangNhap ?? string.Empty).Trim();
             var conv = !string.IsNullOrEmpty(u)
                 ? _hopThuBacSiAdmin.FirstOrDefault(x =>
@@ -1615,7 +1293,6 @@ public sealed class KhoChatBacSi
     {
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             string docUser = (doctorUsername ?? string.Empty).Trim();
             return _hopThuBacSiAdmin
                 .Where(x => string.IsNullOrWhiteSpace(x.TaiKhoanBacSiPhuTrach) ||
@@ -1647,7 +1324,6 @@ public sealed class KhoChatBacSi
 
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             int idx = _hopThuBacSiAdmin.FindIndex(x =>
                 x.DoctorId == doctorId &&
                 string.Equals(x.TenDangNhap, userKey, StringComparison.OrdinalIgnoreCase));
@@ -1686,7 +1362,6 @@ public sealed class KhoChatBacSi
                     new List<TinNhanTuVanItem> { tinMoi },
                     assignee));
             }
-            GhiXuongDia_NoLock();
         }
         ThayDoi?.Invoke();
     }
@@ -1719,7 +1394,6 @@ public sealed class KhoChatBacSi
 
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             int idx = !string.IsNullOrEmpty(u)
                 ? _hopThuBacSiAdmin.FindIndex(x =>
                     x.DoctorId == doctorId &&
@@ -1776,7 +1450,6 @@ public sealed class KhoChatBacSi
                     new List<TinNhanTuVanItem> { msg },
                     null));
             }
-            GhiXuongDia_NoLock();
         }
         ThayDoi?.Invoke();
     }
@@ -1787,7 +1460,6 @@ public sealed class KhoChatBacSi
         bool anyAdded = false;
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             foreach (var it in items)
             {
                 if (string.IsNullOrWhiteSpace(it.NoiDung)) continue;
@@ -1840,7 +1512,6 @@ public sealed class KhoChatBacSi
                     anyAdded = true;
                 }
             }
-            if (anyAdded) GhiXuongDia_NoLock();
         }
         if (anyAdded) ThayDoi?.Invoke();
     }
@@ -1849,7 +1520,6 @@ public sealed class KhoChatBacSi
     {
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             int idx = _hopThuBacSiAdmin.FindIndex(x => x.UserId == userId);
             if (idx < 0) return;
             var cu = _hopThuBacSiAdmin[idx];
@@ -1861,7 +1531,6 @@ public sealed class KhoChatBacSi
                 new(_nextMsgId++, cu.DoctorId, tenBacSi, false, noiDung, now, false, null)
             };
             _hopThuBacSiAdmin[idx] = cu with { TinNhan = updatedMsgs };
-            GhiXuongDia_NoLock();
         }
         ThayDoi?.Invoke();
     }
@@ -1870,7 +1539,6 @@ public sealed class KhoChatBacSi
     {
         lock (_lock)
         {
-            DongBoTuDiaNeuMoi_NoLock();
             string u = (userTenDangNhap ?? string.Empty).Trim();
             int idx = _hopThuBacSiAdmin.FindIndex(x =>
                 x.DoctorId == doctorId &&
@@ -1887,7 +1555,6 @@ public sealed class KhoChatBacSi
                 new(_nextMsgId++, cu.DoctorId, tenBacSi, false, noiDung, now, false, null)
             };
             _hopThuBacSiAdmin[idx] = cu with { TinNhan = updatedMsgs };
-            GhiXuongDia_NoLock();
         }
         ThayDoi?.Invoke();
     }
@@ -1901,7 +1568,7 @@ public sealed class SessionClientService
     /// Công tắc luồng socket giai đoạn 2–3 (phân quyền Admin/Bác sĩ, đồng bộ phiên mở rộng, Audit Log).
     /// Để false khi mới gộp giao diện thuần với server giai đoạn 1 để tránh gửi lệnh chưa cài đặt trên server.
     /// </summary>
-    internal const bool BatLuongSocketGiaiDoan23 = false;
+    internal static readonly bool BatLuongSocketGiaiDoan23 = false;
 
     public bool LanCuoiBiMatPhien { get; private set; }
 
@@ -2088,8 +1755,12 @@ public sealed class SessionClientService
             }
         }
 
-        _auditLogs.Insert(0, new AuditLogClientItem(DateTime.Now, "admin01", "Đăng xuất cưỡng bức", sessionId, true));
-        return (true, "Đã đăng xuất thiết bị khỏi tài khoản (cục bộ).");
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+        {
+            _auditLogs.Insert(0, new AuditLogClientItem(DateTime.Now, "admin01", "Đăng xuất cưỡng bức", sessionId, true));
+            return (true, "Đã đăng xuất thiết bị khỏi tài khoản (chế độ xem trước giao diện).");
+        }
+        return (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất thiết bị từ xa", "NV4 Trọng Phú"));
     }
 
     public async Task<(bool ThanhCong, string ThongBao)> DangXuatTatCaPhienKhacAsync(
@@ -2118,7 +1789,9 @@ public sealed class SessionClientService
             }
         }
 
-        return (true, "Đã đăng xuất tất cả thiết bị khác (cục bộ).");
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, "Đã đăng xuất tất cả thiết bị khác (chế độ xem trước giao diện).");
+        return (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất tất cả thiết bị khác", "NV4 Trọng Phú"));
     }
 
     public async Task<List<LichSuPhienItem>> LayLichSuPhienAsync(
@@ -2522,7 +2195,11 @@ public sealed class SessionClientService
         int userId, string? tenDangNhap, string vaiTroMoi, string lyDo, CancellationToken ct = default)
     {
         if (!BatLuongSocketGiaiDoan23)
-            return (true, "Đã cập nhật phân quyền trong phiên giao diện cục bộ (chưa bật luồng máy chủ giai đoạn 2–3).");
+        {
+            return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
+                ? (true, "Đã cập nhật phân quyền trong chế độ xem trước giao diện.")
+                : (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Phân quyền tài khoản", "NV4 Trọng Phú"));
+        }
         if (!TcpClientHelper.Shared.DangNoi)
             return (false, "Chưa kết nối máy chủ.");
         try
@@ -2544,7 +2221,11 @@ public sealed class SessionClientService
         string username, string hoTen, string email, string vaiTro, string matKhau, string lyDo, CancellationToken ct = default)
     {
         if (!BatLuongSocketGiaiDoan23)
-            return (true, "Đã tạo tài khoản trên phiên giao diện cục bộ (chưa bật luồng máy chủ giai đoạn 2–3).", 0);
+        {
+            return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
+                ? (true, "Đã tạo tài khoản trong chế độ xem trước giao diện.", 0)
+                : (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Cấp tài khoản nội bộ", "NV4 Trọng Phú"), 0);
+        }
         if (!TcpClientHelper.Shared.DangNoi)
             return (false, "Chưa kết nối máy chủ.", 0);
         try
@@ -2623,7 +2304,10 @@ public sealed class SupportAdminClientService
     /// Công tắc đồng bộ socket thời gian thực giai đoạn 2–3 (115, Hỗ trợ, Chat bác sĩ, Góc sức khỏe, Lịch tái khám).
     /// Để false ở bản tách giao diện để client hoạt động an toàn khi nối với server giai đoạn 1.
     /// </summary>
-    internal const bool BatLuongSocketGiaiDoan23 = false;
+    internal static readonly bool BatLuongSocketGiaiDoan23 = false;
+
+    public static string ThongBaoChoHoanThienServer(string tenChucNang, string thanhVienPhuTrach) =>
+        $"Chức năng \"{tenChucNang}\" hiện chỉ mới hoàn thiện phần giao diện và đang chờ tích hợp luồng xử lý máy chủ ({thanhVienPhuTrach}).";
 
     public const int MaxAttachmentBytes = 5 * 1024 * 1024;
     public const int RawChunkSizeBytes = 32 * 1024; // <= 32 KiB thô -> Base64 ~43.7 KiB < 64 KiB
@@ -2678,14 +2362,19 @@ public sealed class SupportAdminClientService
             }
         }
 
-        var localDto = new BroadcastItemDto(
-            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-            loai,
-            tieuDe.Trim(),
-            noiDung.Trim(),
-            uuTienCao,
-            DateTime.Now);
-        return (true, "Đã hiển thị thông báo cục bộ trên cửa sổ này (hiện chưa kết nối tới máy chủ).", localDto);
+        if (cheDoCapture || HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+        {
+            var localDto = new BroadcastItemDto(
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                loai,
+                tieuDe.Trim(),
+                noiDung.Trim(),
+                uuTienCao,
+                DateTime.Now);
+            return (true, "Đã hiển thị thông báo trên chế độ xem trước giao diện.", localDto);
+        }
+
+        return (false, ThongBaoChoHoanThienServer("Phát thông báo toàn hệ thống (Broadcast)", "NV2 Hoàng Anh"), null);
     }
 
     public async Task<KetQuaGuiBaoLoi> GuiBaoLoiKemTepAsync(
@@ -2802,9 +2491,14 @@ public sealed class SupportAdminClientService
             }
         }
 
-        onProgress?.Invoke(100);
-        _khoBaoLoi.Them(nguoiGui, phanLoai, moTa, tenTep, kichThuocText, duongDanTep);
-        return new KetQuaGuiBaoLoi(true, "Đã lưu tạm góp ý / báo lỗi trên thiết bị (hiện chưa kết nối tới máy chủ).", false);
+        if (cheDoCapture || HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+        {
+            onProgress?.Invoke(100);
+            _khoBaoLoi.Them(nguoiGui, phanLoai, moTa, tenTep, kichThuocText, duongDanTep);
+            return new KetQuaGuiBaoLoi(true, "Đã ghi nhận góp ý / báo lỗi trên chế độ xem trước giao diện.", false);
+        }
+
+        return new KetQuaGuiBaoLoi(false, ThongBaoChoHoanThienServer("Gửi báo lỗi / góp ý kèm tệp đính kèm", "NV2 Hoàng Anh"), false);
     }
 
     public async Task<(bool ThanhCong, string ThongBao)> CapNhatTrangThaiBacSiAsync(
@@ -2826,14 +2520,16 @@ public sealed class SupportAdminClientService
                 if (resp.Status == ErrorCode.Success)
                     return (true, resp.Message);
                 if (resp.Status == ErrorCode.NotFound)
-                    return (true, "Đã cập nhật trạng thái hiển thị tại phiên hiện tại.");
+                    return (false, ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ", "NV2 Hoàng Anh"));
                 return (false, resp.Message);
             }
             catch
             {
             }
         }
-        return (true, "Đã cập nhật trạng thái bác sĩ.");
+        return (cheDoCapture || HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            ? (true, "Đã cập nhật trạng thái bác sĩ trong chế độ xem trước giao diện.")
+            : (false, ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ", "NV2 Hoàng Anh"));
     }
 
     public async Task<KetQuaAdminCrud> GuiLenhAdminCrudAsync(
@@ -2874,7 +2570,7 @@ public sealed class SupportAdminClientService
                 if (resp.Status == ErrorCode.Forbidden)
                     return new KetQuaAdminCrud(false, "Bạn không có quyền quản trị nội dung.", true);
                 if (resp.Status == ErrorCode.NotFound)
-                    return new KetQuaAdminCrud(true, "Đã cập nhật trên giao diện cục bộ (máy chủ đang chờ tuyến Quản trị).", false);
+                    return new KetQuaAdminCrud(false, ThongBaoChoHoanThienServer("Quản trị danh mục nội dung (CRUD)", "NV4 Trọng Phú & NV3 Vĩnh Phú"), false);
                 return new KetQuaAdminCrud(false, resp.Message, true);
             }
             catch
@@ -2882,7 +2578,9 @@ public sealed class SupportAdminClientService
             }
         }
 
-        return new KetQuaAdminCrud(true, "Đã lưu thay đổi nội dung trong phiên hiện tại.", false);
+        return (cheDoCapture || HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            ? new KetQuaAdminCrud(true, "Đã lưu thay đổi nội dung trong chế độ xem trước giao diện.", false)
+            : new KetQuaAdminCrud(false, ThongBaoChoHoanThienServer("Quản trị danh mục nội dung (CRUD)", "NV4 Trọng Phú & NV3 Vĩnh Phú"), false);
     }
 
     public static string DinhDangKichThuoc(long bytes)
@@ -2899,7 +2597,11 @@ public sealed class SupportAdminClientService
         int targetUserId, string targetUsername, int doctorId, string noiDung, string? tenBacSiHienThi = null, CancellationToken ct = default)
     {
         if (!BatLuongSocketGiaiDoan23)
-            return (true, "Đã gửi phản hồi tư vấn trên giao diện cục bộ (chưa bật luồng máy chủ giai đoạn 2–3).", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        {
+            return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
+                ? (true, "Đã gửi phản hồi tư vấn trong chế độ xem trước giao diện.", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+                : (false, ThongBaoChoHoanThienServer("Tư vấn trực tuyến với bệnh nhân", "NV2 Hoàng Anh"), 0);
+        }
         if (!TcpClientHelper.Shared.DangNoi)
             return (false, "Chưa kết nối máy chủ.", 0);
         try
@@ -3376,7 +3078,11 @@ public sealed class SupportAdminClientService
     public async Task<(bool ThanhCong, string ThongBao)> XoaThongBaoHeThongAsync(long thongBaoId, CancellationToken ct = default)
     {
         if (!BatLuongSocketGiaiDoan23)
-            return (true, "Đã gỡ thông báo trên giao diện cục bộ (chưa bật luồng máy chủ giai đoạn 2–3).");
+        {
+            return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
+                ? (true, "Đã gỡ thông báo trong chế độ xem trước giao diện.")
+                : (false, ThongBaoChoHoanThienServer("Gỡ thông báo toàn hệ thống", "NV2 Hoàng Anh"));
+        }
         if (!TcpClientHelper.Shared.DangNoi)
             return (false, "Chưa kết nối được tới máy chủ.");
         try

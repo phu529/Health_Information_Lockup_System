@@ -724,9 +724,6 @@ namespace HealthClient.Services
             return ds.RemoveAll(x => string.Equals(x.Info.Id, khoaId, StringComparison.Ordinal)) > 0;
         }
 
-        public static bool TuDongDoServerLan { get; set; } = true;
-        public static string DiaChiServerThuCong { get; set; } = string.Empty;
-        public static int CongTcpServer { get; set; } = 5000;
         public static string CheDoHienThi { get; set; } = "Sang";
         public static int CoChuDoc { get; set; } = 0;
         public static bool GiamChuyenDong { get; set; } = false;
@@ -744,43 +741,11 @@ namespace HealthClient.Services
             catch { }
         }
 
-        private static readonly string _notifPrefsFilePath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "HealthClient",
-            "notification_prefs.json");
-        private static readonly JsonSerializerOptions _notifPrefsJsonOpts = new() { WriteIndented = true };
         private static readonly object _notifPrefsLock = new();
         private static Dictionary<string, TuyChonThongBaoNguoiDung> _tuyChonThongBaoTheoUser =
             new(StringComparer.OrdinalIgnoreCase);
-        private static DateTime _notifPrefsWriteUtc = DateTime.MinValue;
-        private static bool _daNapTuyChonThongBao;
 
         public static event Action? TuyChonThongBaoThayDoi;
-
-        private static void DongBoTuyChonThongBao_NoLock()
-        {
-            try
-            {
-                if (!File.Exists(_notifPrefsFilePath))
-                {
-                    _daNapTuyChonThongBao = true;
-                    return;
-                }
-                DateTime wt = File.GetLastWriteTimeUtc(_notifPrefsFilePath);
-                if (_daNapTuyChonThongBao && wt <= _notifPrefsWriteUtc) return;
-                string json = File.ReadAllText(_notifPrefsFilePath);
-                var dict = JsonSerializer.Deserialize<Dictionary<string, TuyChonThongBaoNguoiDung>>(json, _notifPrefsJsonOpts);
-                _tuyChonThongBaoTheoUser = dict != null
-                    ? new Dictionary<string, TuyChonThongBaoNguoiDung>(dict, StringComparer.OrdinalIgnoreCase)
-                    : new Dictionary<string, TuyChonThongBaoNguoiDung>(StringComparer.OrdinalIgnoreCase);
-                _notifPrefsWriteUtc = wt;
-                _daNapTuyChonThongBao = true;
-            }
-            catch
-            {
-                _daNapTuyChonThongBao = true;
-            }
-        }
 
         public static TuyChonThongBaoNguoiDung DocTuyChonThongBao(string? tenDangNhap)
         {
@@ -789,7 +754,6 @@ namespace HealthClient.Services
             string key = tenDangNhap.Trim();
             lock (_notifPrefsLock)
             {
-                DongBoTuyChonThongBao_NoLock();
                 return _tuyChonThongBaoTheoUser.TryGetValue(key, out var item)
                     ? item.BanSao()
                     : new TuyChonThongBaoNguoiDung();
@@ -802,20 +766,7 @@ namespace HealthClient.Services
             string key = tenDangNhap.Trim();
             lock (_notifPrefsLock)
             {
-                DongBoTuyChonThongBao_NoLock();
                 _tuyChonThongBaoTheoUser[key] = tuyChon.BanSao();
-                try
-                {
-                    string? dir = Path.GetDirectoryName(_notifPrefsFilePath);
-                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                    string json = JsonSerializer.Serialize(_tuyChonThongBaoTheoUser, _notifPrefsJsonOpts);
-                    File.WriteAllText(_notifPrefsFilePath, json);
-                    _notifPrefsWriteUtc = File.GetLastWriteTimeUtc(_notifPrefsFilePath);
-                    _daNapTuyChonThongBao = true;
-                }
-                catch
-                {
-                }
             }
             TuyChonThongBaoThayDoi?.Invoke();
         }
@@ -840,72 +791,14 @@ namespace HealthClient.Services
             };
         }
 
-        private static readonly string _hiddenBroadcastsFilePath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "HealthClient",
-            "hidden_broadcasts.json");
         private static readonly object _hiddenBroadcastsLock = new();
         private static Dictionary<string, HashSet<string>> _hiddenBroadcastsTheoUser =
             new(StringComparer.OrdinalIgnoreCase);
-        private static DateTime _hiddenBroadcastsWriteUtc = DateTime.MinValue;
-        private static bool _daNapHiddenBroadcasts;
 
         public static event Action? ThongBaoAnThayDoi;
 
         private static string ChuanHoaUserAnThongBao(string? tenDangNhap)
             => string.IsNullOrWhiteSpace(tenDangNhap) ? "__guest__" : tenDangNhap.Trim();
-
-        private static void DongBoHiddenBroadcasts_NoLock()
-        {
-            try
-            {
-                if (!File.Exists(_hiddenBroadcastsFilePath))
-                {
-                    _daNapHiddenBroadcasts = true;
-                    return;
-                }
-                DateTime wt = File.GetLastWriteTimeUtc(_hiddenBroadcastsFilePath);
-                if (_daNapHiddenBroadcasts && wt <= _hiddenBroadcastsWriteUtc) return;
-                string json = File.ReadAllText(_hiddenBroadcastsFilePath);
-                var dict = JsonSerializer.Deserialize<Dictionary<string, List<string>>>(json, _notifPrefsJsonOpts);
-                var rebuilt = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-                if (dict != null)
-                {
-                    foreach (var kv in dict)
-                    {
-                        var set = new HashSet<string>(kv.Value ?? new List<string>(), StringComparer.Ordinal);
-                        rebuilt[kv.Key] = set;
-                    }
-                }
-                _hiddenBroadcastsTheoUser = rebuilt;
-                _hiddenBroadcastsWriteUtc = wt;
-                _daNapHiddenBroadcasts = true;
-            }
-            catch
-            {
-                _daNapHiddenBroadcasts = true;
-            }
-        }
-
-        private static void GhiHiddenBroadcasts_NoLock()
-        {
-            try
-            {
-                string? dir = Path.GetDirectoryName(_hiddenBroadcastsFilePath);
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                var serializable = _hiddenBroadcastsTheoUser.ToDictionary(
-                    kv => kv.Key,
-                    kv => kv.Value.ToList(),
-                    StringComparer.OrdinalIgnoreCase);
-                string json = JsonSerializer.Serialize(serializable, _notifPrefsJsonOpts);
-                File.WriteAllText(_hiddenBroadcastsFilePath, json);
-                _hiddenBroadcastsWriteUtc = File.GetLastWriteTimeUtc(_hiddenBroadcastsFilePath);
-                _daNapHiddenBroadcasts = true;
-            }
-            catch
-            {
-            }
-        }
 
         public static bool DaAnThongBaoHeThong(string? tenDangNhap, string? id)
         {
@@ -913,7 +806,6 @@ namespace HealthClient.Services
             string key = ChuanHoaUserAnThongBao(tenDangNhap);
             lock (_hiddenBroadcastsLock)
             {
-                DongBoHiddenBroadcasts_NoLock();
                 return _hiddenBroadcastsTheoUser.TryGetValue(key, out var set) && set.Contains(id);
             }
         }
@@ -925,17 +817,13 @@ namespace HealthClient.Services
             bool changed = false;
             lock (_hiddenBroadcastsLock)
             {
-                DongBoHiddenBroadcasts_NoLock();
                 if (!_hiddenBroadcastsTheoUser.TryGetValue(key, out var set))
                 {
                     set = new HashSet<string>(StringComparer.Ordinal);
                     _hiddenBroadcastsTheoUser[key] = set;
                 }
                 if (set.Add(id))
-                {
-                    GhiHiddenBroadcasts_NoLock();
                     changed = true;
-                }
             }
             if (changed) ThongBaoAnThayDoi?.Invoke();
         }
@@ -947,7 +835,6 @@ namespace HealthClient.Services
             int added = 0;
             lock (_hiddenBroadcastsLock)
             {
-                DongBoHiddenBroadcasts_NoLock();
                 if (!_hiddenBroadcastsTheoUser.TryGetValue(key, out var set))
                 {
                     set = new HashSet<string>(StringComparer.Ordinal);
@@ -958,8 +845,6 @@ namespace HealthClient.Services
                     if (!string.IsNullOrWhiteSpace(id) && set.Add(id))
                         added++;
                 }
-                if (added > 0)
-                    GhiHiddenBroadcasts_NoLock();
             }
             if (added > 0) ThongBaoAnThayDoi?.Invoke();
             return added;
@@ -971,12 +856,8 @@ namespace HealthClient.Services
             bool changed = false;
             lock (_hiddenBroadcastsLock)
             {
-                DongBoHiddenBroadcasts_NoLock();
                 if (_hiddenBroadcastsTheoUser.Remove(key))
-                {
-                    GhiHiddenBroadcasts_NoLock();
                     changed = true;
-                }
             }
             if (changed) ThongBaoAnThayDoi?.Invoke();
         }
@@ -988,56 +869,9 @@ namespace HealthClient.Services
             public string TenBacSiHienThi { get; set; } = string.Empty;
         }
 
-        private static readonly string _profileMetaFilePath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "HealthClient",
-            "user_profile_meta.json");
         private static readonly object _profileMetaLock = new();
         private static Dictionary<string, UserProfileMetaEntry> _profileMetaTheoUser =
             new(StringComparer.OrdinalIgnoreCase);
-        private static DateTime _profileMetaWriteUtc = DateTime.MinValue;
-        private static bool _daNapProfileMeta;
-
-        private static void DongBoProfileMeta_NoLock()
-        {
-            try
-            {
-                if (!File.Exists(_profileMetaFilePath))
-                {
-                    _daNapProfileMeta = true;
-                    return;
-                }
-                DateTime wt = File.GetLastWriteTimeUtc(_profileMetaFilePath);
-                if (_daNapProfileMeta && wt <= _profileMetaWriteUtc) return;
-                string json = File.ReadAllText(_profileMetaFilePath);
-                var dict = JsonSerializer.Deserialize<Dictionary<string, UserProfileMetaEntry>>(json, _notifPrefsJsonOpts);
-                _profileMetaTheoUser = dict != null
-                    ? new Dictionary<string, UserProfileMetaEntry>(dict, StringComparer.OrdinalIgnoreCase)
-                    : new Dictionary<string, UserProfileMetaEntry>(StringComparer.OrdinalIgnoreCase);
-                _profileMetaWriteUtc = wt;
-                _daNapProfileMeta = true;
-            }
-            catch
-            {
-                _daNapProfileMeta = true;
-            }
-        }
-
-        private static void GhiProfileMeta_NoLock()
-        {
-            try
-            {
-                string? dir = Path.GetDirectoryName(_profileMetaFilePath);
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                string json = JsonSerializer.Serialize(_profileMetaTheoUser, _notifPrefsJsonOpts);
-                File.WriteAllText(_profileMetaFilePath, json);
-                _profileMetaWriteUtc = File.GetLastWriteTimeUtc(_profileMetaFilePath);
-                _daNapProfileMeta = true;
-            }
-            catch
-            {
-            }
-        }
 
         public static bool DaXoaHoSoSucKhoe(string? tenDangNhap)
         {
@@ -1045,7 +879,6 @@ namespace HealthClient.Services
             string key = tenDangNhap.Trim();
             lock (_profileMetaLock)
             {
-                DongBoProfileMeta_NoLock();
                 return _profileMetaTheoUser.TryGetValue(key, out var entry) && entry.DaXoaHoSo;
             }
         }
@@ -1056,15 +889,12 @@ namespace HealthClient.Services
             string key = tenDangNhap.Trim();
             lock (_profileMetaLock)
             {
-                DongBoProfileMeta_NoLock();
                 if (!_profileMetaTheoUser.TryGetValue(key, out var entry))
                 {
                     entry = new UserProfileMetaEntry();
                     _profileMetaTheoUser[key] = entry;
                 }
-                if (entry.DaXoaHoSo == daXoa) return;
                 entry.DaXoaHoSo = daXoa;
-                GhiProfileMeta_NoLock();
             }
         }
 
@@ -1074,7 +904,6 @@ namespace HealthClient.Services
             string key = tenDangNhap.Trim();
             lock (_profileMetaLock)
             {
-                DongBoProfileMeta_NoLock();
                 return _profileMetaTheoUser.TryGetValue(key, out var entry) ? (entry.Email ?? string.Empty) : string.Empty;
             }
         }
@@ -1086,15 +915,12 @@ namespace HealthClient.Services
             string clean = email.Trim();
             lock (_profileMetaLock)
             {
-                DongBoProfileMeta_NoLock();
                 if (!_profileMetaTheoUser.TryGetValue(key, out var entry))
                 {
                     entry = new UserProfileMetaEntry();
                     _profileMetaTheoUser[key] = entry;
                 }
-                if (string.Equals(entry.Email, clean, StringComparison.Ordinal)) return;
                 entry.Email = clean;
-                GhiProfileMeta_NoLock();
             }
         }
 
@@ -1104,7 +930,6 @@ namespace HealthClient.Services
             string key = tenDangNhap.Trim();
             lock (_profileMetaLock)
             {
-                DongBoProfileMeta_NoLock();
                 return _profileMetaTheoUser.TryGetValue(key, out var entry) ? (entry.TenBacSiHienThi ?? string.Empty) : string.Empty;
             }
         }
@@ -1116,15 +941,12 @@ namespace HealthClient.Services
             string clean = string.IsNullOrWhiteSpace(tenHienThi) ? string.Empty : tenHienThi.Trim();
             lock (_profileMetaLock)
             {
-                DongBoProfileMeta_NoLock();
                 if (!_profileMetaTheoUser.TryGetValue(key, out var entry))
                 {
                     entry = new UserProfileMetaEntry();
                     _profileMetaTheoUser[key] = entry;
                 }
-                if (string.Equals(entry.TenBacSiHienThi, clean, StringComparison.Ordinal)) return;
                 entry.TenBacSiHienThi = clean;
-                GhiProfileMeta_NoLock();
             }
         }
     }

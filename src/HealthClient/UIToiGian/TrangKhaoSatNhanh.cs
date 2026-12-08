@@ -1400,6 +1400,14 @@ namespace HealthClient.UIToiGian
                     return;
                 }
 
+                if (!ThanhThongBaoHeThong.CheDoDuLieuMauDemo && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
+                {
+                    HopThoaiThongBao.HienThongTin(dlg, "Chức năng đang hoàn thiện",
+                        SupportAdminClientService.ThongBaoChoHoanThienServer("Gửi phiếu khảo sát & nhắn tin cho bác sĩ", "NV2 Hoàng Anh"),
+                        LucideIconKind.Info, "Đã hiểu");
+                    return;
+                }
+
                 if (traCuuService != null && HealthClient.Network.TcpClientHelper.Shared.DangNoi)
                 {
                     btnGui.Enabled = false;

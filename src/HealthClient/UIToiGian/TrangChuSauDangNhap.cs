@@ -917,6 +917,8 @@ namespace HealthClient.UIToiGian
         public IButtonControl? NutMacDinh => _laQuanTri ? null : _hero.NutTim;
         internal ThanhThongBaoHeThong BannerHeThong => _bannerHeThong;
 
+        public void DatTrangThaiRanhBacSi(bool ranh) => _hero.DatTrangThaiRanh(ranh);
+
         public TrangChuSauDangNhapView(
             string hoTen,
             KhoThongBaoHeThong? khoThongBao = null,
@@ -1946,6 +1948,17 @@ namespace HealthClient.UIToiGian
                     _btnHeroAction.MauChamTrangThai = Color.FromArgb(253, 230, 138);      // #FDE68A
                 }
                 _btnHeroAction.Invalidate();
+            }
+
+            public void DatTrangThaiRanh(bool ranh)
+            {
+                if (_dangRanh == ranh) return;
+                _dangRanh = ranh;
+                CapNhatNutRanh();
+                Invalidate();
+                _lblChao.Invalidate();
+                _lblTieuDe.Invalidate();
+                _lblMoTa.Invalidate();
             }
 
             public void CapNhatNoiDung(int xNoiDung, int wNoiDung)

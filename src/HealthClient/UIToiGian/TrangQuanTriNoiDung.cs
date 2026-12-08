@@ -633,6 +633,14 @@ namespace HealthClient.UIToiGian
 
         private async Task LuuMucAsync()
         {
+            if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Quản trị & đồng bộ danh mục nội dung y khoa", "NV4 Trọng Phú & NV3 Vĩnh Phú"),
+                    LucideIconKind.Info, "Đã hiểu");
+                return;
+            }
+
             string doiTuong = _tabHienTai switch
             {
                 0 => "Benh",
@@ -912,6 +920,13 @@ namespace HealthClient.UIToiGian
         private async Task XoaMucAsync()
         {
             if (_dangThemMoi || _selectedId < 0) return;
+            if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Xóa bản ghi danh mục nội dung y khoa", "NV4 Trọng Phú & NV3 Vĩnh Phú"),
+                    LucideIconKind.Info, "Đã hiểu");
+                return;
+            }
 
             string doiTuong = _tabHienTai switch
             {
