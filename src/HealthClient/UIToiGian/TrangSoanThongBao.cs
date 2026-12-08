@@ -147,7 +147,7 @@ namespace HealthClient.UIToiGian
             if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
             {
                 HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Phát thông báo toàn hệ thống (Broadcast)", "NV2 Hoàng Anh"),
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Phát thông báo toàn hệ thống (Broadcast)"),
                     LucideIconKind.Info, "Đã hiểu");
                 return;
             }

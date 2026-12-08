@@ -721,7 +721,7 @@ namespace HealthClient.UIToiGian
             if (ChoServerGiaiDoan23)
             {
                 HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ", "NV2 Hoàng Anh"),
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ"),
                     LucideIconKind.Info, "Đã hiểu");
                 return;
             }
@@ -750,7 +750,7 @@ namespace HealthClient.UIToiGian
             if (ChoServerGiaiDoan23)
             {
                 HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ", "NV2 Hoàng Anh"),
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ"),
                     LucideIconKind.Info, "Đã hiểu");
                 return;
             }
@@ -892,17 +892,17 @@ namespace HealthClient.UIToiGian
                                 cur,
                                 onDoiGio: () =>
                                 {
-                                    if (ChoServerGiaiDoan23)
-                                    {
-                                        HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                                            SupportAdminClientService.ThongBaoChoHoanThienServer("Đặt và cập nhật lịch nhắc tái khám", "NV2 Hoàng Anh & NV3 Vĩnh Phú"),
-                                            LucideIconKind.Info, "Đã hiểu");
-                                        return;
-                                    }
                                     string tenBn = string.IsNullOrWhiteSpace(cur.HoTenUser) ? cur.UserTenDangNhap : cur.HoTenUser;
                                     using var dlg = new HopThoaiDatLichTaiKhamBacSi(tenBn, cur.UserTenDangNhap, cur);
                                     if (dlg.ShowDialog(FindForm()) == DialogResult.OK)
                                     {
+                                        if (ChoServerGiaiDoan23)
+                                        {
+                                            HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                                                SupportAdminClientService.ThongBaoChoHoanThienServer("Đặt và cập nhật lịch nhắc tái khám"),
+                                                LucideIconKind.Info, "Đã hiểu");
+                                            return;
+                                        }
                                         _shell.KhoNhacTaiKham.CapNhatGioHen(
                                             cur.Id,
                                             dlg.ThoiGianChon,
@@ -935,7 +935,7 @@ namespace HealthClient.UIToiGian
                                     if (ChoServerGiaiDoan23)
                                     {
                                         HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                                            SupportAdminClientService.ThongBaoChoHoanThienServer("Hủy lịch nhắc tái khám", "NV2 Hoàng Anh & NV3 Vĩnh Phú"),
+                                            SupportAdminClientService.ThongBaoChoHoanThienServer("Hủy lịch nhắc tái khám"),
                                             LucideIconKind.Info, "Đã hiểu");
                                         return;
                                     }
@@ -1396,14 +1396,6 @@ namespace HealthClient.UIToiGian
             string noiDung = _txtTinNhan.Text.Trim();
             if (string.IsNullOrWhiteSpace(noiDung)) return;
 
-            if (ChoServerGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Tư vấn trực tuyến với bác sĩ", "NV2 Hoàng Anh"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
-
             if (_shell.LaContentAdmin)
             {
                 var bn = LayHoiThoaiDangChonChoBacSi();
@@ -1412,7 +1404,7 @@ namespace HealthClient.UIToiGian
                 _btnGuiTin.Enabled = false;
                 try
                 {
-                    if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
+                    if (!ChoServerGiaiDoan23 && !_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
                     {
                         var (ok, msg, _) = await _shell.SupportAdminService.GuiTraLoiTuVanAsync(
                             bn.UserId, bn.TenDangNhap, bn.DoctorId, noiDung, tenBs);
@@ -1427,6 +1419,12 @@ namespace HealthClient.UIToiGian
                     _shell.KhoChatBacSi.BacSiTraLoiBenhNhan(bn.TenDangNhap, bn.DoctorId, tenBs, noiDung);
                     _txtTinNhan.Text = string.Empty;
                     NapLuongTinNhan();
+
+                    if (ChoServerGiaiDoan23)
+                    {
+                        HopThoaiThongBao.HienCanhBao(FindForm(), "Không gửi được tới máy chủ",
+                            "Không gửi được tới máy chủ: luồng tư vấn trực tuyến chưa kết nối (tin nhắn chỉ hiển thị thử trên cửa sổ này).");
+                    }
                 }
                 finally
                 {
@@ -1445,7 +1443,7 @@ namespace HealthClient.UIToiGian
             _btnGuiTin.Enabled = false;
             try
             {
-                if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
+                if (!ChoServerGiaiDoan23 && !_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
                 {
                     var (ok, _, msg, _) = await _shell.TraCuuService.GuiTinBacSiAsync(
                         bs.Id, bs.ChuyenKhoa, noiDung, dinhKem, phieuDinhKem?.SurveyId);
@@ -1471,6 +1469,12 @@ namespace HealthClient.UIToiGian
 
                 _txtTinNhan.Text = string.Empty;
                 NapLuongTinNhan();
+
+                if (ChoServerGiaiDoan23)
+                {
+                    HopThoaiThongBao.HienCanhBao(FindForm(), "Không gửi được tới máy chủ",
+                        "Không gửi được tới máy chủ: luồng tư vấn trực tuyến chưa kết nối (tin nhắn chỉ hiển thị thử trên cửa sổ này).");
+                }
             }
             finally
             {
@@ -1484,16 +1488,16 @@ namespace HealthClient.UIToiGian
             var bn = LayHoiThoaiDangChonChoBacSi();
             if (bn == null) return;
 
+            using var dlg = new HopThoaiDatLichTaiKhamBacSi(bn.TenBenhNhan, bn.TenDangNhap, banCu: null);
+            if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
+
             if (ChoServerGiaiDoan23)
             {
                 HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Đặt lịch nhắc tái khám cho bệnh nhân", "NV2 Hoàng Anh & NV3 Vĩnh Phú"),
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Đặt lịch nhắc tái khám cho bệnh nhân"),
                     LucideIconKind.Info, "Đã hiểu");
                 return;
             }
-
-            using var dlg = new HopThoaiDatLichTaiKhamBacSi(bn.TenBenhNhan, bn.TenDangNhap, banCu: null);
-            if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
 
             string tenBs = LayTenBacSiTheoHoiThoai(bn.ChuyenKhoa);
             string bsUser = _shell.TenDangNhapHienTai ?? "bacsi01";

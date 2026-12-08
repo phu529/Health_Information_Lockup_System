@@ -214,7 +214,7 @@ namespace HealthClient.UIToiGian
             if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
             {
                 HopThoaiThongBao.HienThongTin(this, "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Gửi báo lỗi / góp ý kèm tệp đính kèm", "NV2 Hoàng Anh"),
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Gửi báo lỗi / góp ý kèm tệp đính kèm"),
                     LucideIconKind.Info, "Đã hiểu");
                 return;
             }

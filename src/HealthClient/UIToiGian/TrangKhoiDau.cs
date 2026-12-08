@@ -372,7 +372,7 @@ namespace HealthClient.UIToiGian
                 {
                     _trangChuSauDangNhap.DatTrangThaiRanhBacSi(_shell.KhoChatBacSi.TrangThaiBacSiCuaToiRanh);
                     HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                        SupportAdminClientService.ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ", "NV2 Hoàng Anh"),
+                        SupportAdminClientService.ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ"),
                         LucideIconKind.Info, "Đã hiểu");
                     return;
                 }

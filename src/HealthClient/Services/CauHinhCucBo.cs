@@ -61,6 +61,10 @@ namespace HealthClient.Services
         private static readonly string _duongDanMatKhau = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "HealthClient", "mat-khau.bin");
+        private static readonly string _duongDanBaoMatPin = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "HealthClient", "baomat-pin-cucbo.bin");
+        private static readonly object _baoMatPinLock = new();
 
         private static string? _tenDaNho;
         private static string? _matKhauDaNho;
@@ -247,14 +251,124 @@ namespace HealthClient.Services
             }
         }
 
+        private sealed class PinLuuDto
+        {
+            public string User { get; set; } = string.Empty;
+            public string SaltB64 { get; set; } = string.Empty;
+            public string HashB64 { get; set; } = string.Empty;
+        }
+
+        private sealed class DuLieuBaoMatPinCucBo
+        {
+            public int SoPhutTuDangXuat { get; set; } = 15;
+            public Dictionary<string, bool> KhoaManHinhTheoUser { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+            public List<PinLuuDto> PinAdmins { get; set; } = new();
+        }
+
+        static CauHinhCucBo()
+        {
+            NapBaoMatPinCucBo();
+        }
+
+        private static void NapBaoMatPinCucBo()
+        {
+            try
+            {
+                if (!File.Exists(_duongDanBaoMatPin)) return;
+                byte[]? giai = Boc(File.ReadAllBytes(_duongDanBaoMatPin), maHoa: false);
+                if (giai == null || giai.Length == 0) return;
+
+                string json = Encoding.UTF8.GetString(giai);
+                var data = JsonSerializer.Deserialize<DuLieuBaoMatPinCucBo>(json);
+                if (data == null) return;
+
+                lock (_baoMatPinLock)
+                {
+                    _soPhutTuDangXuat = Math.Clamp(data.SoPhutTuDangXuat, 1, 300);
+
+                    _khoaManHinhKhiHetGioTheoUser.Clear();
+                    if (data.KhoaManHinhTheoUser != null)
+                    {
+                        foreach (var kv in data.KhoaManHinhTheoUser)
+                        {
+                            if (!string.IsNullOrWhiteSpace(kv.Key))
+                                _khoaManHinhKhiHetGioTheoUser[kv.Key.Trim()] = kv.Value;
+                        }
+                    }
+
+                    _pinAdmins.Clear();
+                    if (data.PinAdmins != null)
+                    {
+                        foreach (var item in data.PinAdmins)
+                        {
+                            if (string.IsNullOrWhiteSpace(item.User) ||
+                                string.IsNullOrWhiteSpace(item.SaltB64) ||
+                                string.IsNullOrWhiteSpace(item.HashB64))
+                            {
+                                continue;
+                            }
+                            try
+                            {
+                                byte[] salt = Convert.FromBase64String(item.SaltB64);
+                                byte[] hash = Convert.FromBase64String(item.HashB64);
+                                if (salt.Length > 0 && hash.Length > 0)
+                                    _pinAdmins[item.User.Trim()] = (salt, hash);
+                            }
+                            catch { }
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static void LuuBaoMatPinCucBo()
+        {
+            try
+            {
+                DuLieuBaoMatPinCucBo payload;
+                lock (_baoMatPinLock)
+                {
+                    payload = new DuLieuBaoMatPinCucBo
+                    {
+                        SoPhutTuDangXuat = _soPhutTuDangXuat,
+                        KhoaManHinhTheoUser = new Dictionary<string, bool>(_khoaManHinhKhiHetGioTheoUser, StringComparer.OrdinalIgnoreCase),
+                        PinAdmins = _pinAdmins
+                            .Select(kv => new PinLuuDto
+                            {
+                                User = kv.Key,
+                                SaltB64 = Convert.ToBase64String(kv.Value.Salt),
+                                HashB64 = Convert.ToBase64String(kv.Value.Hash)
+                            })
+                            .ToList()
+                    };
+                }
+
+                string json = JsonSerializer.Serialize(payload);
+                byte[]? ma = Boc(Encoding.UTF8.GetBytes(json), maHoa: true);
+                if (ma == null) return;
+                Directory.CreateDirectory(Path.GetDirectoryName(_duongDanBaoMatPin)!);
+                File.WriteAllBytes(_duongDanBaoMatPin, ma);
+            }
+            catch { }
+        }
+
         public static bool DocCheDoChiPhienNay() => _chiPhienNay;
 
         public static void LuuCheDoChiPhienNay(bool chiPhienNay) => _chiPhienNay = chiPhienNay;
 
-        public static int DocSoPhutTuDangXuat() => _soPhutTuDangXuat;
+        public static int DocSoPhutTuDangXuat()
+        {
+            lock (_baoMatPinLock)
+                return _soPhutTuDangXuat;
+        }
 
-        public static void LuuSoPhutTuDangXuat(int phut) =>
-            _soPhutTuDangXuat = Math.Clamp(phut, 1, 300);
+        public static void LuuSoPhutTuDangXuat(int phut)
+        {
+            lock (_baoMatPinLock)
+                _soPhutTuDangXuat = Math.Clamp(phut, 1, 300);
+            LuuBaoMatPinCucBo();
+        }
 
         public static bool BatAmThanhThongBao
         {
@@ -547,7 +661,11 @@ namespace HealthClient.Services
         public static event Action<string>? MaPinThayDoi;
 
         public static bool DaCoMaPinAdmin(string? username)
-            => !string.IsNullOrWhiteSpace(username) && _pinAdmins.ContainsKey(username.Trim());
+        {
+            if (string.IsNullOrWhiteSpace(username)) return false;
+            lock (_baoMatPinLock)
+                return _pinAdmins.ContainsKey(username.Trim());
+        }
 
         public static void LuuMaPinAdmin(string username, string pin)
         {
@@ -555,7 +673,9 @@ namespace HealthClient.Services
             string u = username.Trim();
             byte[] salt = RandomNumberGenerator.GetBytes(16);
             byte[] hash = Rfc2898DeriveBytes.Pbkdf2(pin.Trim(), salt, 100_000, HashAlgorithmName.SHA256, 32);
-            _pinAdmins[u] = (salt, hash);
+            lock (_baoMatPinLock)
+                _pinAdmins[u] = (salt, hash);
+            LuuBaoMatPinCucBo();
             MaPinThayDoi?.Invoke(u);
         }
 
@@ -563,8 +683,12 @@ namespace HealthClient.Services
         {
             if (string.IsNullOrWhiteSpace(username)) return;
             string user = username.Trim();
-            _pinAdmins.Remove(user);
-            _khoaManHinhKhiHetGioTheoUser.Remove(user);
+            lock (_baoMatPinLock)
+            {
+                _pinAdmins.Remove(user);
+                _khoaManHinhKhiHetGioTheoUser.Remove(user);
+            }
+            LuuBaoMatPinCucBo();
             MaPinThayDoi?.Invoke(user);
         }
 
@@ -572,23 +696,32 @@ namespace HealthClient.Services
         {
             if (string.IsNullOrWhiteSpace(username))
                 return string.Equals(vaiTro, "SystemAdmin", StringComparison.OrdinalIgnoreCase);
-            if (_khoaManHinhKhiHetGioTheoUser.TryGetValue(username.Trim(), out bool saved))
-                return saved;
+            lock (_baoMatPinLock)
+            {
+                if (_khoaManHinhKhiHetGioTheoUser.TryGetValue(username.Trim(), out bool saved))
+                    return saved;
+            }
             return string.Equals(vaiTro, "SystemAdmin", StringComparison.OrdinalIgnoreCase);
         }
 
         public static void LuuKhoaManHinhKhiHetGio(string? username, bool khoaManHinh)
         {
             if (string.IsNullOrWhiteSpace(username)) return;
-            _khoaManHinhKhiHetGioTheoUser[username.Trim()] = khoaManHinh;
+            lock (_baoMatPinLock)
+                _khoaManHinhKhiHetGioTheoUser[username.Trim()] = khoaManHinh;
+            LuuBaoMatPinCucBo();
         }
 
         public static bool KiemTraMaPinAdmin(string? username, string? pin)
         {
             if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(pin))
                 return false;
-            if (!_pinAdmins.TryGetValue(username.Trim(), out var entry))
-                return false;
+            (byte[] Salt, byte[] Hash) entry;
+            lock (_baoMatPinLock)
+            {
+                if (!_pinAdmins.TryGetValue(username.Trim(), out entry))
+                    return false;
+            }
             byte[] actual = Rfc2898DeriveBytes.Pbkdf2(pin.Trim(), entry.Salt, 100_000, HashAlgorithmName.SHA256, 32);
             return CryptographicOperations.FixedTimeEquals(actual, entry.Hash);
         }

@@ -636,7 +636,7 @@ namespace HealthClient.UIToiGian
             if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
             {
                 HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Quản trị & đồng bộ danh mục nội dung y khoa", "NV4 Trọng Phú & NV3 Vĩnh Phú"),
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Quản trị & đồng bộ danh mục nội dung y khoa"),
                     LucideIconKind.Info, "Đã hiểu");
                 return;
             }
@@ -923,7 +923,7 @@ namespace HealthClient.UIToiGian
             if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
             {
                 HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Xóa bản ghi danh mục nội dung y khoa", "NV4 Trọng Phú & NV3 Vĩnh Phú"),
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Xóa bản ghi danh mục nội dung y khoa"),
                     LucideIconKind.Info, "Đã hiểu");
                 return;
             }

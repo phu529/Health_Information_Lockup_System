@@ -6,6 +6,7 @@ namespace HealthClient.Services
         SaiThongTin,   // sai ten dang nhap hoac mat khau (cung mot thong bao)
         TenDaTonTai,   // dang ky trung ten
         EmailDaTonTai, // dang ky trung email
+        TenHoacEmailDaTonTai, // dang ky trung ten hoac email (server tra thong bao gop)
         LoiKetNoi,     // khong noi duoc server / mat mang
         LoiKhac
     }

@@ -68,13 +68,17 @@ public sealed class AuthServiceTcp : IAuthService
 
     public async Task DangXuatAsync(CancellationToken token = default)
     {
-        if (!TcpClientHelper.Shared.DangNoi) return;
         try
         {
-            await TcpClientHelper.Shared.SendAsync(SessionCommands.Logout, null, token, TimeSpan.FromSeconds(2));
+            if (TcpClientHelper.Shared.DangNoi)
+                await TcpClientHelper.Shared.SendAsync(SessionCommands.Logout, null, token, TimeSpan.FromSeconds(2));
         }
         catch
         {
+        }
+        finally
+        {
+            TcpClientHelper.Shared.NgatKetNoi();
         }
     }
 
@@ -106,13 +110,15 @@ public sealed class AuthServiceTcp : IAuthService
                     ? "Tên đăng nhập hoặc email đã tồn tại."
                     : response.Message;
 
-                bool laTrungEmail =
-                    msg.Contains("email", StringComparison.OrdinalIgnoreCase) &&
-                    !msg.Contains("tên đăng nhập", StringComparison.OrdinalIgnoreCase);
+                bool coEmail = msg.Contains("email", StringComparison.OrdinalIgnoreCase);
+                bool coTen = msg.Contains("tên đăng nhập", StringComparison.OrdinalIgnoreCase);
+                MaKetQua ma = (coEmail && coTen)
+                    ? MaKetQua.TenHoacEmailDaTonTai
+                    : coEmail
+                        ? MaKetQua.EmailDaTonTai
+                        : MaKetQua.TenDaTonTai;
 
-                return new KetQuaXacThuc(
-                    laTrungEmail ? MaKetQua.EmailDaTonTai : MaKetQua.TenDaTonTai,
-                    ThongBao: msg);
+                return new KetQuaXacThuc(ma, ThongBao: msg);
             }
 
             if ((command == AuthCommands.ForgotPassword ||

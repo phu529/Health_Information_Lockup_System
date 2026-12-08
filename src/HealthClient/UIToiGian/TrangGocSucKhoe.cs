@@ -631,7 +631,9 @@ namespace HealthClient.UIToiGian
 
                 // Row 3: Tac gia an danh & thoi gian
                 string thoiGianTxt = bai.Status == HealthCornerStatus.Published
-                    ? $"Đã đăng: {(bai.PublishedAt ?? DateTime.Now):dd/MM/yyyy · HH:mm}"
+                    ? (bai.PublishedAt.HasValue
+                        ? $"Đã đăng: {bai.PublishedAt.Value:dd/MM/yyyy · HH:mm}"
+                        : "Bản nháp giao diện cục bộ (chưa gửi máy chủ)")
                     : $"Lịch hẹn dự kiến: {(bai.ScheduledAt ?? DateTime.Now):dd/MM/yyyy · HH:mm}";
                 var pnlMeta = new Panel { BackColor = Color.FromArgb(248, 250, 252), Bounds = new Rectangle(pad, y, wIn, this.Px(48)) };
                 pnlMeta.Paint += (_, e) =>
@@ -762,14 +764,6 @@ namespace HealthClient.UIToiGian
             if (baiCu != null && !CoQuyenQuanLyBai(baiCu)) return;
             if (baiCu == null && !CoQuyenTaoBai) return;
 
-            if (ChoServerGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng / chỉnh sửa bài viết Góc sức khỏe", "NV2 Hoàng Anh & NV3 Vĩnh Phú"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
-
             var (authorName, authorRole) = KhoGocSucKhoe.LayTenHienThiAnDanh(_shell.TenDangNhapHienTai, _shell.LaSystemAdmin);
             string authorUsername = _shell.TenDangNhapHienTai ?? string.Empty;
 
@@ -783,7 +777,12 @@ namespace HealthClient.UIToiGian
                 return;
 
             var kq = dlg.BaiKetQua;
-            if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
+            if (ChoServerGiaiDoan23)
+            {
+                if (kq.Status == HealthCornerStatus.Published)
+                    kq = kq with { PublishedAt = null };
+            }
+            else if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
             {
                 var guiLen = baiCu == null ? (kq with { ArticleId = 0 }) : kq;
                 var sv = await _shell.SupportAdminService.LuuBaiGocSucKhoeAsync(guiLen);
@@ -831,22 +830,24 @@ namespace HealthClient.UIToiGian
             else
                 DungDanhSachBaiViet();
             BoTri();
+
+            if (ChoServerGiaiDoan23)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Đã hiển thị thử trên cửa sổ hiện tại",
+                    "Bài viết chỉ hiển thị thử trên cửa sổ hiện tại (chưa gửi lên máy chủ nên tài khoản khác không thấy và chưa có cập nhật thời gian thực).",
+                    LucideIconKind.Info, "Đã hiểu");
+            }
         }
 
         private async Task XuLyDangNgay(HealthCornerArticle bai)
         {
             if (!CoQuyenQuanLyBai(bai)) return;
-            if (ChoServerGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng bài viết Góc sức khỏe", "NV2 Hoàng Anh & NV3 Vĩnh Phú"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
             if (!HopThoaiThongBao.HoiXacNhan(
                 FindForm(),
                 "Đăng bài viết ngay?",
-                $"Bài viết \"{bai.Title}\" sẽ chuyển sang mục Đã đăng để tất cả người dùng và bác sĩ xem ngay.",
+                ChoServerGiaiDoan23
+                    ? $"Bài viết \"{bai.Title}\" sẽ chuyển sang mục Đã đăng để xem thử trên cửa sổ hiện tại (chưa gửi máy chủ)."
+                    : $"Bài viết \"{bai.Title}\" sẽ chuyển sang mục Đã đăng để tất cả người dùng và bác sĩ xem ngay.",
                 "Đăng ngay",
                 "Hủy",
                 LucideIconKind.Check,
@@ -860,6 +861,12 @@ namespace HealthClient.UIToiGian
             var updated = _shell.KhoGocSucKhoe.DangNgay(bai.ArticleId);
             if (updated != null)
             {
+                if (ChoServerGiaiDoan23)
+                {
+                    updated = updated with { PublishedAt = null };
+                    _shell.KhoGocSucKhoe.CapNhat(updated);
+                }
+
                 if (CoQuyenTaoBai)
                 {
                     _tabQuanLyHienTai = 0;
@@ -868,9 +875,15 @@ namespace HealthClient.UIToiGian
                 if (_baiDangDoc != null && _baiDangDoc.ArticleId == bai.ArticleId)
                     _baiDangDoc = updated;
 
-                if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
+                if (!ChoServerGiaiDoan23 && !_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
                 {
                     await _shell.SupportAdminService.LuuBaiGocSucKhoeAsync(updated);
+                }
+                else if (ChoServerGiaiDoan23)
+                {
+                    HopThoaiThongBao.HienThongTin(FindForm(), "Đã cập nhật thử trên cửa sổ hiện tại",
+                        "Thao tác chỉ áp dụng thử trên cửa sổ hiện tại (chưa gửi lên máy chủ nên tài khoản khác không thấy và chưa có cập nhật thời gian thực).",
+                        LucideIconKind.Info, "Đã hiểu");
                 }
             }
         }
@@ -878,17 +891,12 @@ namespace HealthClient.UIToiGian
         private async Task XuLyXoaBai(HealthCornerArticle bai)
         {
             if (!CoQuyenQuanLyBai(bai)) return;
-            if (ChoServerGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Xóa bài viết Góc sức khỏe", "NV2 Hoàng Anh & NV3 Vĩnh Phú"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
             if (!HopThoaiThongBao.HoiXacNhan(
                 FindForm(),
                 "Xóa bài viết?",
-                $"Bạn có chắc muốn xóa bài viết \"{bai.Title}\"? Thao tác này không thể hoàn tác.",
+                ChoServerGiaiDoan23
+                    ? $"Bài viết \"{bai.Title}\" sẽ bị ẩn thử khỏi cửa sổ hiện tại (chưa xóa dữ liệu trên máy chủ)."
+                    : $"Bạn có chắc muốn xóa bài viết \"{bai.Title}\"? Thao tác này không thể hoàn tác.",
                 "Xóa bài",
                 "Hủy",
                 LucideIconKind.Trash2,
@@ -907,7 +915,7 @@ namespace HealthClient.UIToiGian
                 BoTri();
             }
 
-            if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
+            if (!ChoServerGiaiDoan23 && !_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
             {
                 await _shell.SupportAdminService.XoaBaiGocSucKhoeAsync(bai.ArticleId, bai.Title);
             }
@@ -1746,7 +1754,9 @@ namespace HealthClient.UIToiGian
                 }
 
                 string timeTxt = _bai.Status == HealthCornerStatus.Published
-                    ? (_bai.PublishedAt ?? DateTime.Now).ToString("dd/MM/yyyy · HH:mm")
+                    ? (_bai.PublishedAt.HasValue
+                        ? _bai.PublishedAt.Value.ToString("dd/MM/yyyy · HH:mm")
+                        : "Bản nháp giao diện cục bộ (chưa gửi máy chủ)")
                     : "Đang chờ tới giờ lên sóng";
                 TextRenderer.DrawText(g, timeTxt, AppTheme.ChuNho,
                     new Rectangle(xText, this.Px(35), Math.Max(80, xRightPill - xText), this.Px(18)),

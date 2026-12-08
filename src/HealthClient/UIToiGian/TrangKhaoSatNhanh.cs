@@ -1403,7 +1403,7 @@ namespace HealthClient.UIToiGian
                 if (!ThanhThongBaoHeThong.CheDoDuLieuMauDemo && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
                 {
                     HopThoaiThongBao.HienThongTin(dlg, "Chức năng đang hoàn thiện",
-                        SupportAdminClientService.ThongBaoChoHoanThienServer("Gửi phiếu khảo sát & nhắn tin cho bác sĩ", "NV2 Hoàng Anh"),
+                        SupportAdminClientService.ThongBaoChoHoanThienServer("Gửi phiếu khảo sát & nhắn tin cho bác sĩ"),
                         LucideIconKind.Info, "Đã hiểu");
                     return;
                 }

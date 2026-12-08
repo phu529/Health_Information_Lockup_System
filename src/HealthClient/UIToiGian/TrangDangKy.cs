@@ -449,7 +449,7 @@ namespace HealthClient.UIToiGian
                         return;
 
                     case MaKetQua.TenDaTonTai:
-                        _ten.Loi = "Tên này đã có người dùng.";
+                        _ten.Loi = "Tên đăng nhập này đã có người sử dụng.";
                         _vungNhap.ScrollControlIntoView(_ten);
                         _ten.Focus();
                         break;
@@ -462,6 +462,14 @@ namespace HealthClient.UIToiGian
                         _email.Focus();
                         break;
 
+                    case MaKetQua.TenHoacEmailDaTonTai:
+                        _ten.Loi = "Tên đăng nhập này có thể đã tồn tại.";
+                        _email.Loi = "Hoặc email này đã gắn với tài khoản khác.";
+                        _loiChung.Text = "Tên đăng nhập hoặc email đã được sử dụng. Vui lòng kiểm tra lại cả hai ô.";
+                        _vungNhap.ScrollControlIntoView(_ten);
+                        _ten.Focus();
+                        break;
+
                     case MaKetQua.LoiKetNoi:
                         _loiChung.Text = "Không kết nối được tới máy chủ. Hãy thử lại.";
                         break;
@@ -469,7 +477,8 @@ namespace HealthClient.UIToiGian
                     default:
                         string tb = kq.ThongBao
                             ?? "Đã xảy ra lỗi không mong muốn. Vui lòng thử lại.";
-                        if (tb.Contains("email", StringComparison.OrdinalIgnoreCase))
+                        if (tb.Contains("email", StringComparison.OrdinalIgnoreCase) &&
+                            !tb.Contains("tên đăng nhập", StringComparison.OrdinalIgnoreCase))
                         {
                             _email.Loi = "Email này đã gắn với tài khoản khác (mỗi tài khoản chỉ dùng 1 Email duy nhất để khôi phục mật khẩu OTP).";
                             _vungNhap.ScrollControlIntoView(_email);

@@ -832,7 +832,7 @@ namespace HealthClient.UIToiGian
             string statusText;
             if (!LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
             {
-                statusText = "• Chế độ hiển thị giao diện sơ cứu & Thẻ QR y tế (luồng gửi tín hiệu báo động 115 tới Trạm trực Quản trị đang chờ hoàn thiện trên máy chủ — NV2 Hoàng Anh).";
+                statusText = "• Chế độ hiển thị giao diện sơ cứu & Thẻ QR y tế (luồng gửi tín hiệu báo động 115 tới Trạm trực Quản trị chưa kết nối máy chủ).";
             }
             else if (!CheDoCapture && TcpClientHelper.Shared.DangNoi)
             {
@@ -1294,16 +1294,25 @@ namespace HealthClient.UIToiGian
                     "Vui lòng vào Cài đặt → Tự khóa & Mã PIN để tạo Mã PIN 6 số trước khi khóa màn hình.");
                 return;
             }
-            if (!HopThoaiKhoaManHinhAdmin.HienKhoaManHinh(this, TenDangNhapHienTai, HoTenHienTai ?? TenDangNhapHienTai, VaiTroHienTai))
+            bool truocDo = _dangMoDemNguoc;
+            _dangMoDemNguoc = true;
+            try
             {
-                DangXuat(guiLenServer: true);
-                HienDangNhap(CoQuyenQuanTri
-                    ? "Bạn đã đăng xuất khỏi Cổng Quản trị viên."
-                    : "Bạn đã đăng xuất khỏi phiên làm việc.");
+                if (!HopThoaiKhoaManHinhAdmin.HienKhoaManHinh(this, TenDangNhapHienTai, HoTenHienTai ?? TenDangNhapHienTai, VaiTroHienTai))
+                {
+                    DangXuat(guiLenServer: true);
+                    HienDangNhap(CoQuyenQuanTri
+                        ? "Bạn đã đăng xuất khỏi Cổng Quản trị viên."
+                        : "Bạn đã đăng xuất khỏi phiên làm việc.");
+                }
+                else
+                {
+                    DatLaiBoDemNhanRoi();
+                }
             }
-            else
+            finally
             {
-                DatLaiBoDemNhanRoi();
+                _dangMoDemNguoc = truocDo;
             }
         }
 

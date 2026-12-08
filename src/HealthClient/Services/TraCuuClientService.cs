@@ -1027,7 +1027,7 @@ internal sealed class TraCuuClientService
         {
             return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
                 ? (true, ErrorCode.Success, "Đã ghi nhận tin nhắn tư vấn trong chế độ xem trước giao diện.", null)
-                : (false, ErrorCode.NotFound, SupportAdminClientService.ThongBaoChoHoanThienServer("Nhắn tin tư vấn trực tuyến với bác sĩ", "NV2 Hoàng Anh"), null);
+                : (false, ErrorCode.NotFound, SupportAdminClientService.ThongBaoChoHoanThienServer("Nhắn tin tư vấn trực tuyến với bác sĩ"), null);
         }
         if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
             return (false, ErrorCode.InternalServerError, "Không kết nối được với máy chủ.", null);
@@ -1064,7 +1064,7 @@ internal sealed class TraCuuClientService
         {
             return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
                 ? (true, ErrorCode.Success, "Đã kích hoạt cảnh báo 115 trên chế độ xem trước giao diện.", null)
-                : (false, ErrorCode.NotFound, SupportAdminClientService.ThongBaoChoHoanThienServer("Gửi tín hiệu báo động 115 tới Trạm trực Quản trị", "NV2 Hoàng Anh"), null);
+                : (false, ErrorCode.NotFound, SupportAdminClientService.ThongBaoChoHoanThienServer("Gửi tín hiệu báo động 115 tới Trạm trực Quản trị"), null);
         }
         if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
             return (false, ErrorCode.InternalServerError, "Không kết nối được với máy chủ.", null);

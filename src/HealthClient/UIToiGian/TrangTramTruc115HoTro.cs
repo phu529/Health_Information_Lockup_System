@@ -308,7 +308,7 @@ namespace HealthClient.UIToiGian
                             if (ChoServerGiaiDoan23)
                             {
                                 HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                                    SupportAdminClientService.ThongBaoChoHoanThienServer("Xử lý cảnh báo khẩn cấp 115", "NV2 Hoàng Anh & NV4 Trọng Phú"),
+                                    SupportAdminClientService.ThongBaoChoHoanThienServer("Xử lý cảnh báo khẩn cấp 115"),
                                     LucideIconKind.Info, "Đã hiểu");
                                 return;
                             }
@@ -383,7 +383,7 @@ namespace HealthClient.UIToiGian
                             if (ChoServerGiaiDoan23)
                             {
                                 HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                                    SupportAdminClientService.ThongBaoChoHoanThienServer("Cập nhật trạng thái xử lý báo lỗi", "NV2 Hoàng Anh & NV4 Trọng Phú"),
+                                    SupportAdminClientService.ThongBaoChoHoanThienServer("Cập nhật trạng thái xử lý báo lỗi"),
                                     LucideIconKind.Info, "Đã hiểu");
                                 return;
                             }
@@ -540,7 +540,7 @@ namespace HealthClient.UIToiGian
             if (ChoServerGiaiDoan23)
             {
                 HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Phản hồi khẩn cấp 115", "NV2 Hoàng Anh & NV4 Trọng Phú"),
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Phản hồi khẩn cấp 115"),
                     LucideIconKind.Info, "Đã hiểu");
                 return;
             }
@@ -588,7 +588,7 @@ namespace HealthClient.UIToiGian
             if (ChoServerGiaiDoan23)
             {
                 HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Phản hồi báo lỗi & hỗ trợ", "NV2 Hoàng Anh & NV4 Trọng Phú"),
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Phản hồi báo lỗi & hỗ trợ"),
                     LucideIconKind.Info, "Đã hiểu");
                 return;
             }
@@ -636,7 +636,7 @@ namespace HealthClient.UIToiGian
             if (ChoServerGiaiDoan23)
             {
                 HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Duyệt cấp quyền quản trị", "NV4 Trọng Phú"),
+                    SupportAdminClientService.ThongBaoChoHoanThienServer("Duyệt cấp quyền quản trị"),
                     LucideIconKind.Info, "Đã hiểu");
                 return;
             }

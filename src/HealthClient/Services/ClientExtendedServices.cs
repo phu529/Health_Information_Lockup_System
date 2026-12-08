@@ -1760,7 +1760,7 @@ public sealed class SessionClientService
             _auditLogs.Insert(0, new AuditLogClientItem(DateTime.Now, "admin01", "Đăng xuất cưỡng bức", sessionId, true));
             return (true, "Đã đăng xuất thiết bị khỏi tài khoản (chế độ xem trước giao diện).");
         }
-        return (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất thiết bị từ xa", "NV4 Trọng Phú"));
+        return (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất thiết bị từ xa"));
     }
 
     public async Task<(bool ThanhCong, string ThongBao)> DangXuatTatCaPhienKhacAsync(
@@ -1791,7 +1791,7 @@ public sealed class SessionClientService
 
         if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
             return (true, "Đã đăng xuất tất cả thiết bị khác (chế độ xem trước giao diện).");
-        return (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất tất cả thiết bị khác", "NV4 Trọng Phú"));
+        return (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất tất cả thiết bị khác"));
     }
 
     public async Task<List<LichSuPhienItem>> LayLichSuPhienAsync(
@@ -2198,7 +2198,7 @@ public sealed class SessionClientService
         {
             return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
                 ? (true, "Đã cập nhật phân quyền trong chế độ xem trước giao diện.")
-                : (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Phân quyền tài khoản", "NV4 Trọng Phú"));
+                : (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Phân quyền tài khoản"));
         }
         if (!TcpClientHelper.Shared.DangNoi)
             return (false, "Chưa kết nối máy chủ.");
@@ -2224,7 +2224,7 @@ public sealed class SessionClientService
         {
             return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
                 ? (true, "Đã tạo tài khoản trong chế độ xem trước giao diện.", 0)
-                : (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Cấp tài khoản nội bộ", "NV4 Trọng Phú"), 0);
+                : (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Cấp tài khoản nội bộ"), 0);
         }
         if (!TcpClientHelper.Shared.DangNoi)
             return (false, "Chưa kết nối máy chủ.", 0);
@@ -2306,8 +2306,8 @@ public sealed class SupportAdminClientService
     /// </summary>
     internal static readonly bool BatLuongSocketGiaiDoan23 = false;
 
-    public static string ThongBaoChoHoanThienServer(string tenChucNang, string thanhVienPhuTrach) =>
-        $"Chức năng \"{tenChucNang}\" hiện chỉ mới hoàn thiện phần giao diện và đang chờ tích hợp luồng xử lý máy chủ ({thanhVienPhuTrach}).";
+    public static string ThongBaoChoHoanThienServer(string tenChucNang, string? _ = null) =>
+        $"Chức năng \"{tenChucNang}\" hiện mới có giao diện, chưa kết nối luồng xử lý máy chủ.";
 
     public const int MaxAttachmentBytes = 5 * 1024 * 1024;
     public const int RawChunkSizeBytes = 32 * 1024; // <= 32 KiB thô -> Base64 ~43.7 KiB < 64 KiB
@@ -2374,7 +2374,7 @@ public sealed class SupportAdminClientService
             return (true, "Đã hiển thị thông báo trên chế độ xem trước giao diện.", localDto);
         }
 
-        return (false, ThongBaoChoHoanThienServer("Phát thông báo toàn hệ thống (Broadcast)", "NV2 Hoàng Anh"), null);
+        return (false, ThongBaoChoHoanThienServer("Phát thông báo toàn hệ thống (Broadcast)"), null);
     }
 
     public async Task<KetQuaGuiBaoLoi> GuiBaoLoiKemTepAsync(
@@ -2498,7 +2498,7 @@ public sealed class SupportAdminClientService
             return new KetQuaGuiBaoLoi(true, "Đã ghi nhận góp ý / báo lỗi trên chế độ xem trước giao diện.", false);
         }
 
-        return new KetQuaGuiBaoLoi(false, ThongBaoChoHoanThienServer("Gửi báo lỗi / góp ý kèm tệp đính kèm", "NV2 Hoàng Anh"), false);
+        return new KetQuaGuiBaoLoi(false, ThongBaoChoHoanThienServer("Gửi báo lỗi / góp ý kèm tệp đính kèm"), false);
     }
 
     public async Task<(bool ThanhCong, string ThongBao)> CapNhatTrangThaiBacSiAsync(
@@ -2520,7 +2520,7 @@ public sealed class SupportAdminClientService
                 if (resp.Status == ErrorCode.Success)
                     return (true, resp.Message);
                 if (resp.Status == ErrorCode.NotFound)
-                    return (false, ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ", "NV2 Hoàng Anh"));
+                    return (false, ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ"));
                 return (false, resp.Message);
             }
             catch
@@ -2529,7 +2529,7 @@ public sealed class SupportAdminClientService
         }
         return (cheDoCapture || HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
             ? (true, "Đã cập nhật trạng thái bác sĩ trong chế độ xem trước giao diện.")
-            : (false, ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ", "NV2 Hoàng Anh"));
+            : (false, ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ"));
     }
 
     public async Task<KetQuaAdminCrud> GuiLenhAdminCrudAsync(
@@ -2570,7 +2570,7 @@ public sealed class SupportAdminClientService
                 if (resp.Status == ErrorCode.Forbidden)
                     return new KetQuaAdminCrud(false, "Bạn không có quyền quản trị nội dung.", true);
                 if (resp.Status == ErrorCode.NotFound)
-                    return new KetQuaAdminCrud(false, ThongBaoChoHoanThienServer("Quản trị danh mục nội dung (CRUD)", "NV4 Trọng Phú & NV3 Vĩnh Phú"), false);
+                    return new KetQuaAdminCrud(false, ThongBaoChoHoanThienServer("Quản trị danh mục nội dung (CRUD)"), false);
                 return new KetQuaAdminCrud(false, resp.Message, true);
             }
             catch
@@ -2580,7 +2580,7 @@ public sealed class SupportAdminClientService
 
         return (cheDoCapture || HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
             ? new KetQuaAdminCrud(true, "Đã lưu thay đổi nội dung trong chế độ xem trước giao diện.", false)
-            : new KetQuaAdminCrud(false, ThongBaoChoHoanThienServer("Quản trị danh mục nội dung (CRUD)", "NV4 Trọng Phú & NV3 Vĩnh Phú"), false);
+            : new KetQuaAdminCrud(false, ThongBaoChoHoanThienServer("Quản trị danh mục nội dung (CRUD)"), false);
     }
 
     public static string DinhDangKichThuoc(long bytes)
@@ -2600,7 +2600,7 @@ public sealed class SupportAdminClientService
         {
             return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
                 ? (true, "Đã gửi phản hồi tư vấn trong chế độ xem trước giao diện.", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
-                : (false, ThongBaoChoHoanThienServer("Tư vấn trực tuyến với bệnh nhân", "NV2 Hoàng Anh"), 0);
+                : (false, ThongBaoChoHoanThienServer("Tư vấn trực tuyến với bệnh nhân"), 0);
         }
         if (!TcpClientHelper.Shared.DangNoi)
             return (false, "Chưa kết nối máy chủ.", 0);
@@ -3081,7 +3081,7 @@ public sealed class SupportAdminClientService
         {
             return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
                 ? (true, "Đã gỡ thông báo trong chế độ xem trước giao diện.")
-                : (false, ThongBaoChoHoanThienServer("Gỡ thông báo toàn hệ thống", "NV2 Hoàng Anh"));
+                : (false, ThongBaoChoHoanThienServer("Gỡ thông báo toàn hệ thống"));
         }
         if (!TcpClientHelper.Shared.DangNoi)
             return (false, "Chưa kết nối được tới máy chủ.");
@@ -3324,7 +3324,7 @@ public sealed class KhoGocSucKhoe
             if (status == HealthCornerStatus.Published)
             {
                 return _ds.Where(x => x.Status == HealthCornerStatus.Published)
-                    .OrderByDescending(x => x.PublishedAt ?? DateTime.MinValue)
+                    .OrderByDescending(x => x.PublishedAt ?? DateTime.MaxValue)
                     .ThenByDescending(x => x.ArticleId)
                     .ToList();
             }
