@@ -368,14 +368,6 @@ namespace HealthClient.UIToiGian
             };
             _trangChuSauDangNhap.YeuCauDoiTrangThaiBacSi += async ranh =>
             {
-                if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
-                {
-                    _trangChuSauDangNhap.DatTrangThaiRanhBacSi(_shell.KhoChatBacSi.TrangThaiBacSiCuaToiRanh);
-                    HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                        SupportAdminClientService.ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ"),
-                        LucideIconKind.Info, "Đã hiểu");
-                    return;
-                }
                 var (ok, msg) = await _shell.SupportAdminService.CapNhatTrangThaiBacSiAsync(ranh, _shell.CheDoCapture);
                 if (IsDisposed) return;
                 if (!ok)

@@ -406,7 +406,9 @@ namespace HealthClient.UIToiGian
                         return;
                     }
 
-                    if (Shell.LaCheDoGiaoDienThuan || SupportAdminClientService.BatLuongSocketGiaiDoan23)
+                    bool serverYeuCau2Fa = laAdminServer &&
+                        (kqSrv?.NeedBindEmail.HasValue == true || !string.IsNullOrWhiteSpace(kqSrv?.PendingAuthToken));
+                    if (Shell.LaCheDoGiaoDienThuan || serverYeuCau2Fa)
                     {
                         bool? needBindEmail = laAdminServer ? kqSrv?.NeedBindEmail : null;
                         string? maskedEmail = laAdminServer ? kqSrv?.MaskedEmail : null;

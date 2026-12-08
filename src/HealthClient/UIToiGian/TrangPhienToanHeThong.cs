@@ -397,21 +397,12 @@ namespace HealthClient.UIToiGian
             BoTri();
         }
 
-        private bool ChoServerGiaiDoan23 => !_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23;
-
         private async Task MoCapTaiKhoanAdminAsync()
         {
             string actor = _shell.TenDangNhapHienTai ?? "admin01";
             using var dlg = new HopThoaiCapTaiKhoanAdmin(tuCongDangNhap: false, nguoiCap: actor);
             if (dlg.ShowDialog(FindForm()) != DialogResult.OK || dlg.TaiKhoanMoi == null)
                 return;
-            if (ChoServerGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Cấp tài khoản nội bộ"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
 
             var tkMoi = dlg.TaiKhoanMoi;
             string? thongBaoTuServer = null;
@@ -611,13 +602,6 @@ namespace HealthClient.UIToiGian
         private async Task CapThuHoiQuyenAsync(TaiKhoanPhienAdminItem tk)
         {
             if (string.Equals(tk.VaiTro, "SystemAdmin", StringComparison.OrdinalIgnoreCase)) return;
-            if (ChoServerGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Cấp / thu hồi quyền tài khoản"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
 
             bool seCapQuyen = !string.Equals(tk.VaiTro, "ContentAdmin", StringComparison.OrdinalIgnoreCase);
             string vaiTroMoi = seCapQuyen ? "ContentAdmin" : "User";
@@ -816,7 +800,7 @@ namespace HealthClient.UIToiGian
 
         private void MoKhoaHoSoKhanCap(TaiKhoanPhienAdminItem tk)
         {
-            if (ChoServerGiaiDoan23)
+            if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.DaBietCoHoTro("EMERGENCY_LIST"))
             {
                 HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
                     SupportAdminClientService.ThongBaoChoHoanThienServer("Mở khóa hồ sơ khẩn cấp người dùng"),
@@ -1030,13 +1014,6 @@ namespace HealthClient.UIToiGian
 
         private async Task CuongBucMotPhienAsync(TaiKhoanPhienAdminItem tk, SessionInfoPayload phien)
         {
-            if (ChoServerGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất cưỡng bức thiết bị từ xa"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
             if (!HopThoaiStepUpAdmin.XacThucThaoTacNhayCam(
                 FindForm(),
                 _shell.TenDangNhapHienTai,
@@ -1075,13 +1052,6 @@ namespace HealthClient.UIToiGian
         {
             var danhSachKhac = tk.PhienOnline.Where(p => !LaPhienThietBiNay(tk, p)).ToList();
             if (danhSachKhac.Count == 0) return;
-            if (ChoServerGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất cưỡng bức toàn bộ phiên"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
             if (!HopThoaiStepUpAdmin.XacThucThaoTacNhayCam(
                 FindForm(),
                 _shell.TenDangNhapHienTai,

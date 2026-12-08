@@ -1696,14 +1696,6 @@ namespace HealthClient.UIToiGian
 
         private async Task DangXuatMotThietBiAsync(SessionInfoPayload item, bool hoiLai)
         {
-            if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất thiết bị từ xa"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
-
             if (hoiLai && !HopThoaiThongBao.HoiXacNhan(
                 FindForm(),
                 $"Đăng xuất {item.TenMay}?",
@@ -1740,14 +1732,6 @@ namespace HealthClient.UIToiGian
 
         private async Task DangXuatTatCaKhacAsync()
         {
-            if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất tất cả thiết bị khác"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
-
             if (!HopThoaiThongBao.HoiXacNhan(
                 FindForm(),
                 "Đăng xuất tất cả thiết bị khác?",

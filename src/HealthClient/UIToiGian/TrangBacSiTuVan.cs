@@ -3,6 +3,7 @@ using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using HealthClient.Network;
 using HealthClient.Services;
+using HealthShared;
 
 namespace HealthClient.UIToiGian
 {
@@ -714,18 +715,8 @@ namespace HealthClient.UIToiGian
             }
         }
 
-        private bool ChoServerGiaiDoan23 => !_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23;
-
         private async Task DoiTrangThaiBacSiAsync()
         {
-            if (ChoServerGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
-
             var dsHeThong = _dsBacSi.Where(b => b.LaBacSiAoHeThong).ToList();
             bool dangTatCaRanh = dsHeThong.Count > 0
                 ? dsHeThong.All(b => b.DangRanh)
@@ -747,14 +738,6 @@ namespace HealthClient.UIToiGian
 
         private async Task DoiTrangThaiMotBacSiAsync(BacSiGoiYItem bs)
         {
-            if (ChoServerGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
-
             bool moi = !bs.DangRanh;
             var (ok, msg) = await _shell.SupportAdminService.CapNhatTrangThaiBacSiAsync(moi, _shell.CheDoCapture, bs.Id);
             if (IsDisposed) return;
@@ -890,18 +873,31 @@ namespace HealthClient.UIToiGian
                             var cur = item;
                             _noiDungGrid.Controls.Add(new TheLichTaiKhamBacSiCard(
                                 cur,
-                                onDoiGio: () =>
+                                onDoiGio: async () =>
                                 {
                                     string tenBn = string.IsNullOrWhiteSpace(cur.HoTenUser) ? cur.UserTenDangNhap : cur.HoTenUser;
                                     using var dlg = new HopThoaiDatLichTaiKhamBacSi(tenBn, cur.UserTenDangNhap, cur);
                                     if (dlg.ShowDialog(FindForm()) == DialogResult.OK)
                                     {
-                                        if (ChoServerGiaiDoan23)
+                                        bool ketNoiServer = !_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture;
+                                        if (ketNoiServer)
                                         {
-                                            HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                                                SupportAdminClientService.ThongBaoChoHoanThienServer("Đặt và cập nhật lịch nhắc tái khám"),
-                                                LucideIconKind.Info, "Đã hiểu");
-                                            return;
+                                            var (ok, khongHoTro, msg) = await _shell.SupportAdminService.CapNhatLichNhacServerAsync(
+                                                cur.Id, cur.UserTenDangNhap, dlg.ThoiGianChon, dlg.TieuDeChon, dlg.DiaDiemChon);
+                                            if (IsDisposed) return;
+                                            if (!ok)
+                                            {
+                                                if (khongHoTro)
+                                                {
+                                                    HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                                                        msg, LucideIconKind.Info, "Đã hiểu");
+                                                }
+                                                else
+                                                {
+                                                    HopThoaiThongBao.HienCanhBao(FindForm(), "Không cập nhật được lịch hẹn", msg);
+                                                }
+                                                return;
+                                            }
                                         }
                                         _shell.KhoNhacTaiKham.CapNhatGioHen(
                                             cur.Id,
@@ -912,12 +908,7 @@ namespace HealthClient.UIToiGian
                                             ? LayTenBacSiTheoHoiThoai(null)
                                             : cur.TenBacSi;
                                         string diaDiemMoi = string.IsNullOrWhiteSpace(dlg.DiaDiemChon) ? "Theo lịch hẹn phòng khám" : dlg.DiaDiemChon;
-                                        if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
-                                        {
-                                            _ = _shell.SupportAdminService.CapNhatLichNhacServerAsync(
-                                                cur.Id, cur.UserTenDangNhap, dlg.ThoiGianChon, dlg.TieuDeChon, dlg.DiaDiemChon);
-                                        }
-                                        else
+                                        if (!ketNoiServer)
                                         {
                                             _shell.KhoThongBaoCaNhan.Them(
                                                 cur.UserTenDangNhap,
@@ -930,24 +921,32 @@ namespace HealthClient.UIToiGian
                                         }
                                     }
                                 },
-                                onHuyLich: () =>
+                                onHuyLich: async () =>
                                 {
-                                    if (ChoServerGiaiDoan23)
+                                    bool ketNoiServer = !_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture;
+                                    if (ketNoiServer)
                                     {
-                                        HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                                            SupportAdminClientService.ThongBaoChoHoanThienServer("Hủy lịch nhắc tái khám"),
-                                            LucideIconKind.Info, "Đã hiểu");
-                                        return;
+                                        var (ok, khongHoTro, msg) = await _shell.SupportAdminService.HuyLichNhacServerAsync(cur.Id, cur.UserTenDangNhap);
+                                        if (IsDisposed) return;
+                                        if (!ok)
+                                        {
+                                            if (khongHoTro)
+                                            {
+                                                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                                                    msg, LucideIconKind.Info, "Đã hiểu");
+                                            }
+                                            else
+                                            {
+                                                HopThoaiThongBao.HienCanhBao(FindForm(), "Không hủy được lịch hẹn", msg);
+                                            }
+                                            return;
+                                        }
                                     }
                                     _shell.KhoNhacTaiKham.HuyLich(cur.Id);
                                     string tenBs = string.IsNullOrWhiteSpace(cur.TenBacSi)
                                         ? LayTenBacSiTheoHoiThoai(null)
                                         : cur.TenBacSi;
-                                    if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
-                                    {
-                                        _ = _shell.SupportAdminService.HuyLichNhacServerAsync(cur.Id, cur.UserTenDangNhap);
-                                    }
-                                    else
+                                    if (!ketNoiServer)
                                     {
                                         _shell.KhoThongBaoCaNhan.Them(
                                             cur.UserTenDangNhap,
@@ -1404,23 +1403,36 @@ namespace HealthClient.UIToiGian
                 _btnGuiTin.Enabled = false;
                 try
                 {
-                    if (!ChoServerGiaiDoan23 && !_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
+                    bool chiThuCucBo = false;
+                    bool ketNoiServer = !_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi;
+                    if (ketNoiServer)
                     {
-                        var (ok, msg, _) = await _shell.SupportAdminService.GuiTraLoiTuVanAsync(
+                        var (ok, status, msg, _) = await _shell.SupportAdminService.GuiTraLoiTuVanAsync(
                             bn.UserId, bn.TenDangNhap, bn.DoctorId, noiDung, tenBs);
                         if (IsDisposed) return;
                         if (!ok)
                         {
-                            HopThoaiThongBao.HienCanhBao(FindForm(), "Không gửi được phản hồi", msg);
-                            return;
+                            if (status == ErrorCode.NotFound)
+                            {
+                                chiThuCucBo = true;
+                            }
+                            else
+                            {
+                                HopThoaiThongBao.HienCanhBao(FindForm(), "Không gửi được phản hồi", msg);
+                                return;
+                            }
                         }
+                    }
+                    else if (!_shell.LaCheDoGiaoDienThuan)
+                    {
+                        chiThuCucBo = true;
                     }
 
                     _shell.KhoChatBacSi.BacSiTraLoiBenhNhan(bn.TenDangNhap, bn.DoctorId, tenBs, noiDung);
                     _txtTinNhan.Text = string.Empty;
                     NapLuongTinNhan();
 
-                    if (ChoServerGiaiDoan23)
+                    if (chiThuCucBo)
                     {
                         HopThoaiThongBao.HienCanhBao(FindForm(), "Không gửi được tới máy chủ",
                             "Không gửi được tới máy chủ: luồng tư vấn trực tuyến chưa kết nối (tin nhắn chỉ hiển thị thử trên cửa sổ này).");
@@ -1443,17 +1455,30 @@ namespace HealthClient.UIToiGian
             _btnGuiTin.Enabled = false;
             try
             {
-                if (!ChoServerGiaiDoan23 && !_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
+                bool chiThuCucBo = false;
+                bool ketNoiServer = !_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi;
+                if (ketNoiServer)
                 {
-                    var (ok, _, msg, _) = await _shell.TraCuuService.GuiTinBacSiAsync(
+                    var (ok, status, msg, _) = await _shell.TraCuuService.GuiTinBacSiAsync(
                         bs.Id, bs.ChuyenKhoa, noiDung, dinhKem, phieuDinhKem?.SurveyId);
                     if (IsDisposed) return;
 
                     if (!ok)
                     {
-                        HopThoaiThongBao.HienCanhBao(FindForm(), "Không gửi được tin nhắn", msg);
-                        return;
+                        if (status == ErrorCode.NotFound)
+                        {
+                            chiThuCucBo = true;
+                        }
+                        else
+                        {
+                            HopThoaiThongBao.HienCanhBao(FindForm(), "Không gửi được tin nhắn", msg);
+                            return;
+                        }
                     }
+                }
+                else if (!_shell.LaCheDoGiaoDienThuan)
+                {
+                    chiThuCucBo = true;
                 }
 
                 _shell.KhoChatBacSi.ThemTinBenhNhanGui(
@@ -1470,7 +1495,7 @@ namespace HealthClient.UIToiGian
                 _txtTinNhan.Text = string.Empty;
                 NapLuongTinNhan();
 
-                if (ChoServerGiaiDoan23)
+                if (chiThuCucBo)
                 {
                     HopThoaiThongBao.HienCanhBao(FindForm(), "Không gửi được tới máy chủ",
                         "Không gửi được tới máy chủ: luồng tư vấn trực tuyến chưa kết nối (tin nhắn chỉ hiển thị thử trên cửa sổ này).");
@@ -1491,20 +1516,13 @@ namespace HealthClient.UIToiGian
             using var dlg = new HopThoaiDatLichTaiKhamBacSi(bn.TenBenhNhan, bn.TenDangNhap, banCu: null);
             if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
 
-            if (ChoServerGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Đặt lịch nhắc tái khám cho bệnh nhân"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
-
             string tenBs = LayTenBacSiTheoHoiThoai(bn.ChuyenKhoa);
             string bsUser = _shell.TenDangNhapHienTai ?? "bacsi01";
+            bool ketNoiServer = !_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture;
             LichNhacTaiKhamItem? svCreated = null;
-            if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
+            if (ketNoiServer)
             {
-                svCreated = await _shell.SupportAdminService.TaoLichNhacServerAsync(
+                var (okLich, khongHoTroLich, msgLich, svRes) = await _shell.SupportAdminService.TaoLichNhacServerAsync(
                     bn.TenDangNhap,
                     bn.TenBenhNhan,
                     bsUser,
@@ -1514,6 +1532,20 @@ namespace HealthClient.UIToiGian
                     "BacSiDat",
                     tenBs);
                 if (IsDisposed) return;
+                if (!okLich)
+                {
+                    if (khongHoTroLich)
+                    {
+                        HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                            msgLich, LucideIconKind.Info, "Đã hiểu");
+                    }
+                    else
+                    {
+                        HopThoaiThongBao.HienCanhBao(FindForm(), "Không tạo được lịch tái khám", msgLich);
+                    }
+                    return;
+                }
+                svCreated = svRes;
             }
 
             var created = _shell.KhoNhacTaiKham.ThemChoUser(
@@ -1529,18 +1561,24 @@ namespace HealthClient.UIToiGian
 
             string diaDiemMsg = string.IsNullOrWhiteSpace(created.DiaDiem) ? "Phòng khám theo lịch hẹn" : created.DiaDiem;
             string chatMsg = $"[Lịch nhắc tái khám] {created.TieuDe} · Thời gian: {created.ThoiGian:dd/MM/yyyy HH:mm} · Địa điểm: {diaDiemMsg}.";
-            if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
+            bool appendChat = !ketNoiServer;
+            if (ketNoiServer && TcpClientHelper.Shared.DangNoi)
             {
-                await _shell.SupportAdminService.GuiTraLoiTuVanAsync(bn.UserId, bn.TenDangNhap, bn.DoctorId, chatMsg, tenBs);
+                var (okChat, _, _, _) = await _shell.SupportAdminService.GuiTraLoiTuVanAsync(
+                    bn.UserId, bn.TenDangNhap, bn.DoctorId, chatMsg, tenBs);
                 if (IsDisposed) return;
+                appendChat = okChat;
             }
-            _shell.KhoChatBacSi.BacSiTraLoiBenhNhan(
-                bn.TenDangNhap,
-                bn.DoctorId,
-                tenBs,
-                chatMsg);
+            if (appendChat)
+            {
+                _shell.KhoChatBacSi.BacSiTraLoiBenhNhan(
+                    bn.TenDangNhap,
+                    bn.DoctorId,
+                    tenBs,
+                    chatMsg);
+            }
 
-            if (_shell.CheDoCapture || !TcpClientHelper.Shared.DangNoi)
+            if (!ketNoiServer)
             {
                 _shell.KhoThongBaoCaNhan.Them(
                     bn.TenDangNhap,

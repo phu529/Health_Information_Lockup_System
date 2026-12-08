@@ -144,14 +144,6 @@ namespace HealthClient.UIToiGian
 
         private async Task GuiBroadcastAsync()
         {
-            if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Phát thông báo toàn hệ thống (Broadcast)"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
-
             string td = _txtTieuDe.Text.Trim();
             string nd = _txtNoiDung.Text.Trim();
             if (string.IsNullOrWhiteSpace(td) || string.IsNullOrWhiteSpace(nd))

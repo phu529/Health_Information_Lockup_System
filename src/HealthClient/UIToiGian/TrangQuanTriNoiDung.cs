@@ -633,14 +633,6 @@ namespace HealthClient.UIToiGian
 
         private async Task LuuMucAsync()
         {
-            if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Quản trị & đồng bộ danh mục nội dung y khoa"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
-
             string doiTuong = _tabHienTai switch
             {
                 0 => "Benh",
@@ -651,6 +643,7 @@ namespace HealthClient.UIToiGian
             };
 
             object? duLieuGui = null;
+            Action? applyLocal = null;
             if (_tabHienTai == 0)
             {
                 if (string.IsNullOrWhiteSpace(_f1.Text) || string.IsNullOrWhiteSpace(_f3.Text) || string.IsNullOrWhiteSpace(_f4.Text) || string.IsNullOrWhiteSpace(_f7.Text))
@@ -676,25 +669,45 @@ namespace HealthClient.UIToiGian
                         Nguon = _f4.Text.Trim(),
                         NgayTruyCap = _f7.Text.Trim()
                     };
-                    _dsBenh.Insert(0, item);
-                    _selectedId = newId;
                     duLieuGui = item;
+                    applyLocal = () =>
+                    {
+                        _dsBenh.Insert(0, item);
+                        _selectedId = newId;
+                    };
                 }
                 else
                 {
                     var b = _dsBenh.FirstOrDefault(x => x.Id == _selectedId);
                     if (b == null) return;
-                    b.TenBenh = _f1.Text.Trim();
-                    b.TenNhom = _cbo1.SelectedText;
-                    b.MaIcd = _f2.Text.Trim();
-                    b.MucDoPhoBien = _cbo2.SelectedText;
-                    b.SoTrieuChungDu = soDu;
-                    b.ChuyenKhoa = _f3.Text.Trim();
-                    b.TongQuan = _f5.Text.Trim();
-                    b.KhiNaoDiKham = _f6.Text.Trim();
-                    b.Nguon = _f4.Text.Trim();
-                    b.NgayTruyCap = _f7.Text.Trim();
-                    duLieuGui = b;
+                    var updated = new BenhCrudItem
+                    {
+                        Id = b.Id,
+                        TenBenh = _f1.Text.Trim(),
+                        TenNhom = _cbo1.SelectedText,
+                        MaIcd = _f2.Text.Trim(),
+                        MucDoPhoBien = _cbo2.SelectedText,
+                        SoTrieuChungDu = soDu,
+                        ChuyenKhoa = _f3.Text.Trim(),
+                        TongQuan = _f5.Text.Trim(),
+                        KhiNaoDiKham = _f6.Text.Trim(),
+                        Nguon = _f4.Text.Trim(),
+                        NgayTruyCap = _f7.Text.Trim()
+                    };
+                    duLieuGui = updated;
+                    applyLocal = () =>
+                    {
+                        b.TenBenh = updated.TenBenh;
+                        b.TenNhom = updated.TenNhom;
+                        b.MaIcd = updated.MaIcd;
+                        b.MucDoPhoBien = updated.MucDoPhoBien;
+                        b.SoTrieuChungDu = updated.SoTrieuChungDu;
+                        b.ChuyenKhoa = updated.ChuyenKhoa;
+                        b.TongQuan = updated.TongQuan;
+                        b.KhiNaoDiKham = updated.KhiNaoDiKham;
+                        b.Nguon = updated.Nguon;
+                        b.NgayTruyCap = updated.NgayTruyCap;
+                    };
                 }
             }
             else if (_tabHienTai == 1)
@@ -717,21 +730,37 @@ namespace HealthClient.UIToiGian
                         HuongDanSoCuu = _f5.Text.Trim(),
                         MoTa = _f6.Text.Trim()
                     };
-                    _dsTrieuChung.Insert(0, item);
-                    _selectedId = newId;
                     duLieuGui = item;
+                    applyLocal = () =>
+                    {
+                        _dsTrieuChung.Insert(0, item);
+                        _selectedId = newId;
+                    };
                 }
                 else
                 {
                     var s = _dsTrieuChung.FirstOrDefault(x => x.Id == _selectedId);
                     if (s == null) return;
-                    s.Ten = _f1.Text.Trim();
-                    s.TenNhom = _cbo1.SelectedText;
-                    s.MucNguyHiem = _cbo2.SelectedIndex;
-                    s.TuDongNghia = _f2.Text.Trim();
-                    s.HuongDanSoCuu = _f5.Text.Trim();
-                    s.MoTa = _f6.Text.Trim();
-                    duLieuGui = s;
+                    var updated = new TrieuChungCrudItem
+                    {
+                        Id = s.Id,
+                        Ten = _f1.Text.Trim(),
+                        TenNhom = _cbo1.SelectedText,
+                        MucNguyHiem = _cbo2.SelectedIndex,
+                        TuDongNghia = _f2.Text.Trim(),
+                        HuongDanSoCuu = _f5.Text.Trim(),
+                        MoTa = _f6.Text.Trim()
+                    };
+                    duLieuGui = updated;
+                    applyLocal = () =>
+                    {
+                        s.Ten = updated.Ten;
+                        s.TenNhom = updated.TenNhom;
+                        s.MucNguyHiem = updated.MucNguyHiem;
+                        s.TuDongNghia = updated.TuDongNghia;
+                        s.HuongDanSoCuu = updated.HuongDanSoCuu;
+                        s.MoTa = updated.MoTa;
+                    };
                 }
             }
             else if (_tabHienTai == 2)
@@ -757,24 +786,43 @@ namespace HealthClient.UIToiGian
                         Nguon = _f7.Text.Trim(),
                         NgayTruyCap = _f8.Text.Trim()
                     };
-                    _dsThuoc.Insert(0, item);
-                    _selectedId = newId;
                     duLieuGui = item;
+                    applyLocal = () =>
+                    {
+                        _dsThuoc.Insert(0, item);
+                        _selectedId = newId;
+                    };
                 }
                 else
                 {
                     var m = _dsThuoc.FirstOrDefault(x => x.Id == _selectedId);
                     if (m == null) return;
-                    m.TenThuoc = _f1.Text.Trim();
-                    m.HoatChat = _f2.Text.Trim();
-                    m.DangBaoChe = _f3.Text.Trim();
-                    m.CanKeDon = _chk1.Checked;
-                    m.CongDung = _f5.Text.Trim();
-                    m.ChongChiDinh = _f6.Text.Trim();
-                    m.TuKhoaDiUng = _f4.Text.Trim();
-                    m.Nguon = _f7.Text.Trim();
-                    m.NgayTruyCap = _f8.Text.Trim();
-                    duLieuGui = m;
+                    var updated = new ThuocCrudItem
+                    {
+                        Id = m.Id,
+                        TenThuoc = _f1.Text.Trim(),
+                        HoatChat = _f2.Text.Trim(),
+                        DangBaoChe = _f3.Text.Trim(),
+                        CanKeDon = _chk1.Checked,
+                        CongDung = _f5.Text.Trim(),
+                        ChongChiDinh = _f6.Text.Trim(),
+                        TuKhoaDiUng = _f4.Text.Trim(),
+                        Nguon = _f7.Text.Trim(),
+                        NgayTruyCap = _f8.Text.Trim()
+                    };
+                    duLieuGui = updated;
+                    applyLocal = () =>
+                    {
+                        m.TenThuoc = updated.TenThuoc;
+                        m.HoatChat = updated.HoatChat;
+                        m.DangBaoChe = updated.DangBaoChe;
+                        m.CanKeDon = updated.CanKeDon;
+                        m.CongDung = updated.CongDung;
+                        m.ChongChiDinh = updated.ChongChiDinh;
+                        m.TuKhoaDiUng = updated.TuKhoaDiUng;
+                        m.Nguon = updated.Nguon;
+                        m.NgayTruyCap = updated.NgayTruyCap;
+                    };
                 }
             }
             else if (_tabHienTai == 3)
@@ -819,25 +867,45 @@ namespace HealthClient.UIToiGian
                         LinkDatKham = _f8.Text.Trim(),
                         Nguon = _f5.Text.Trim()
                     };
-                    _dsBacSi.Insert(0, item);
-                    _selectedId = newId;
                     duLieuGui = item;
+                    applyLocal = () =>
+                    {
+                        _dsBacSi.Insert(0, item);
+                        _selectedId = newId;
+                    };
                 }
                 else
                 {
                     var d = _dsBacSi.FirstOrDefault(x => x.Id == _selectedId);
                     if (d == null) return;
-                    d.HoTen = _f1.Text.Trim();
-                    d.ChuyenKhoa = chuyenKhoa;
-                    d.NoiCongTac = _f3.Text.Trim();
-                    d.SdtCongKhai = sdt;
-                    d.SoCchn = cchn;
-                    d.DangRanh = _cbo1.SelectedIndex == 0;
-                    d.LaBacSiHeThong = _chk1.Checked;
-                    d.IsPublished = _chk2.Checked;
-                    d.LinkDatKham = _f8.Text.Trim();
-                    d.Nguon = _f5.Text.Trim();
-                    duLieuGui = d;
+                    var updated = new BacSiCrudItem
+                    {
+                        Id = d.Id,
+                        HoTen = _f1.Text.Trim(),
+                        ChuyenKhoa = chuyenKhoa,
+                        NoiCongTac = _f3.Text.Trim(),
+                        SdtCongKhai = sdt,
+                        SoCchn = cchn,
+                        DangRanh = _cbo1.SelectedIndex == 0,
+                        LaBacSiHeThong = _chk1.Checked,
+                        IsPublished = _chk2.Checked,
+                        LinkDatKham = _f8.Text.Trim(),
+                        Nguon = _f5.Text.Trim()
+                    };
+                    duLieuGui = updated;
+                    applyLocal = () =>
+                    {
+                        d.HoTen = updated.HoTen;
+                        d.ChuyenKhoa = updated.ChuyenKhoa;
+                        d.NoiCongTac = updated.NoiCongTac;
+                        d.SdtCongKhai = updated.SdtCongKhai;
+                        d.SoCchn = updated.SoCchn;
+                        d.DangRanh = updated.DangRanh;
+                        d.LaBacSiHeThong = updated.LaBacSiHeThong;
+                        d.IsPublished = updated.IsPublished;
+                        d.LinkDatKham = updated.LinkDatKham;
+                        d.Nguon = updated.Nguon;
+                    };
                 }
             }
             else
@@ -847,16 +915,27 @@ namespace HealthClient.UIToiGian
                     HopThoaiThongBao.HienCanhBao(FindForm(), "Thiếu thông tin", "Vui lòng nhập đầy đủ Nội dung câu hỏi * và Câu trả lời *.");
                     return;
                 }
+                string nhomFaq = _cbo1.SelectedText;
+                string cauHoi = _f5.Text.Trim();
+                string cauTraLoi = _f6.Text.Trim();
+                bool dongBo = _chk1.Checked;
                 if (_dangThemMoi)
                 {
-                    var moi = _shell.KhoFaqHeThong.ThemMoi(_cbo1.SelectedText, _f5.Text, _f6.Text, _chk1.Checked);
-                    _selectedId = moi.Id;
-                    duLieuGui = moi;
+                    duLieuGui = new { Id = 0, Nhom = nhomFaq, CauHoi = cauHoi, CauTraLoi = cauTraLoi, DongBoTrangDau = dongBo };
+                    applyLocal = () =>
+                    {
+                        var moi = _shell.KhoFaqHeThong.ThemMoi(nhomFaq, cauHoi, cauTraLoi, dongBo);
+                        _selectedId = moi.Id;
+                    };
                 }
                 else
                 {
-                    _shell.KhoFaqHeThong.CapNhat(_selectedId, _cbo1.SelectedText, _f5.Text, _f6.Text, _chk1.Checked);
-                    duLieuGui = new { Id = _selectedId, Nhom = _cbo1.SelectedText, CauHoi = _f5.Text.Trim(), CauTraLoi = _f6.Text.Trim(), DongBoTrangDau = _chk1.Checked };
+                    int curFaqId = _selectedId;
+                    duLieuGui = new { Id = curFaqId, Nhom = nhomFaq, CauHoi = cauHoi, CauTraLoi = cauTraLoi, DongBoTrangDau = dongBo };
+                    applyLocal = () =>
+                    {
+                        _shell.KhoFaqHeThong.CapNhat(curFaqId, nhomFaq, cauHoi, cauTraLoi, dongBo);
+                    };
                 }
             }
 
@@ -868,9 +947,19 @@ namespace HealthClient.UIToiGian
 
             if (!kq.ThanhCong)
             {
-                HopThoaiThongBao.HienCanhBao(FindForm(), "Không thể lưu thay đổi", kq.ThongBao);
+                if (kq.ThongBao.Contains("hoàn thiện", StringComparison.OrdinalIgnoreCase))
+                {
+                    HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                        kq.ThongBao, LucideIconKind.Info, "Đã hiểu");
+                }
+                else
+                {
+                    HopThoaiThongBao.HienCanhBao(FindForm(), "Không thể lưu thay đổi", kq.ThongBao);
+                }
                 return;
             }
+
+            applyLocal?.Invoke();
 
             if (kq.RecordId > 0)
                 _selectedId = kq.RecordId;
@@ -920,13 +1009,6 @@ namespace HealthClient.UIToiGian
         private async Task XoaMucAsync()
         {
             if (_dangThemMoi || _selectedId < 0) return;
-            if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Xóa bản ghi danh mục nội dung y khoa"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
 
             string doiTuong = _tabHienTai switch
             {
@@ -956,7 +1038,15 @@ namespace HealthClient.UIToiGian
 
             if (!kq.ThanhCong)
             {
-                HopThoaiThongBao.HienCanhBao(FindForm(), "Không thể xóa mục", kq.ThongBao);
+                if (kq.ThongBao.Contains("hoàn thiện", StringComparison.OrdinalIgnoreCase))
+                {
+                    HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                        kq.ThongBao, LucideIconKind.Info, "Đã hiểu");
+                }
+                else
+                {
+                    HopThoaiThongBao.HienCanhBao(FindForm(), "Không thể xóa mục", kq.ThongBao);
+                }
                 return;
             }
 

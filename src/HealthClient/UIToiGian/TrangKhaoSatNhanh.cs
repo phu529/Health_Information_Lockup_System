@@ -1400,15 +1400,7 @@ namespace HealthClient.UIToiGian
                     return;
                 }
 
-                if (!ThanhThongBaoHeThong.CheDoDuLieuMauDemo && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
-                {
-                    HopThoaiThongBao.HienThongTin(dlg, "Chức năng đang hoàn thiện",
-                        SupportAdminClientService.ThongBaoChoHoanThienServer("Gửi phiếu khảo sát & nhắn tin cho bác sĩ"),
-                        LucideIconKind.Info, "Đã hiểu");
-                    return;
-                }
-
-                if (traCuuService != null && HealthClient.Network.TcpClientHelper.Shared.DangNoi)
+                if (traCuuService != null && !ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
                 {
                     btnGui.Enabled = false;
                     btnDong.Enabled = false;
@@ -1428,9 +1420,17 @@ namespace HealthClient.UIToiGian
 
                         if (!ok)
                         {
-                            HopThoaiThongBao.HienCanhBao(dlg,
-                                statusCode == HealthShared.ErrorCode.NotFound ? "Chưa có bác sĩ nhận phiếu" : "Không thể gửi tin nhắn",
-                                msg);
+                            if (statusCode == HealthShared.ErrorCode.NotFound &&
+                                SupportAdminClientService.DaBietChuaHoTro(HealthShared.LookupCommands.ChatSend))
+                            {
+                                HopThoaiThongBao.HienThongTin(dlg, "Chức năng đang hoàn thiện", msg, LucideIconKind.Info, "Đã hiểu");
+                            }
+                            else
+                            {
+                                HopThoaiThongBao.HienCanhBao(dlg,
+                                    statusCode == HealthShared.ErrorCode.NotFound ? "Chưa có bác sĩ nhận phiếu" : "Không thể gửi tin nhắn",
+                                    msg);
+                            }
                             return;
                         }
 

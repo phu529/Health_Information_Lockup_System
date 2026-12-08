@@ -303,21 +303,29 @@ namespace HealthClient.UIToiGian
                             HopThoaiThongBao.HienSaoChepThanhCong(FindForm(), "Đã sao chép số liên hệ", txt);
                         },
                         onReply: () => _ = PhanHoiCa115Async(bdCopy),
-                        onDone: () =>
+                        onDone: async () =>
                         {
-                            if (ChoServerGiaiDoan23)
+                            bool ketNoiServer = !_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture;
+                            if (ketNoiServer)
                             {
-                                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                                    SupportAdminClientService.ThongBaoChoHoanThienServer("Xử lý cảnh báo khẩn cấp 115"),
-                                    LucideIconKind.Info, "Đã hiểu");
-                                return;
+                                var (ok, khongHoTro, msg) = await _shell.SupportAdminService.CapNhatCa115Async(
+                                    bdCopy.AlertId, bdCopy.UserId, bdCopy.TenDangNhap, true, null);
+                                if (IsDisposed) return;
+                                if (!ok)
+                                {
+                                    if (khongHoTro)
+                                    {
+                                        HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                                            msg, LucideIconKind.Info, "Đã hiểu");
+                                    }
+                                    else
+                                    {
+                                        HopThoaiThongBao.HienCanhBao(FindForm(), "Không cập nhật được ca 115", msg);
+                                    }
+                                    return;
+                                }
                             }
                             _shell.KhoTramTruc115.DanhDauDaXuLy(bdCopy.AlertId);
-                            if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
-                            {
-                                _ = _shell.SupportAdminService.CapNhatCa115Async(
-                                    bdCopy.AlertId, bdCopy.UserId, bdCopy.TenDangNhap, true, null);
-                            }
                         });
                     _pnlTram115.Controls.Add(card);
                 }
@@ -378,20 +386,28 @@ namespace HealthClient.UIToiGian
                                 _ = PhanHoiBaoLoiAsync(blCopy);
                         },
                         onPhanHoi: () => _ = PhanHoiBaoLoiAsync(blCopy),
-                        onDaSua: () =>
+                        onDaSua: async () =>
                         {
-                            if (ChoServerGiaiDoan23)
+                            bool ketNoiServer = !_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture;
+                            if (ketNoiServer)
                             {
-                                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                                    SupportAdminClientService.ThongBaoChoHoanThienServer("Cập nhật trạng thái xử lý báo lỗi"),
-                                    LucideIconKind.Info, "Đã hiểu");
-                                return;
+                                var (ok, khongHoTro, msg) = await _shell.SupportAdminService.CapNhatBaoLoiAsync(blCopy.Id, true, null);
+                                if (IsDisposed) return;
+                                if (!ok)
+                                {
+                                    if (khongHoTro)
+                                    {
+                                        HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                                            msg, LucideIconKind.Info, "Đã hiểu");
+                                    }
+                                    else
+                                    {
+                                        HopThoaiThongBao.HienCanhBao(FindForm(), "Không cập nhật được phiếu hỗ trợ", msg);
+                                    }
+                                    return;
+                                }
                             }
                             _shell.KhoBaoLoiHoTro.DanhDauDaSua(blCopy.Id);
-                            if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
-                            {
-                                _ = _shell.SupportAdminService.CapNhatBaoLoiAsync(blCopy.Id, true, null);
-                            }
                         },
                         onDuyetQuyen: () => _ = DuyetCapQuyenTuBaoLoiAsync(blCopy));
                     _cardHoTro.Controls.Add(row);
@@ -533,17 +549,8 @@ namespace HealthClient.UIToiGian
             dlg.ShowDialog(FindForm());
         }
 
-        private bool ChoServerGiaiDoan23 => !_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23;
-
         private async Task PhanHoiCa115Async(BaoDong115Item bd)
         {
-            if (ChoServerGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Phản hồi khẩn cấp 115"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
             using var dlg = new HopThoaiPhanHoiAdmin(
                 $"Phản hồi hỗ trợ 115 tới {bd.HoTen} ({bd.TenDangNhap})",
                 $"Triệu chứng báo động: {bd.TrieuChung} · Thời gian: {bd.ThoiGian:HH:mm dd/MM}",
@@ -557,18 +564,29 @@ namespace HealthClient.UIToiGian
             if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
 
             string rep = dlg.NoiDungPhanHoi;
-            _shell.KhoTramTruc115.GhiNhanPhanHoi(bd.AlertId, rep);
-
             string noteSrv = string.Empty;
-            if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
+            bool ketNoiServer = !_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture;
+            if (ketNoiServer)
             {
                 // Server tu dong ghi SQL AuditLogs cho EMERGENCY_REPLY / EMERGENCY_REPLY_EDIT
-                bool ok = await _shell.SupportAdminService.CapNhatCa115Async(
+                var (ok, khongHoTro, msg) = await _shell.SupportAdminService.CapNhatCa115Async(
                     bd.AlertId, bd.UserId, bd.TenDangNhap, null, rep);
-                if (ok) _ = _shell.SessionService.LayAuditLogServerAsync();
-                noteSrv = ok
-                    ? "\n(Đã gửi thông báo cá nhân tới người dùng qua máy chủ.)"
-                    : "\n(Không đồng bộ được phản hồi lên máy chủ.)";
+                if (IsDisposed) return;
+                if (!ok)
+                {
+                    if (khongHoTro)
+                    {
+                        HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                            msg, LucideIconKind.Info, "Đã hiểu");
+                    }
+                    else
+                    {
+                        HopThoaiThongBao.HienCanhBao(FindForm(), "Không gửi được phản hồi 115", msg);
+                    }
+                    return;
+                }
+                _ = _shell.SessionService.LayAuditLogServerAsync();
+                noteSrv = "\n(Đã gửi thông báo cá nhân tới người dùng qua máy chủ.)";
             }
             else
             {
@@ -578,6 +596,7 @@ namespace HealthClient.UIToiGian
                     $"Báo động #{bd.AlertId} ({bd.TenDangNhap}): {rep}");
             }
 
+            _shell.KhoTramTruc115.GhiNhanPhanHoi(bd.AlertId, rep);
             if (IsDisposed) return;
             HopThoaiThongBao.HienThanhCong(FindForm(), "Đã gửi phản hồi hỗ trợ 115",
                 $"Đã lưu phản hồi hỗ trợ cho {bd.HoTen}.{noteSrv}");
@@ -585,13 +604,6 @@ namespace HealthClient.UIToiGian
 
         private async Task PhanHoiBaoLoiAsync(BaoLoiHoTroItem bl)
         {
-            if (ChoServerGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Phản hồi báo lỗi & hỗ trợ"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
             using var dlg = new HopThoaiPhanHoiAdmin(
                 $"Phản hồi {bl.PhanLoai.ToLowerInvariant()} tới @{bl.NguoiGui}",
                 bl.MoTa,
@@ -605,17 +617,28 @@ namespace HealthClient.UIToiGian
             if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
 
             string rep = dlg.NoiDungPhanHoi;
-            _shell.KhoBaoLoiHoTro.GhiNhanPhanHoi(bl.Id, rep);
-
             string noteSrv = string.Empty;
-            if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
+            bool ketNoiServer = !_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture;
+            if (ketNoiServer)
             {
                 // Server tu dong ghi SQL AuditLogs cho SUPPORT_REPLY / SUPPORT_REPLY_EDIT
-                bool ok = await _shell.SupportAdminService.CapNhatBaoLoiAsync(bl.Id, null, rep);
-                if (ok) _ = _shell.SessionService.LayAuditLogServerAsync();
-                noteSrv = ok
-                    ? "\n(Đã gửi phản hồi cá nhân tới người dùng qua máy chủ.)"
-                    : "\n(Không đồng bộ được phản hồi lên máy chủ.)";
+                var (ok, khongHoTro, msg) = await _shell.SupportAdminService.CapNhatBaoLoiAsync(bl.Id, null, rep);
+                if (IsDisposed) return;
+                if (!ok)
+                {
+                    if (khongHoTro)
+                    {
+                        HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
+                            msg, LucideIconKind.Info, "Đã hiểu");
+                    }
+                    else
+                    {
+                        HopThoaiThongBao.HienCanhBao(FindForm(), "Không gửi được phản hồi hỗ trợ", msg);
+                    }
+                    return;
+                }
+                _ = _shell.SessionService.LayAuditLogServerAsync();
+                noteSrv = "\n(Đã gửi phản hồi cá nhân tới người dùng qua máy chủ.)";
             }
             else
             {
@@ -625,6 +648,7 @@ namespace HealthClient.UIToiGian
                     $"Mục #{bl.Id} (@{bl.NguoiGui}): {rep}");
             }
 
+            _shell.KhoBaoLoiHoTro.GhiNhanPhanHoi(bl.Id, rep);
             if (IsDisposed) return;
             HopThoaiThongBao.HienThanhCong(FindForm(), "Đã gửi phản hồi tới người dùng",
                 $"Đã lưu phản hồi cho @{bl.NguoiGui}.{noteSrv}");
@@ -633,13 +657,6 @@ namespace HealthClient.UIToiGian
         private async Task DuyetCapQuyenTuBaoLoiAsync(BaoLoiHoTroItem bl)
         {
             if (bl.DaSua) return;
-            if (ChoServerGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Duyệt cấp quyền quản trị"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
             if (!HopThoaiStepUpAdmin.XacThucThaoTacNhayCam(
                 FindForm(),
                 _shell.TenDangNhapHienTai,
@@ -652,7 +669,8 @@ namespace HealthClient.UIToiGian
                 return;
             }
 
-            if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
+            string noteTicket = string.Empty;
+            if (!_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture)
             {
                 var (okRole, msgRole) = await _shell.SessionService.DoiVaiTroServerAsync(
                     0, bl.NguoiGui, "ContentAdmin", lyDo);
@@ -662,9 +680,11 @@ namespace HealthClient.UIToiGian
                     HopThoaiThongBao.HienCanhBao(FindForm(), "Không duyệt được phân quyền", msgRole);
                     return;
                 }
-                await _shell.SupportAdminService.CapNhatBaoLoiAsync(
+                var (okUpd, _, msgUpd) = await _shell.SupportAdminService.CapNhatBaoLoiAsync(
                     bl.Id, true, $"Đã duyệt cấp quyền ContentAdmin ({lyDo}).");
                 if (IsDisposed) return;
+                if (!okUpd && !string.IsNullOrWhiteSpace(msgUpd))
+                    noteTicket = $"\n(Lưu ý phiếu hỗ trợ trên máy chủ chưa cập nhật trạng thái: {msgUpd})";
             }
 
             string actor = _shell.TenDangNhapHienTai ?? "SystemAdmin";
@@ -673,7 +693,7 @@ namespace HealthClient.UIToiGian
             _shell.KhoBaoLoiHoTro.DanhDauDaSua(bl.Id);
 
             HopThoaiThongBao.HienThanhCong(FindForm(), "Đã duyệt cấp quyền ContentAdmin",
-                $"Đã phê duyệt yêu cầu cấp quyền cho @{bl.NguoiGui} và lưu vết vào Nhật ký thao tác (Audit Log).");
+                $"Đã phê duyệt yêu cầu cấp quyền cho @{bl.NguoiGui} và lưu vết vào Nhật ký thao tác (Audit Log).{noteTicket}");
         }
 
         private sealed class CardBaoDong115 : Panel, HealthClient.UI.INenChoCon

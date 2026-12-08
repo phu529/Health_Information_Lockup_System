@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Text.Json;
 using HealthClient.Network;
@@ -1564,12 +1565,6 @@ public sealed class KhoChatBacSi
 
 public sealed class SessionClientService
 {
-    /// <summary>
-    /// Công tắc luồng socket giai đoạn 2–3 (phân quyền Admin/Bác sĩ, đồng bộ phiên mở rộng, Audit Log).
-    /// Để false khi mới gộp giao diện thuần với server giai đoạn 1 để tránh gửi lệnh chưa cài đặt trên server.
-    /// </summary>
-    internal static readonly bool BatLuongSocketGiaiDoan23 = false;
-
     public bool LanCuoiBiMatPhien { get; private set; }
 
     private readonly List<LichSuPhienItem> _lichSuPhien = new();
@@ -1642,29 +1637,30 @@ public sealed class SessionClientService
     public async Task<(bool TuServer, string ThongBao, List<SessionInfoPayload> DanhSach)> LayDanhSachPhienAsync(
         int? targetUserId = null, bool cheDoCapture = false, int toiDaThietBi = 5, CancellationToken ct = default)
     {
-        if (!cheDoCapture && BatLuongSocketGiaiDoan23 && TcpClientHelper.Shared.DangNoi)
+        if (!cheDoCapture && !HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo && TcpClientHelper.Shared.DangNoi)
         {
-            try
-            {
-                string? payload = targetUserId.HasValue
-                    ? ProtocolHelper.SerializeData(new ListSessionsRequestPayload(targetUserId.Value))
-                    : null;
-                BaseResponse resp = await TcpClientHelper.Shared.SendAsync(
-                    SessionCommands.ListSessions, payload, ct, TimeSpan.FromSeconds(4));
+            string? payload = targetUserId.HasValue
+                ? ProtocolHelper.SerializeData(new ListSessionsRequestPayload(targetUserId.Value))
+                : null;
+            BaseResponse? resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
+                SessionCommands.ListSessions, payload, ct, TimeSpan.FromSeconds(4));
 
+            if (resp != null)
+            {
                 if (resp.Status == ErrorCode.Success && !string.IsNullOrWhiteSpace(resp.Payload))
                 {
-                    var list = ProtocolHelper.DeserializeData<List<SessionInfoPayload>>(resp.Payload);
-                    if (list != null)
-                        return (true, resp.Message, list);
+                    try
+                    {
+                        var list = ProtocolHelper.DeserializeData<List<SessionInfoPayload>>(resp.Payload);
+                        if (list != null)
+                            return (true, resp.Message, list);
+                    }
+                    catch (JsonException) { }
                 }
                 string msgErr = resp.Status == ErrorCode.Unauthorized
                     ? "Phiên làm việc hiện tại cần xác thực lại."
                     : (string.IsNullOrWhiteSpace(resp.Message) ? "Không tải được danh sách thiết bị." : resp.Message);
                 return (false, msgErr, TaoDanhSachMau(targetUserId, toiDaThietBi));
-            }
-            catch (Exception ex) when (ex is SocketException or IOException or TimeoutException or JsonException)
-            {
             }
         }
 
@@ -1708,90 +1704,97 @@ public sealed class SessionClientService
         string sessionId, string? lyDo = null, bool cheDoCapture = false, bool laThaoTacAdmin = false, CancellationToken ct = default)
     {
         LanCuoiBiMatPhien = false;
-        if (!cheDoCapture && BatLuongSocketGiaiDoan23 && TcpClientHelper.Shared.DangNoi)
-        {
-            try
-            {
-                var resp = await TcpClientHelper.Shared.SendAsync(
-                    SessionCommands.ForceLogout,
-                    ProtocolHelper.SerializeData(new ForceLogoutPayload(sessionId, lyDo)),
-                    ct,
-                    TimeSpan.FromSeconds(4));
-
-                if (resp.Status == ErrorCode.Success)
-                    return (true, resp.Message);
-
-                if (laThaoTacAdmin)
-                {
-                    if (sessionId.StartsWith("sess-", StringComparison.OrdinalIgnoreCase) || resp.Status == ErrorCode.NotFound)
-                    {
-                        _auditLogs.Insert(0, new AuditLogClientItem(DateTime.Now, "admin01", "Đăng xuất cưỡng bức", sessionId, true));
-                        return (true, "Đã đăng xuất phiên thiết bị trên máy trạm (đang chờ máy chủ đồng bộ).");
-                    }
-                    if (resp.Status == ErrorCode.Unauthorized)
-                    {
-                        LanCuoiBiMatPhien = true;
-                        return (false,
-                            "Phiên làm việc hiện tại của tài khoản Quản trị với máy chủ đã hết hạn (bạn không cần đăng nhập vào tài khoản người dùng kia). Vui lòng Đăng xuất rồi Đăng nhập lại bằng tài khoản Quản trị của bạn.");
-                    }
-                    if (resp.Status == ErrorCode.Forbidden)
-                    {
-                        return (false,
-                            "Máy chủ chưa xác nhận quyền Quản trị hệ thống cho phiên hiện tại để đăng xuất tài khoản khác (bạn không cần đăng nhập vào tài khoản người dùng kia).");
-                    }
-                }
-                else if (resp.Status == ErrorCode.Unauthorized)
-                {
-                    LanCuoiBiMatPhien = true;
-                    return (false,
-                        "Phiên làm việc hiện tại với máy chủ đã bị ngắt. Vui lòng Đăng xuất rồi Đăng nhập lại bằng chính tài khoản của bạn.");
-                }
-
-                return (false, resp.Message);
-            }
-            catch (Exception ex) when (ex is SocketException or IOException or TimeoutException)
-            {
-                return (false, "Không kết nối được tới máy chủ để đăng xuất thiết bị.");
-            }
-        }
-
-        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+        if (cheDoCapture || HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
         {
             _auditLogs.Insert(0, new AuditLogClientItem(DateTime.Now, "admin01", "Đăng xuất cưỡng bức", sessionId, true));
             return (true, "Đã đăng xuất thiết bị khỏi tài khoản (chế độ xem trước giao diện).");
         }
-        return (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất thiết bị từ xa"));
+
+        if (!TcpClientHelper.Shared.DangNoi)
+            return (false, "Không kết nối được tới máy chủ để đăng xuất thiết bị.");
+
+        try
+        {
+            var resp = await TcpClientHelper.Shared.SendAsync(
+                SessionCommands.ForceLogout,
+                ProtocolHelper.SerializeData(new ForceLogoutPayload(sessionId, lyDo)),
+                ct,
+                TimeSpan.FromSeconds(4));
+
+            if (resp.Status == ErrorCode.NotFound)
+            {
+                SupportAdminClientService.DanhDauChuaHoTro(SessionCommands.ForceLogout);
+                return (false, SupportAdminClientService.ThongBaoChoHoanThienServer(
+                    laThaoTacAdmin ? "Đăng xuất cưỡng bức thiết bị từ xa" : "Đăng xuất thiết bị từ xa"));
+            }
+
+            SupportAdminClientService.DanhDauCoHoTro(SessionCommands.ForceLogout);
+            if (resp.Status == ErrorCode.Success)
+                return (true, resp.Message);
+
+            if (laThaoTacAdmin)
+            {
+                if (resp.Status == ErrorCode.Unauthorized)
+                {
+                    LanCuoiBiMatPhien = true;
+                    return (false,
+                        "Phiên làm việc hiện tại của tài khoản Quản trị với máy chủ đã hết hạn. Vui lòng Đăng xuất rồi Đăng nhập lại bằng tài khoản Quản trị.");
+                }
+                if (resp.Status == ErrorCode.Forbidden)
+                {
+                    return (false,
+                        "Máy chủ chưa xác nhận quyền Quản trị hệ thống cho phiên hiện tại để đăng xuất tài khoản khác.");
+                }
+            }
+            else if (resp.Status == ErrorCode.Unauthorized)
+            {
+                LanCuoiBiMatPhien = true;
+                return (false,
+                    "Phiên làm việc hiện tại với máy chủ đã bị ngắt. Vui lòng Đăng xuất rồi Đăng nhập lại.");
+            }
+
+            return (false, resp.Message);
+        }
+        catch (Exception ex) when (ex is SocketException or IOException or TimeoutException)
+        {
+            return (false, "Không kết nối được tới máy chủ để đăng xuất thiết bị.");
+        }
     }
 
     public async Task<(bool ThanhCong, string ThongBao)> DangXuatTatCaPhienKhacAsync(
         bool cheDoCapture = false, CancellationToken ct = default)
     {
         LanCuoiBiMatPhien = false;
-        if (!cheDoCapture && BatLuongSocketGiaiDoan23 && TcpClientHelper.Shared.DangNoi)
-        {
-            try
-            {
-                var resp = await TcpClientHelper.Shared.SendAsync(
-                    SessionCommands.ForceLogoutOthers, null, ct, TimeSpan.FromSeconds(4));
-                if (resp.Status == ErrorCode.Success)
-                    return (true, resp.Message);
-                if (resp.Status == ErrorCode.Unauthorized)
-                {
-                    LanCuoiBiMatPhien = true;
-                    return (false,
-                        "Phiên làm việc hiện tại với máy chủ đã bị ngắt. Vui lòng Đăng xuất rồi Đăng nhập lại bằng chính tài khoản của bạn.");
-                }
-                return (false, resp.Message);
-            }
-            catch (Exception ex) when (ex is SocketException or IOException or TimeoutException)
-            {
-                return (false, "Không kết nối được tới máy chủ.");
-            }
-        }
-
-        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+        if (cheDoCapture || HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
             return (true, "Đã đăng xuất tất cả thiết bị khác (chế độ xem trước giao diện).");
-        return (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất tất cả thiết bị khác"));
+
+        if (!TcpClientHelper.Shared.DangNoi)
+            return (false, "Không kết nối được tới máy chủ.");
+
+        try
+        {
+            var resp = await TcpClientHelper.Shared.SendAsync(
+                SessionCommands.ForceLogoutOthers, null, ct, TimeSpan.FromSeconds(4));
+            if (resp.Status == ErrorCode.NotFound)
+            {
+                SupportAdminClientService.DanhDauChuaHoTro(SessionCommands.ForceLogoutOthers);
+                return (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất tất cả thiết bị khác"));
+            }
+            SupportAdminClientService.DanhDauCoHoTro(SessionCommands.ForceLogoutOthers);
+            if (resp.Status == ErrorCode.Success)
+                return (true, resp.Message);
+            if (resp.Status == ErrorCode.Unauthorized)
+            {
+                LanCuoiBiMatPhien = true;
+                return (false,
+                    "Phiên làm việc hiện tại với máy chủ đã bị ngắt. Vui lòng Đăng xuất rồi Đăng nhập lại.");
+            }
+            return (false, resp.Message);
+        }
+        catch (Exception ex) when (ex is SocketException or IOException or TimeoutException)
+        {
+            return (false, "Không kết nối được tới máy chủ.");
+        }
     }
 
     public async Task<List<LichSuPhienItem>> LayLichSuPhienAsync(
@@ -1939,7 +1942,9 @@ public sealed class SessionClientService
             if (_unsyncedAuditLogs.Count > 200)
                 _unsyncedAuditLogs.RemoveRange(200, _unsyncedAuditLogs.Count - 200);
         }
-        if (BatLuongSocketGiaiDoan23 && TcpClientHelper.Shared.DangNoi)
+        if (!HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo &&
+            TcpClientHelper.Shared.DangNoi &&
+            !SupportAdminClientService.DaBietChuaHoTro("ADMIN_AUDIT_APPEND"))
         {
             _ = DongBoMotAuditLogLenServerAsync(entry);
         }
@@ -1947,28 +1952,23 @@ public sealed class SessionClientService
 
     private async Task DongBoMotAuditLogLenServerAsync(AuditLogClientItem entry)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi) return;
-        try
-        {
-            var resp = await TcpClientHelper.Shared.SendAsync(
-                "ADMIN_AUDIT_APPEND",
-                ProtocolHelper.SerializeData(new
-                {
-                    HanhDong = entry.HanhDong,
-                    TenBang = "Client",
-                    DoiTuongID = "-",
-                    ChiTiet = entry.DoiTuong,
-                    ThanhCong = entry.ThanhCong
-                }),
-                CancellationToken.None,
-                TimeSpan.FromSeconds(4));
-            if (resp.Status == ErrorCode.Success)
+        var resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
+            "ADMIN_AUDIT_APPEND",
+            ProtocolHelper.SerializeData(new
             {
-                lock (_auditLock)
-                    _unsyncedAuditLogs.Remove(entry);
-            }
+                HanhDong = entry.HanhDong,
+                TenBang = "Client",
+                DoiTuongID = "-",
+                ChiTiet = entry.DoiTuong,
+                ThanhCong = entry.ThanhCong
+            }),
+            CancellationToken.None,
+            TimeSpan.FromSeconds(4));
+        if (resp?.Status == ErrorCode.Success)
+        {
+            lock (_auditLock)
+                _unsyncedAuditLogs.Remove(entry);
         }
-        catch { }
     }
 
     public async Task<bool> GhiAuditLogAsync(
@@ -1985,33 +1985,28 @@ public sealed class SessionClientService
             _unsyncedAuditLogs.Insert(0, entry);
         }
 
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi) return false;
-        try
-        {
-            var resp = await TcpClientHelper.Shared.SendAsync(
-                "ADMIN_AUDIT_APPEND",
-                ProtocolHelper.SerializeData(new
-                {
-                    HanhDong = hanhDong,
-                    TenBang = tenBang,
-                    DoiTuongID = doiTuongId,
-                    ChiTiet = chiTiet,
-                    ThanhCong = thanhCong
-                }),
-                ct,
-                TimeSpan.FromSeconds(4));
-            if (resp.Status == ErrorCode.Success)
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return false;
+
+        var resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
+            "ADMIN_AUDIT_APPEND",
+            ProtocolHelper.SerializeData(new
             {
-                lock (_auditLock)
-                    _unsyncedAuditLogs.Remove(entry);
-                return true;
-            }
-            return false;
-        }
-        catch
+                HanhDong = hanhDong,
+                TenBang = tenBang,
+                DoiTuongID = doiTuongId,
+                ChiTiet = chiTiet,
+                ThanhCong = thanhCong
+            }),
+            ct,
+            TimeSpan.FromSeconds(4));
+        if (resp?.Status == ErrorCode.Success)
         {
-            return false;
+            lock (_auditLock)
+                _unsyncedAuditLogs.Remove(entry);
+            return true;
         }
+        return false;
     }
 
     public bool DoiVaiTroContentAdminLocal(int userId, string vaiTroMoi, string nguoiThucHien, string lyDo)
@@ -2134,13 +2129,14 @@ public sealed class SessionClientService
     public async Task<(bool TuServer, List<TaiKhoanPhienAdminItem> DanhSach)> LayDanhSachTaiKhoanVaPhienServerAsync(
         CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi)
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (false, new List<TaiKhoanPhienAdminItem>());
+
+        var resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync("ADMIN_USERS_LIST", null, ct, TimeSpan.FromSeconds(5));
+        if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
             return (false, new List<TaiKhoanPhienAdminItem>());
         try
         {
-            var resp = await TcpClientHelper.Shared.SendAsync("ADMIN_USERS_LIST", null, ct, TimeSpan.FromSeconds(5));
-            if (resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
-                return (false, new List<TaiKhoanPhienAdminItem>());
 
             using var doc = JsonDocument.Parse(resp.Payload);
             if (doc.RootElement.ValueKind != JsonValueKind.Array)
@@ -2194,75 +2190,64 @@ public sealed class SessionClientService
     public async Task<(bool ThanhCong, string ThongBao)> DoiVaiTroServerAsync(
         int userId, string? tenDangNhap, string vaiTroMoi, string lyDo, CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23)
-        {
-            return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
-                ? (true, "Đã cập nhật phân quyền trong chế độ xem trước giao diện.")
-                : (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Phân quyền tài khoản"));
-        }
-        if (!TcpClientHelper.Shared.DangNoi)
-            return (false, "Chưa kết nối máy chủ.");
-        try
-        {
-            var resp = await TcpClientHelper.Shared.SendAsync(
-                "ADMIN_USER_SET_ROLE",
-                ProtocolHelper.SerializeData(new { UserId = userId, TenDangNhap = tenDangNhap, VaiTroMoi = vaiTroMoi, LyDo = lyDo }),
-                ct,
-                TimeSpan.FromSeconds(5));
-            return (resp.Status == ErrorCode.Success, resp.Message);
-        }
-        catch (Exception ex) when (ex is SocketException or IOException or TimeoutException)
-        {
-            return (false, "Không kết nối được tới máy chủ.");
-        }
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, "Đã cập nhật phân quyền trong chế độ xem trước giao diện.");
+
+        var res = await SupportAdminClientService.GuiLenhThucThiAsync(
+            "ADMIN_USER_SET_ROLE",
+            ProtocolHelper.SerializeData(new { UserId = userId, TenDangNhap = tenDangNhap, VaiTroMoi = vaiTroMoi, LyDo = lyDo }),
+            "Phân quyền tài khoản",
+            ct,
+            TimeSpan.FromSeconds(5));
+        return (res.ThanhCong, res.ThongBao);
     }
 
     public async Task<(bool ThanhCong, string ThongBao, int NewUserId)> TaoTaiKhoanNoiBoServerAsync(
         string username, string hoTen, string email, string vaiTro, string matKhau, string lyDo, CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23)
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, "Đã tạo tài khoản trong chế độ xem trước giao diện.", 0);
+
+        var res = await SupportAdminClientService.GuiLenhThucThiAsync(
+            "ADMIN_USER_CREATE",
+            ProtocolHelper.SerializeData(new { TenDangNhap = username, HoTen = hoTen, Email = email, VaiTro = vaiTro, MatKhau = matKhau, LyDo = lyDo }),
+            "Cấp tài khoản nội bộ",
+            ct,
+            TimeSpan.FromSeconds(6));
+        int uid = 0;
+        if (res.ThanhCong && res.Response != null && !string.IsNullOrWhiteSpace(res.Response.Payload))
         {
-            return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
-                ? (true, "Đã tạo tài khoản trong chế độ xem trước giao diện.", 0)
-                : (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Cấp tài khoản nội bộ"), 0);
-        }
-        if (!TcpClientHelper.Shared.DangNoi)
-            return (false, "Chưa kết nối máy chủ.", 0);
-        try
-        {
-            var resp = await TcpClientHelper.Shared.SendAsync(
-                "ADMIN_USER_CREATE",
-                ProtocolHelper.SerializeData(new { TenDangNhap = username, HoTen = hoTen, Email = email, VaiTro = vaiTro, MatKhau = matKhau, LyDo = lyDo }),
-                ct,
-                TimeSpan.FromSeconds(6));
-            int uid = 0;
-            if (resp.Status == ErrorCode.Success && !string.IsNullOrWhiteSpace(resp.Payload))
+            try
             {
-                using var doc = JsonDocument.Parse(resp.Payload);
+                using var doc = JsonDocument.Parse(res.Response.Payload);
                 if (doc.RootElement.TryGetProperty("UserId", out var pUid))
                     uid = pUid.GetInt32();
             }
-            return (resp.Status == ErrorCode.Success, resp.Message, uid);
+            catch { }
         }
-        catch (Exception ex) when (ex is SocketException or IOException or TimeoutException)
-        {
-            return (false, "Không kết nối được tới máy chủ.", 0);
-        }
+        return (res.ThanhCong, res.ThongBao, uid);
     }
 
     public async Task<bool> LayAuditLogServerAsync(CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi) return false;
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo) return false;
+        if (!TcpClientHelper.Shared.DangNoi || SupportAdminClientService.DaBietChuaHoTro("ADMIN_AUDIT_LIST")) return false;
         try
         {
-            List<AuditLogClientItem> pendingCopy;
-            lock (_auditLock)
-                pendingCopy = _unsyncedAuditLogs.ToList();
-            foreach (var p in pendingCopy)
-                await DongBoMotAuditLogLenServerAsync(p);
+            if (!SupportAdminClientService.DaBietChuaHoTro("ADMIN_AUDIT_APPEND"))
+            {
+                List<AuditLogClientItem> pendingCopy;
+                lock (_auditLock)
+                    pendingCopy = _unsyncedAuditLogs.ToList();
+                foreach (var p in pendingCopy)
+                {
+                    if (SupportAdminClientService.DaBietChuaHoTro("ADMIN_AUDIT_APPEND")) break;
+                    await DongBoMotAuditLogLenServerAsync(p);
+                }
+            }
 
-            var resp = await TcpClientHelper.Shared.SendAsync("ADMIN_AUDIT_LIST", null, ct, TimeSpan.FromSeconds(5));
-            if (resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
+            var resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync("ADMIN_AUDIT_LIST", null, ct, TimeSpan.FromSeconds(5));
+            if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
                 return false;
             var list = JsonSerializer.Deserialize<List<AuditLogClientItem>>(resp.Payload);
             if (list == null) return false;
@@ -2300,11 +2285,82 @@ public sealed class SessionClientService
 
 public sealed class SupportAdminClientService
 {
-    /// <summary>
-    /// Công tắc đồng bộ socket thời gian thực giai đoạn 2–3 (115, Hỗ trợ, Chat bác sĩ, Góc sức khỏe, Lịch tái khám).
-    /// Để false ở bản tách giao diện để client hoạt động an toàn khi nối với server giai đoạn 1.
-    /// </summary>
-    internal static readonly bool BatLuongSocketGiaiDoan23 = false;
+    private static readonly ConcurrentDictionary<string, byte> _lenhChuaHoTro = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, byte> _lenhDaHoTro = new(StringComparer.OrdinalIgnoreCase);
+
+    internal static bool DaBietChuaHoTro(string command) =>
+        !string.IsNullOrWhiteSpace(command) && _lenhChuaHoTro.ContainsKey(command);
+
+    internal static bool DaBietCoHoTro(string command) =>
+        !string.IsNullOrWhiteSpace(command) && _lenhDaHoTro.ContainsKey(command);
+
+    internal static void DanhDauChuaHoTro(string command)
+    {
+        if (string.IsNullOrWhiteSpace(command)) return;
+        _lenhDaHoTro.TryRemove(command, out _);
+        _lenhChuaHoTro[command] = 1;
+    }
+
+    internal static void DanhDauCoHoTro(string command)
+    {
+        if (string.IsNullOrWhiteSpace(command)) return;
+        _lenhChuaHoTro.TryRemove(command, out _);
+        _lenhDaHoTro[command] = 1;
+    }
+
+    internal static void XoaBoDemLenhServer()
+    {
+        _lenhChuaHoTro.Clear();
+        _lenhDaHoTro.Clear();
+    }
+
+    internal static async Task<BaseResponse?> GuiLenhNenNeuCoAsync(
+        string command, string? payload, CancellationToken ct, TimeSpan timeout)
+    {
+        if (!TcpClientHelper.Shared.DangNoi || DaBietChuaHoTro(command))
+            return null;
+        try
+        {
+            var resp = await TcpClientHelper.Shared.SendAsync(command, payload, ct, timeout);
+            if (resp.Status == ErrorCode.NotFound)
+            {
+                DanhDauChuaHoTro(command);
+                return null;
+            }
+            DanhDauCoHoTro(command);
+            return resp;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    internal static async Task<(bool ThanhCong, bool KhongHoTro, string ThongBao, BaseResponse? Response)> GuiLenhThucThiAsync(
+        string command, string? payload, string tenChucNang, CancellationToken ct, TimeSpan timeout)
+    {
+        if (!TcpClientHelper.Shared.DangNoi)
+            return (false, false, "Chưa kết nối tới máy chủ.", null);
+        try
+        {
+            var resp = await TcpClientHelper.Shared.SendAsync(command, payload, ct, timeout);
+            if (resp.Status == ErrorCode.NotFound)
+            {
+                DanhDauChuaHoTro(command);
+                return (false, true, ThongBaoChoHoanThienServer(tenChucNang), resp);
+            }
+            DanhDauCoHoTro(command);
+            if (resp.Status == ErrorCode.Success)
+                return (true, false, resp.Message, resp);
+            if (resp.Status == ErrorCode.Unauthorized)
+                return (false, false, "Phiên kết nối tới máy chủ đã hết hạn. Vui lòng đăng nhập lại.", resp);
+            return (false, false, string.IsNullOrWhiteSpace(resp.Message) ? "Máy chủ không xử lý được yêu cầu." : resp.Message, resp);
+        }
+        catch (Exception ex) when (ex is SocketException or IOException or TimeoutException)
+        {
+            return (false, false, "Không kết nối được tới máy chủ.", null);
+        }
+    }
 
     public static string ThongBaoChoHoanThienServer(string tenChucNang, string? _ = null) =>
         $"Chức năng \"{tenChucNang}\" hiện mới có giao diện, chưa kết nối luồng xử lý máy chủ.";
@@ -2322,46 +2378,6 @@ public sealed class SupportAdminClientService
     public async Task<(bool ThanhCong, string ThongBao, BroadcastItemDto? TinMoi)> GuiThongBaoHeThongAsync(
         string loai, string tieuDe, string noiDung, bool uuTienCao, bool cheDoCapture = false, CancellationToken ct = default)
     {
-        if (!cheDoCapture && BatLuongSocketGiaiDoan23 && TcpClientHelper.Shared.DangNoi)
-        {
-            try
-            {
-                var resp = await TcpClientHelper.Shared.SendAsync(
-                    LookupCommands.BroadcastSend,
-                    ProtocolHelper.SerializeData(new BroadcastSendPayload(loai, tieuDe.Trim(), noiDung.Trim(), uuTienCao)),
-                    ct,
-                    TimeSpan.FromSeconds(5));
-
-                if (resp.Status == ErrorCode.Success)
-                {
-                    var dto = !string.IsNullOrWhiteSpace(resp.Payload)
-                        ? ProtocolHelper.DeserializeData<BroadcastItemDto>(resp.Payload)
-                        : null;
-                    return (true, resp.Message, dto);
-                }
-                if (resp.Status == ErrorCode.Unauthorized)
-                    return (false, "Phiên kết nối tới máy chủ đã hết hạn. Vui lòng đăng nhập lại.", null);
-                if (resp.Status == ErrorCode.Forbidden)
-                    return (false, string.IsNullOrWhiteSpace(resp.Message) ? "Bạn không có quyền phát thông báo này." : resp.Message, null);
-                if (resp.Status == ErrorCode.NotFound)
-                {
-                    var fallbackDto = new BroadcastItemDto(
-                        DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                        loai,
-                        tieuDe.Trim(),
-                        noiDung.Trim(),
-                        uuTienCao,
-                        DateTime.Now);
-                    return (true, "Đã hiển thị thông báo trên cửa sổ hiện tại (đang chờ máy chủ đồng bộ tới các người dùng khác).", fallbackDto);
-                }
-                return (false, resp.Message, null);
-            }
-            catch (Exception ex) when (ex is SocketException or IOException or TimeoutException)
-            {
-                return (false, "Không kết nối được tới máy chủ khi phát thông báo.", null);
-            }
-        }
-
         if (cheDoCapture || HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
         {
             var localDto = new BroadcastItemDto(
@@ -2374,7 +2390,23 @@ public sealed class SupportAdminClientService
             return (true, "Đã hiển thị thông báo trên chế độ xem trước giao diện.", localDto);
         }
 
-        return (false, ThongBaoChoHoanThienServer("Phát thông báo toàn hệ thống (Broadcast)"), null);
+        var res = await GuiLenhThucThiAsync(
+            LookupCommands.BroadcastSend,
+            ProtocolHelper.SerializeData(new BroadcastSendPayload(loai, tieuDe.Trim(), noiDung.Trim(), uuTienCao)),
+            "Phát thông báo toàn hệ thống (Broadcast)",
+            ct,
+            TimeSpan.FromSeconds(5));
+
+        if (res.ThanhCong)
+        {
+            var dto = res.Response != null && !string.IsNullOrWhiteSpace(res.Response.Payload)
+                ? ProtocolHelper.DeserializeData<BroadcastItemDto>(res.Response.Payload)
+                : null;
+            return (true, res.ThongBao, dto);
+        }
+        if (res.Response?.Status == ErrorCode.Forbidden)
+            return (false, string.IsNullOrWhiteSpace(res.Response.Message) ? "Bạn không có quyền phát thông báo này." : res.Response.Message, null);
+        return (false, res.ThongBao, null);
     }
 
     public async Task<KetQuaGuiBaoLoi> GuiBaoLoiKemTepAsync(
@@ -2408,89 +2440,6 @@ public sealed class SupportAdminClientService
             kichThuocText = DinhDangKichThuoc(bytes.LongLength);
         }
 
-        if (!cheDoCapture && BatLuongSocketGiaiDoan23 && TcpClientHelper.Shared.DangNoi)
-        {
-            try
-            {
-                string fileId = Guid.NewGuid().ToString("N")[..12];
-                int tongKhoi = bytes == null || bytes.Length == 0
-                    ? 0
-                    : (int)Math.Ceiling(bytes.Length / (double)RawChunkSizeBytes);
-
-                var beginResp = await TcpClientHelper.Shared.SendAsync(
-                    "UPLOAD_BEGIN",
-                    ProtocolHelper.SerializeData(new
-                    {
-                        FileId = fileId,
-                        TenFile = bytes == null ? null : tenTep,
-                        TongByte = bytes?.LongLength ?? 0,
-                        SoKhoi = tongKhoi,
-                        PhanLoai = phanLoai,
-                        MoTa = moTa.Trim()
-                    }),
-                    ct,
-                    TimeSpan.FromSeconds(5));
-
-                if (beginResp.Status == ErrorCode.NotFound)
-                {
-                    _khoBaoLoi.Them(nguoiGui, phanLoai, moTa, tenTep, kichThuocText, duongDanTep);
-                    onProgress?.Invoke(100);
-                    return new KetQuaGuiBaoLoi(true, "Đã ghi nhận góp ý / báo lỗi trên thiết bị của bạn (đang chờ máy chủ tiếp nhận).", false);
-                }
-
-                if (beginResp.Status != ErrorCode.Success)
-                    return new KetQuaGuiBaoLoi(false, beginResp.Message, true);
-
-                for (int i = 0; i < tongKhoi; i++)
-                {
-                    int offset = i * RawChunkSizeBytes;
-                    int len = Math.Min(RawChunkSizeBytes, bytes!.Length - offset);
-                    string b64 = Convert.ToBase64String(bytes, offset, len);
-
-                    var chunkResp = await TcpClientHelper.Shared.SendAsync(
-                        "UPLOAD_CHUNK",
-                        ProtocolHelper.SerializeData(new
-                        {
-                            FileId = fileId,
-                            ChiSo = i,
-                            DuLieuBase64 = b64
-                        }),
-                        ct,
-                        TimeSpan.FromSeconds(5));
-
-                    if (chunkResp.Status != ErrorCode.Success)
-                        return new KetQuaGuiBaoLoi(false, chunkResp.Message, true);
-
-                    onProgress?.Invoke((int)Math.Round(((i + 1) * 90.0) / Math.Max(1, tongKhoi)));
-                }
-
-                var endResp = await TcpClientHelper.Shared.SendAsync(
-                    "UPLOAD_END",
-                    ProtocolHelper.SerializeData(new { FileId = fileId }),
-                    ct,
-                    TimeSpan.FromSeconds(5));
-
-                if (endResp.Status != ErrorCode.Success)
-                    return new KetQuaGuiBaoLoi(false, endResp.Message, true);
-
-                onProgress?.Invoke(100);
-                BaoLoiHoTroItem? serverTicket = null;
-                if (!string.IsNullOrWhiteSpace(endResp.Payload))
-                {
-                    try { serverTicket = JsonSerializer.Deserialize<BaoLoiHoTroItem>(endResp.Payload); }
-                    catch { }
-                }
-                if (serverTicket != null)
-                    _khoBaoLoi.ThemHoacCapNhatTuServer(serverTicket with { DuongDanTep = duongDanTep ?? serverTicket.DuongDanTep });
-                else
-                    _khoBaoLoi.Them(nguoiGui, phanLoai, moTa, tenTep, kichThuocText, duongDanTep);
-                return new KetQuaGuiBaoLoi(true, endResp.Message, true);
-            }
-            catch (Exception ex) when (ex is SocketException or IOException or TimeoutException)
-            {
-            }
-        }
-
         if (cheDoCapture || HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
         {
             onProgress?.Invoke(100);
@@ -2498,43 +2447,116 @@ public sealed class SupportAdminClientService
             return new KetQuaGuiBaoLoi(true, "Đã ghi nhận góp ý / báo lỗi trên chế độ xem trước giao diện.", false);
         }
 
-        return new KetQuaGuiBaoLoi(false, ThongBaoChoHoanThienServer("Gửi báo lỗi / góp ý kèm tệp đính kèm"), false);
+        if (!TcpClientHelper.Shared.DangNoi)
+            return new KetQuaGuiBaoLoi(false, "Chưa kết nối được tới máy chủ để gửi báo lỗi.", false);
+
+        try
+        {
+            string fileId = Guid.NewGuid().ToString("N")[..12];
+            int tongKhoi = bytes == null || bytes.Length == 0
+                ? 0
+                : (int)Math.Ceiling(bytes.Length / (double)RawChunkSizeBytes);
+
+            var beginResp = await TcpClientHelper.Shared.SendAsync(
+                "UPLOAD_BEGIN",
+                ProtocolHelper.SerializeData(new
+                {
+                    FileId = fileId,
+                    TenFile = bytes == null ? null : tenTep,
+                    TongByte = bytes?.LongLength ?? 0,
+                    SoKhoi = tongKhoi,
+                    PhanLoai = phanLoai,
+                    MoTa = moTa.Trim()
+                }),
+                ct,
+                TimeSpan.FromSeconds(5));
+
+            if (beginResp.Status == ErrorCode.NotFound)
+            {
+                DanhDauChuaHoTro("UPLOAD_BEGIN");
+                return new KetQuaGuiBaoLoi(false, ThongBaoChoHoanThienServer("Gửi báo lỗi / góp ý kèm tệp đính kèm"), false);
+            }
+
+            DanhDauCoHoTro("UPLOAD_BEGIN");
+            if (beginResp.Status != ErrorCode.Success)
+                return new KetQuaGuiBaoLoi(false, beginResp.Message, true);
+
+            for (int i = 0; i < tongKhoi; i++)
+            {
+                int offset = i * RawChunkSizeBytes;
+                int len = Math.Min(RawChunkSizeBytes, bytes!.Length - offset);
+                string b64 = Convert.ToBase64String(bytes, offset, len);
+
+                var chunkResp = await TcpClientHelper.Shared.SendAsync(
+                    "UPLOAD_CHUNK",
+                    ProtocolHelper.SerializeData(new
+                    {
+                        FileId = fileId,
+                        ChiSo = i,
+                        DuLieuBase64 = b64
+                    }),
+                    ct,
+                    TimeSpan.FromSeconds(5));
+
+                if (chunkResp.Status != ErrorCode.Success)
+                    return new KetQuaGuiBaoLoi(false, chunkResp.Message, true);
+
+                onProgress?.Invoke((int)Math.Round(((i + 1) * 90.0) / Math.Max(1, tongKhoi)));
+            }
+
+            var endResp = await TcpClientHelper.Shared.SendAsync(
+                "UPLOAD_END",
+                ProtocolHelper.SerializeData(new { FileId = fileId }),
+                ct,
+                TimeSpan.FromSeconds(5));
+
+            if (endResp.Status != ErrorCode.Success)
+                return new KetQuaGuiBaoLoi(false, endResp.Message, true);
+
+            onProgress?.Invoke(100);
+            BaoLoiHoTroItem? serverTicket = null;
+            if (!string.IsNullOrWhiteSpace(endResp.Payload))
+            {
+                try { serverTicket = JsonSerializer.Deserialize<BaoLoiHoTroItem>(endResp.Payload); }
+                catch { }
+            }
+            if (serverTicket != null)
+                _khoBaoLoi.ThemHoacCapNhatTuServer(serverTicket with { DuongDanTep = duongDanTep ?? serverTicket.DuongDanTep });
+            else
+                _khoBaoLoi.Them(nguoiGui, phanLoai, moTa, tenTep, kichThuocText, duongDanTep);
+            return new KetQuaGuiBaoLoi(true, endResp.Message, true);
+        }
+        catch (Exception ex) when (ex is SocketException or IOException or TimeoutException)
+        {
+            return new KetQuaGuiBaoLoi(false, "Không kết nối được tới máy chủ để gửi báo lỗi.", false);
+        }
     }
 
     public async Task<(bool ThanhCong, string ThongBao)> CapNhatTrangThaiBacSiAsync(
         bool dangRanh, bool cheDoCapture = false, int doctorId = 0, CancellationToken ct = default)
     {
-        if (!cheDoCapture && BatLuongSocketGiaiDoan23 && TcpClientHelper.Shared.DangNoi)
-        {
-            try
-            {
-                object payloadObj = doctorId > 0
-                    ? new { DoctorId = doctorId, TrangThai = dangRanh ? "Ranh" : "Ban" }
-                    : new { TrangThai = dangRanh ? "Ranh" : "Ban" };
-                var resp = await TcpClientHelper.Shared.SendAsync(
-                    "DOCTOR_STATUS",
-                    ProtocolHelper.SerializeData(payloadObj),
-                    ct,
-                    TimeSpan.FromSeconds(4));
+        if (cheDoCapture || HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, "Đã cập nhật trạng thái bác sĩ trong chế độ xem trước giao diện.");
 
-                if (resp.Status == ErrorCode.Success)
-                    return (true, resp.Message);
-                if (resp.Status == ErrorCode.NotFound)
-                    return (false, ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ"));
-                return (false, resp.Message);
-            }
-            catch
-            {
-            }
-        }
-        return (cheDoCapture || HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
-            ? (true, "Đã cập nhật trạng thái bác sĩ trong chế độ xem trước giao diện.")
-            : (false, ThongBaoChoHoanThienServer("Cập nhật trạng thái trực tuyến của bác sĩ"));
+        object payloadObj = doctorId > 0
+            ? new { DoctorId = doctorId, TrangThai = dangRanh ? "Ranh" : "Ban" }
+            : new { TrangThai = dangRanh ? "Ranh" : "Ban" };
+
+        var res = await GuiLenhThucThiAsync(
+            "DOCTOR_STATUS",
+            ProtocolHelper.SerializeData(payloadObj),
+            "Cập nhật trạng thái trực tuyến của bác sĩ",
+            ct,
+            TimeSpan.FromSeconds(4));
+        return (res.ThanhCong, res.ThongBao);
     }
 
     public async Task<KetQuaAdminCrud> GuiLenhAdminCrudAsync(
         string hanhDong, string doiTuong, object duLieu, bool cheDoCapture = false, bool phatThongBao = false, CancellationToken ct = default)
     {
+        if (cheDoCapture || HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return new KetQuaAdminCrud(true, "Đã lưu thay đổi nội dung trong chế độ xem trước giao diện.", false);
+
         string cmd = hanhDong switch
         {
             "CREATE" => "ADMIN_CRUD_CREATE",
@@ -2542,45 +2564,31 @@ public sealed class SupportAdminClientService
             _ => "ADMIN_CRUD_DELETE"
         };
 
-        if (!cheDoCapture && BatLuongSocketGiaiDoan23 && TcpClientHelper.Shared.DangNoi)
+        var res = await GuiLenhThucThiAsync(
+            cmd,
+            ProtocolHelper.SerializeData(new { DoiTuong = doiTuong, DuLieu = duLieu, PhatThongBao = phatThongBao }),
+            "Quản trị danh mục nội dung (CRUD)",
+            ct,
+            TimeSpan.FromSeconds(4));
+
+        if (res.ThanhCong)
         {
-            try
+            int recId = 0;
+            if (res.Response != null && !string.IsNullOrWhiteSpace(res.Response.Payload))
             {
-                var resp = await TcpClientHelper.Shared.SendAsync(
-                    cmd,
-                    ProtocolHelper.SerializeData(new { DoiTuong = doiTuong, DuLieu = duLieu, PhatThongBao = phatThongBao }),
-                    ct,
-                    TimeSpan.FromSeconds(4));
-
-                if (resp.Status == ErrorCode.Success)
+                try
                 {
-                    int recId = 0;
-                    if (!string.IsNullOrWhiteSpace(resp.Payload))
-                    {
-                        try
-                        {
-                            using var doc = JsonDocument.Parse(resp.Payload);
-                            if (doc.RootElement.TryGetProperty("RecordId", out var pId) && pId.ValueKind == JsonValueKind.Number)
-                                recId = pId.GetInt32();
-                        }
-                        catch { }
-                    }
-                    return new KetQuaAdminCrud(true, resp.Message, true, recId);
+                    using var doc = JsonDocument.Parse(res.Response.Payload);
+                    if (doc.RootElement.TryGetProperty("RecordId", out var pId) && pId.ValueKind == JsonValueKind.Number)
+                        recId = pId.GetInt32();
                 }
-                if (resp.Status == ErrorCode.Forbidden)
-                    return new KetQuaAdminCrud(false, "Bạn không có quyền quản trị nội dung.", true);
-                if (resp.Status == ErrorCode.NotFound)
-                    return new KetQuaAdminCrud(false, ThongBaoChoHoanThienServer("Quản trị danh mục nội dung (CRUD)"), false);
-                return new KetQuaAdminCrud(false, resp.Message, true);
+                catch { }
             }
-            catch
-            {
-            }
+            return new KetQuaAdminCrud(true, res.ThongBao, true, recId);
         }
-
-        return (cheDoCapture || HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
-            ? new KetQuaAdminCrud(true, "Đã lưu thay đổi nội dung trong chế độ xem trước giao diện.", false)
-            : new KetQuaAdminCrud(false, ThongBaoChoHoanThienServer("Quản trị danh mục nội dung (CRUD)"), false);
+        if (res.Response?.Status == ErrorCode.Forbidden)
+            return new KetQuaAdminCrud(false, "Bạn không có quyền quản trị nội dung.", true);
+        return new KetQuaAdminCrud(false, res.ThongBao, !res.KhongHoTro && res.Response != null);
     }
 
     public static string DinhDangKichThuoc(long bytes)
@@ -2593,17 +2601,14 @@ public sealed class SupportAdminClientService
 
     // ==================== DONG BO REALTIME CLIENT <-> SERVER (GĐ 2–3) ====================
 
-    public async Task<(bool ThanhCong, string ThongBao, long TinNhanId)> GuiTraLoiTuVanAsync(
+    public async Task<(bool ThanhCong, ErrorCode Status, string ThongBao, long TinNhanId)> GuiTraLoiTuVanAsync(
         int targetUserId, string targetUsername, int doctorId, string noiDung, string? tenBacSiHienThi = null, CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23)
-        {
-            return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
-                ? (true, "Đã gửi phản hồi tư vấn trong chế độ xem trước giao diện.", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
-                : (false, ThongBaoChoHoanThienServer("Tư vấn trực tuyến với bệnh nhân"), 0);
-        }
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, ErrorCode.Success, "Đã gửi phản hồi tư vấn trong chế độ xem trước giao diện.", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+
         if (!TcpClientHelper.Shared.DangNoi)
-            return (false, "Chưa kết nối máy chủ.", 0);
+            return (false, ErrorCode.InternalServerError, "Chưa kết nối máy chủ.", 0);
         try
         {
             var resp = await TcpClientHelper.Shared.SendAsync(
@@ -2618,6 +2623,14 @@ public sealed class SupportAdminClientService
                 }),
                 ct,
                 TimeSpan.FromSeconds(5));
+
+            if (resp.Status == ErrorCode.NotFound)
+            {
+                DanhDauChuaHoTro("CHAT_REPLY");
+                return (false, ErrorCode.NotFound, ThongBaoChoHoanThienServer("Tư vấn trực tuyến với bệnh nhân"), 0);
+            }
+            DanhDauCoHoTro("CHAT_REPLY");
+
             long msgId = 0;
             if (resp.Status == ErrorCode.Success && !string.IsNullOrWhiteSpace(resp.Payload))
             {
@@ -2625,21 +2638,21 @@ public sealed class SupportAdminClientService
                 if (doc.RootElement.TryGetProperty("TinNhanId", out var pId))
                     msgId = pId.GetInt64();
             }
-            return (resp.Status == ErrorCode.Success, resp.Message, msgId);
+            return (resp.Status == ErrorCode.Success, resp.Status, resp.Message, msgId);
         }
         catch (Exception ex) when (ex is SocketException or IOException or TimeoutException)
         {
-            return (false, "Không kết nối được tới máy chủ.", 0);
+            return (false, ErrorCode.InternalServerError, "Không kết nối được tới máy chủ.", 0);
         }
     }
 
     public async Task DongBoChatTuServerAsync(KhoChatBacSi khoChat, CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi) return;
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo) return;
+        var resp = await GuiLenhNenNeuCoAsync("CHAT_SYNC", null, ct, TimeSpan.FromSeconds(5));
+        if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload)) return;
         try
         {
-            var resp = await TcpClientHelper.Shared.SendAsync("CHAT_SYNC", null, ct, TimeSpan.FromSeconds(5));
-            if (resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload)) return;
             using var doc = JsonDocument.Parse(resp.Payload);
             if (doc.RootElement.ValueKind != JsonValueKind.Array) return;
 
@@ -2706,113 +2719,108 @@ public sealed class SupportAdminClientService
         _ => DateTime.SpecifyKind(dt, DateTimeKind.Local).ToUniversalTime()
     };
 
-    public async Task<LichNhacTaiKhamItem?> TaoLichNhacServerAsync(
+    public async Task<(bool ThanhCong, bool KhongHoTro, string ThongBao, LichNhacTaiKhamItem? DuLieu)> TaoLichNhacServerAsync(
         string userTenDangNhap, string hoTenUser, string createdByUsername,
         DateTime thoiGian, string tieuDe, string diaDiem, string nguonTao, string tenBacSi,
         CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi) return null;
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, false, "Đã tạo lịch nhắc trong chế độ xem trước giao diện.", null);
+
+        var res = await GuiLenhThucThiAsync(
+            "REMINDER_CREATE",
+            ProtocolHelper.SerializeData(new
+            {
+                UserTenDangNhap = userTenDangNhap,
+                HoTenUser = hoTenUser,
+                CreatedByUsername = createdByUsername,
+                ThoiGian = ChuanHoaGuiServerUtc(thoiGian),
+                TieuDe = tieuDe,
+                DiaDiem = diaDiem,
+                NguonTao = nguonTao,
+                TenBacSi = tenBacSi
+            }),
+            "Đặt lịch nhắc tái khám",
+            ct,
+            TimeSpan.FromSeconds(4));
+
+        if (!res.ThanhCong || res.Response == null || string.IsNullOrWhiteSpace(res.Response.Payload))
+            return (res.ThanhCong, res.KhongHoTro, res.ThongBao, null);
+
         try
         {
-            var resp = await TcpClientHelper.Shared.SendAsync(
-                "REMINDER_CREATE",
-                ProtocolHelper.SerializeData(new
-                {
-                    UserTenDangNhap = userTenDangNhap,
-                    HoTenUser = hoTenUser,
-                    CreatedByUsername = createdByUsername,
-                    ThoiGian = ChuanHoaGuiServerUtc(thoiGian),
-                    TieuDe = tieuDe,
-                    DiaDiem = diaDiem,
-                    NguonTao = nguonTao,
-                    TenBacSi = tenBacSi
-                }),
-                ct,
-                TimeSpan.FromSeconds(4));
-            if (resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload)) return null;
-            var parsed = JsonSerializer.Deserialize<LichNhacTaiKhamItem>(resp.Payload);
-            return parsed == null ? null : parsed with { ThoiGian = UserProfileHistoryService.ChuanHoaGioDiaPhuong(parsed.ThoiGian) };
+            var parsed = JsonSerializer.Deserialize<LichNhacTaiKhamItem>(res.Response.Payload);
+            var item = parsed == null ? null : parsed with { ThoiGian = UserProfileHistoryService.ChuanHoaGioDiaPhuong(parsed.ThoiGian) };
+            return (true, false, res.ThongBao, item);
         }
         catch
         {
-            return null;
+            return (true, false, res.ThongBao, null);
         }
     }
 
-    public async Task<bool> CapNhatLichNhacServerAsync(
+    public async Task<(bool ThanhCong, bool KhongHoTro, string ThongBao)> CapNhatLichNhacServerAsync(
         long id, string userTenDangNhap, DateTime thoiGianMoi, string? tieuDeMoi, string? diaDiemMoi, CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi) return false;
-        try
-        {
-            var resp = await TcpClientHelper.Shared.SendAsync(
-                "REMINDER_UPDATE",
-                ProtocolHelper.SerializeData(new
-                {
-                    Id = id,
-                    UserTenDangNhap = userTenDangNhap,
-                    ThoiGian = ChuanHoaGuiServerUtc(thoiGianMoi),
-                    TieuDe = tieuDeMoi,
-                    DiaDiem = diaDiemMoi
-                }),
-                ct,
-                TimeSpan.FromSeconds(4));
-            return resp.Status == ErrorCode.Success;
-        }
-        catch
-        {
-            return false;
-        }
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, false, "Đã cập nhật lịch nhắc trong chế độ xem trước giao diện.");
+
+        var res = await GuiLenhThucThiAsync(
+            "REMINDER_UPDATE",
+            ProtocolHelper.SerializeData(new
+            {
+                Id = id,
+                UserTenDangNhap = userTenDangNhap,
+                ThoiGian = ChuanHoaGuiServerUtc(thoiGianMoi),
+                TieuDe = tieuDeMoi,
+                DiaDiem = diaDiemMoi
+            }),
+            "Cập nhật lịch nhắc tái khám",
+            ct,
+            TimeSpan.FromSeconds(4));
+        return (res.ThanhCong, res.KhongHoTro, res.ThongBao);
     }
 
-    public async Task<bool> DanhDauDaKhamServerAsync(long id, string userTenDangNhap, CancellationToken ct = default)
+    public async Task<(bool ThanhCong, bool KhongHoTro, string ThongBao)> DanhDauDaKhamServerAsync(long id, string userTenDangNhap, CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi) return false;
-        try
-        {
-            var resp = await TcpClientHelper.Shared.SendAsync(
-                "REMINDER_UPDATE",
-                ProtocolHelper.SerializeData(new
-                {
-                    Id = id,
-                    UserTenDangNhap = userTenDangNhap,
-                    TrangThai = "DaKham"
-                }),
-                ct,
-                TimeSpan.FromSeconds(4));
-            return resp.Status == ErrorCode.Success;
-        }
-        catch
-        {
-            return false;
-        }
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, false, "Đã đánh dấu hoàn thành lịch nhắc.");
+
+        var res = await GuiLenhThucThiAsync(
+            "REMINDER_UPDATE",
+            ProtocolHelper.SerializeData(new
+            {
+                Id = id,
+                UserTenDangNhap = userTenDangNhap,
+                TrangThai = "DaKham"
+            }),
+            "Cập nhật lịch nhắc tái khám",
+            ct,
+            TimeSpan.FromSeconds(4));
+        return (res.ThanhCong, res.KhongHoTro, res.ThongBao);
     }
 
-    public async Task<bool> HuyLichNhacServerAsync(long id, string userTenDangNhap, CancellationToken ct = default)
+    public async Task<(bool ThanhCong, bool KhongHoTro, string ThongBao)> HuyLichNhacServerAsync(long id, string userTenDangNhap, CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi) return false;
-        try
-        {
-            var resp = await TcpClientHelper.Shared.SendAsync(
-                "REMINDER_CANCEL",
-                ProtocolHelper.SerializeData(new { Id = id, UserTenDangNhap = userTenDangNhap }),
-                ct,
-                TimeSpan.FromSeconds(4));
-            return resp.Status == ErrorCode.Success;
-        }
-        catch
-        {
-            return false;
-        }
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, false, "Đã hủy lịch nhắc trong chế độ xem trước giao diện.");
+
+        var res = await GuiLenhThucThiAsync(
+            "REMINDER_CANCEL",
+            ProtocolHelper.SerializeData(new { Id = id, UserTenDangNhap = userTenDangNhap }),
+            "Hủy lịch nhắc tái khám",
+            ct,
+            TimeSpan.FromSeconds(4));
+        return (res.ThanhCong, res.KhongHoTro, res.ThongBao);
     }
 
     public async Task TaiLichNhacServerAsync(KhoNhacTaiKham khoNhac, string? username, bool laBacSi, CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi) return;
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo) return;
+        var resp = await GuiLenhNenNeuCoAsync("REMINDER_LIST", null, ct, TimeSpan.FromSeconds(4));
+        if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload)) return;
         try
         {
-            var resp = await TcpClientHelper.Shared.SendAsync("REMINDER_LIST", null, ct, TimeSpan.FromSeconds(4));
-            if (resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload)) return;
             var items = JsonSerializer.Deserialize<List<LichNhacTaiKhamItem>>(resp.Payload);
             if (items != null) khoNhac.DongBoTuServer(items, username, laBacSi);
         }
@@ -2823,11 +2831,11 @@ public sealed class SupportAdminClientService
 
     public async Task DongBoTramTruc115Async(KhoTramTruc115 kho115, CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi) return;
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo) return;
+        var resp = await GuiLenhNenNeuCoAsync("EMERGENCY_LIST", null, ct, TimeSpan.FromSeconds(5));
+        if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload)) return;
         try
         {
-            var resp = await TcpClientHelper.Shared.SendAsync("EMERGENCY_LIST", null, ct, TimeSpan.FromSeconds(5));
-            if (resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload)) return;
             var items = JsonSerializer.Deserialize<List<BaoDong115Item>>(resp.Payload);
             if (items != null) kho115.DongBoTuServer(items);
         }
@@ -2836,39 +2844,35 @@ public sealed class SupportAdminClientService
         }
     }
 
-    public async Task<bool> CapNhatCa115Async(
+    public async Task<(bool ThanhCong, bool KhongHoTro, string ThongBao)> CapNhatCa115Async(
         long alertId, int targetUserId, string targetUsername, bool? daXuLy, string? phanHoi, CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi) return false;
-        try
-        {
-            var resp = await TcpClientHelper.Shared.SendAsync(
-                "EMERGENCY_UPDATE",
-                ProtocolHelper.SerializeData(new
-                {
-                    AlertId = alertId,
-                    TargetUserId = targetUserId,
-                    TargetUsername = targetUsername,
-                    DaXuLy = daXuLy,
-                    PhanHoiAdmin = phanHoi
-                }),
-                ct,
-                TimeSpan.FromSeconds(5));
-            return resp.Status == ErrorCode.Success;
-        }
-        catch
-        {
-            return false;
-        }
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, false, "Đã cập nhật ca 115 trong chế độ xem trước giao diện.");
+
+        var res = await GuiLenhThucThiAsync(
+            "EMERGENCY_UPDATE",
+            ProtocolHelper.SerializeData(new
+            {
+                AlertId = alertId,
+                TargetUserId = targetUserId,
+                TargetUsername = targetUsername,
+                DaXuLy = daXuLy,
+                PhanHoiAdmin = phanHoi
+            }),
+            "Xử lý cảnh báo khẩn cấp 115",
+            ct,
+            TimeSpan.FromSeconds(5));
+        return (res.ThanhCong, res.KhongHoTro, res.ThongBao);
     }
 
     public async Task DongBoBaoLoiAsync(CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi) return;
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo) return;
+        var resp = await GuiLenhNenNeuCoAsync("SUPPORT_LIST", null, ct, TimeSpan.FromSeconds(4));
+        if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload)) return;
         try
         {
-            var resp = await TcpClientHelper.Shared.SendAsync("SUPPORT_LIST", null, ct, TimeSpan.FromSeconds(4));
-            if (resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload)) return;
             var items = JsonSerializer.Deserialize<List<BaoLoiHoTroItem>>(resp.Payload);
             if (items != null) _khoBaoLoi.DongBoTuServer(items);
         }
@@ -2877,34 +2881,33 @@ public sealed class SupportAdminClientService
         }
     }
 
-    public async Task<bool> CapNhatBaoLoiAsync(long ticketId, bool? daSua, string? phanHoi, CancellationToken ct = default)
+    public async Task<(bool ThanhCong, bool KhongHoTro, string ThongBao)> CapNhatBaoLoiAsync(long ticketId, bool? daSua, string? phanHoi, CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi) return false;
-        try
-        {
-            var resp = await TcpClientHelper.Shared.SendAsync(
-                "SUPPORT_UPDATE",
-                ProtocolHelper.SerializeData(new { TicketId = ticketId, DaSua = daSua, PhanHoiAdmin = phanHoi }),
-                ct,
-                TimeSpan.FromSeconds(4));
-            return resp.Status == ErrorCode.Success;
-        }
-        catch
-        {
-            return false;
-        }
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, false, "Đã cập nhật trạng thái báo lỗi trong chế độ xem trước giao diện.");
+
+        var res = await GuiLenhThucThiAsync(
+            "SUPPORT_UPDATE",
+            ProtocolHelper.SerializeData(new { TicketId = ticketId, DaSua = daSua, PhanHoiAdmin = phanHoi }),
+            "Cập nhật trạng thái xử lý báo lỗi",
+            ct,
+            TimeSpan.FromSeconds(4));
+        return (res.ThanhCong, res.KhongHoTro, res.ThongBao);
     }
 
     public async Task<(bool ThanhCong, string TenFile, byte[]? Bytes, string ThongBao)> TaiTepDinhKemBaoLoiAsync(
         long ticketId, string? duongDanCucBo, CancellationToken ct = default)
     {
-        if (BatLuongSocketGiaiDoan23 && TcpClientHelper.Shared.DangNoi)
+        if (!HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo &&
+            TcpClientHelper.Shared.DangNoi &&
+            !DaBietChuaHoTro("SUPPORT_ATTACHMENT_GET"))
         {
             try
             {
                 using var ms = new MemoryStream();
                 string fileName = string.Empty;
                 int totalChunks = 1;
+                bool biChuaHoTro = false;
                 for (int i = 0; i < totalChunks; i++)
                 {
                     var resp = await TcpClientHelper.Shared.SendAsync(
@@ -2912,6 +2915,13 @@ public sealed class SupportAdminClientService
                         ProtocolHelper.SerializeData(new { TicketId = ticketId, ChunkIndex = i }),
                         ct,
                         TimeSpan.FromSeconds(5));
+                    if (resp.Status == ErrorCode.NotFound && i == 0)
+                    {
+                        DanhDauChuaHoTro("SUPPORT_ATTACHMENT_GET");
+                        biChuaHoTro = true;
+                        break;
+                    }
+                    DanhDauCoHoTro("SUPPORT_ATTACHMENT_GET");
                     if (resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
                         return (false, fileName, null, resp.Message);
 
@@ -2928,7 +2938,8 @@ public sealed class SupportAdminClientService
                         ms.Write(part, 0, part.Length);
                     }
                 }
-                return (true, fileName, ms.ToArray(), "Đã tải tệp đính kèm.");
+                if (!biChuaHoTro)
+                    return (true, fileName, ms.ToArray(), "Đã tải tệp đính kèm.");
             }
             catch (Exception ex)
             {
@@ -2952,11 +2963,11 @@ public sealed class SupportAdminClientService
 
     public async Task DongBoThongBaoCaNhanAsync(KhoThongBaoCaNhan khoCaNhan, string? currentUsername, CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi || string.IsNullOrWhiteSpace(currentUsername)) return;
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo || string.IsNullOrWhiteSpace(currentUsername)) return;
+        var resp = await GuiLenhNenNeuCoAsync("PERSONAL_NOTICE_LIST", null, ct, TimeSpan.FromSeconds(4));
+        if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload)) return;
         try
         {
-            var resp = await TcpClientHelper.Shared.SendAsync("PERSONAL_NOTICE_LIST", null, ct, TimeSpan.FromSeconds(4));
-            if (resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload)) return;
             using var doc = JsonDocument.Parse(resp.Payload);
             if (doc.RootElement.ValueKind != JsonValueKind.Array) return;
 
@@ -2985,11 +2996,11 @@ public sealed class SupportAdminClientService
 
     public async Task DongBoGocSucKhoeAsync(KhoGocSucKhoe kho, CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi) return;
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo) return;
+        var resp = await GuiLenhNenNeuCoAsync("HEALTH_CORNER_LIST", null, ct, TimeSpan.FromSeconds(4));
+        if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload)) return;
         try
         {
-            var resp = await TcpClientHelper.Shared.SendAsync("HEALTH_CORNER_LIST", null, ct, TimeSpan.FromSeconds(4));
-            if (resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload)) return;
             using var doc = JsonDocument.Parse(resp.Payload);
             var root = doc.RootElement;
             var articles = new List<HealthCornerArticle>();
@@ -3014,90 +3025,85 @@ public sealed class SupportAdminClientService
         }
     }
 
-    public async Task<HealthCornerArticle?> LuuBaiGocSucKhoeAsync(HealthCornerArticle article, CancellationToken ct = default)
+    public async Task<(bool ThanhCong, bool KhongHoTro, string ThongBao, HealthCornerArticle? DuLieu)> LuuBaiGocSucKhoeAsync(
+        HealthCornerArticle article, CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi) return null;
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, false, "Đã lưu bài viết trong chế độ xem trước giao diện.", article);
+
+        var dto = new
+        {
+            article.ArticleId,
+            article.Title,
+            article.Category,
+            article.Summary,
+            article.Content,
+            article.Source,
+            article.ImagePath,
+            article.AuthorName,
+            article.AuthorRole,
+            PublishedAt = article.PublishedAt.HasValue ? ChuanHoaGuiServerUtc(article.PublishedAt.Value) : (DateTime?)null,
+            ScheduledAt = article.ScheduledAt.HasValue ? ChuanHoaGuiServerUtc(article.ScheduledAt.Value) : (DateTime?)null,
+            Status = (int)article.Status,
+            article.ImagePaths,
+            article.AuthorUsername,
+            article.ImageSource
+        };
+
+        var res = await GuiLenhThucThiAsync(
+            "HEALTH_CORNER_UPSERT",
+            ProtocolHelper.SerializeData(dto),
+            "Đăng / chỉnh sửa bài viết Góc sức khỏe",
+            ct,
+            TimeSpan.FromSeconds(5));
+
+        if (!res.ThanhCong || res.Response == null || string.IsNullOrWhiteSpace(res.Response.Payload))
+            return (res.ThanhCong, res.KhongHoTro, res.ThongBao, null);
+
         try
         {
-            var dto = new
-            {
-                article.ArticleId,
-                article.Title,
-                article.Category,
-                article.Summary,
-                article.Content,
-                article.Source,
-                article.ImagePath,
-                article.AuthorName,
-                article.AuthorRole,
-                PublishedAt = article.PublishedAt.HasValue ? ChuanHoaGuiServerUtc(article.PublishedAt.Value) : (DateTime?)null,
-                ScheduledAt = article.ScheduledAt.HasValue ? ChuanHoaGuiServerUtc(article.ScheduledAt.Value) : (DateTime?)null,
-                Status = (int)article.Status,
-                article.ImagePaths,
-                article.AuthorUsername,
-                article.ImageSource
-            };
-            var resp = await TcpClientHelper.Shared.SendAsync(
-                "HEALTH_CORNER_UPSERT",
-                ProtocolHelper.SerializeData(dto),
-                ct,
-                TimeSpan.FromSeconds(5));
-            if (resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload)) return null;
-            var parsed = JsonSerializer.Deserialize<HealthCornerArticle>(resp.Payload);
-            if (parsed == null) return null;
-            return parsed with
+            var parsed = JsonSerializer.Deserialize<HealthCornerArticle>(res.Response.Payload);
+            if (parsed == null) return (true, false, res.ThongBao, null);
+            var mapped = parsed with
             {
                 PublishedAt = parsed.PublishedAt.HasValue ? UserProfileHistoryService.ChuanHoaGioDiaPhuong(parsed.PublishedAt.Value) : null,
                 ScheduledAt = parsed.ScheduledAt.HasValue ? UserProfileHistoryService.ChuanHoaGioDiaPhuong(parsed.ScheduledAt.Value) : null
             };
+            return (true, false, res.ThongBao, mapped);
         }
         catch
         {
-            return null;
+            return (true, false, res.ThongBao, null);
         }
     }
 
-    public async Task<bool> XoaBaiGocSucKhoeAsync(long articleId, string? title = null, CancellationToken ct = default)
+    public async Task<(bool ThanhCong, bool KhongHoTro, string ThongBao)> XoaBaiGocSucKhoeAsync(
+        long articleId, string? title = null, CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23 || !TcpClientHelper.Shared.DangNoi) return false;
-        try
-        {
-            var resp = await TcpClientHelper.Shared.SendAsync(
-                "HEALTH_CORNER_DELETE",
-                ProtocolHelper.SerializeData(new { ArticleId = articleId, Title = title ?? string.Empty }),
-                ct,
-                TimeSpan.FromSeconds(4));
-            return resp.Status == ErrorCode.Success;
-        }
-        catch
-        {
-            return false;
-        }
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, false, "Đã xóa bài viết trong chế độ xem trước giao diện.");
+
+        var res = await GuiLenhThucThiAsync(
+            "HEALTH_CORNER_DELETE",
+            ProtocolHelper.SerializeData(new { ArticleId = articleId, Title = title ?? string.Empty }),
+            "Xóa bài viết Góc sức khỏe",
+            ct,
+            TimeSpan.FromSeconds(4));
+        return (res.ThanhCong, res.KhongHoTro, res.ThongBao);
     }
 
     public async Task<(bool ThanhCong, string ThongBao)> XoaThongBaoHeThongAsync(long thongBaoId, CancellationToken ct = default)
     {
-        if (!BatLuongSocketGiaiDoan23)
-        {
-            return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
-                ? (true, "Đã gỡ thông báo trong chế độ xem trước giao diện.")
-                : (false, ThongBaoChoHoanThienServer("Gỡ thông báo toàn hệ thống"));
-        }
-        if (!TcpClientHelper.Shared.DangNoi)
-            return (false, "Chưa kết nối được tới máy chủ.");
-        try
-        {
-            var resp = await TcpClientHelper.Shared.SendAsync(
-                "BROADCAST_DELETE",
-                ProtocolHelper.SerializeData(new { ThongBaoId = thongBaoId }),
-                ct,
-                TimeSpan.FromSeconds(4));
-            return (resp.Status == ErrorCode.Success, resp.Message);
-        }
-        catch (Exception ex) when (ex is SocketException or IOException or TimeoutException)
-        {
-            return (false, "Không kết nối được tới máy chủ để gỡ thông báo.");
-        }
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, "Đã gỡ thông báo trong chế độ xem trước giao diện.");
+
+        var res = await GuiLenhThucThiAsync(
+            "BROADCAST_DELETE",
+            ProtocolHelper.SerializeData(new { ThongBaoId = thongBaoId }),
+            "Gỡ thông báo toàn hệ thống",
+            ct,
+            TimeSpan.FromSeconds(4));
+        return (res.ThanhCong, res.ThongBao);
     }
 }
 

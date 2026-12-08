@@ -145,12 +145,12 @@ internal sealed class TraCuuClientService
 
     public async Task<bool> NapDanhMucTuServerAsync(KhoFaqHeThong? khoFaq, CancellationToken ct = default)
     {
-        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23 || !ChoPhepKetNoiServer) return false;
+        if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi) return false;
         try
         {
-            var resp = await TcpClientHelper.Shared.SendAsync(
+            var resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
                 LookupCommands.CatalogGet, null, ct, TimeSpan.FromSeconds(3));
-            if (resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
+            if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
                 return false;
 
             var cat = ProtocolHelper.DeserializeData<CatalogResponsePayload>(resp.Payload);
@@ -179,8 +179,7 @@ internal sealed class TraCuuClientService
                     .ToArray();
             }
 
-            if (SupportAdminClientService.BatLuongSocketGiaiDoan23)
-                await NapCatalogExtrasTuServerAsync(khoFaq, ct);
+            await NapCatalogExtrasTuServerAsync(khoFaq, ct);
             return true;
         }
         catch
@@ -193,12 +192,12 @@ internal sealed class TraCuuClientService
     {
         try
         {
-            var respDocs = await TcpClientHelper.Shared.SendAsync(
+            var respDocs = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
                 "CATALOG_EXTRAS_GET",
                 ProtocolHelper.SerializeData(new { Section = "DoctorsAndFaqs" }),
                 ct,
                 TimeSpan.FromSeconds(4));
-            if (respDocs.Status == ErrorCode.Success && !string.IsNullOrWhiteSpace(respDocs.Payload))
+            if (respDocs != null && respDocs.Status == ErrorCode.Success && !string.IsNullOrWhiteSpace(respDocs.Payload))
             {
                 using var doc = JsonDocument.Parse(respDocs.Payload);
                 var root = doc.RootElement;
@@ -486,7 +485,7 @@ internal sealed class TraCuuClientService
         string rawKeyword = (tuKhoa ?? string.Empty).Trim();
         var chonIdsList = trieuChungIds.Distinct().ToArray();
 
-        if (SupportAdminClientService.BatLuongSocketGiaiDoan23 && ChoPhepKetNoiServer)
+        if (ChoPhepKetNoiServer && TcpClientHelper.Shared.DangNoi)
         {
             var serverResult = await ThuTimKiemQuaTcpAsync(
                 rawKeyword, chonIdsList, maNhomLoc, kieuSapXep,
@@ -709,7 +708,7 @@ internal sealed class TraCuuClientService
     public async Task<(BenhLyItem? Benh, List<ThuocThamKhaoItem> ThuocLienQuan, List<BacSiGoiYItem> BacSiLienQuan, bool TuServer)> LayChiTietBenhAsync(
         int diseaseId, CancellationToken ct = default)
     {
-        if (SupportAdminClientService.BatLuongSocketGiaiDoan23 && ChoPhepKetNoiServer)
+        if (ChoPhepKetNoiServer && TcpClientHelper.Shared.DangNoi)
         {
             var fromServer = await ThuLayChiTietQuaTcpAsync(diseaseId, ct);
             if (fromServer != null)
@@ -802,17 +801,17 @@ internal sealed class TraCuuClientService
 
     public async Task<ThuocThamKhaoItem?> LayThuocTuServerAsync(int medicineId, CancellationToken ct = default)
     {
-        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23 || !ChoPhepKetNoiServer)
+        if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
             return LayThuocTheoId(medicineId);
 
         try
         {
-            var resp = await TcpClientHelper.Shared.SendAsync(
+            var resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
                 LookupCommands.GetMedicine,
                 ProtocolHelper.SerializeData(new GetMedicineRequestPayload(medicineId)),
                 ct,
                 TimeSpan.FromSeconds(3));
-            if (resp.Status == ErrorCode.Success && !string.IsNullOrWhiteSpace(resp.Payload))
+            if (resp != null && resp.Status == ErrorCode.Success && !string.IsNullOrWhiteSpace(resp.Payload))
             {
                 var dto = ProtocolHelper.DeserializeData<MedicineSummaryDto>(resp.Payload);
                 if (dto != null)
@@ -944,8 +943,8 @@ internal sealed class TraCuuClientService
 
     public async Task<string> GuiPhieuKhaoSatAsync(PhieuKhaoSatNhanh phieu, CancellationToken ct = default)
     {
-        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23 || !ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
-            return "Đã lưu phiếu khảo sát trong phiên giao diện để gợi ý tra cứu (chưa bật luồng lưu phiếu lên máy chủ).";
+        if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
+            return "Đã lưu phiếu khảo sát trong phiên giao diện để gợi ý tra cứu (chưa kết nối máy chủ).";
 
         try
         {
@@ -970,11 +969,14 @@ internal sealed class TraCuuClientService
                 phieu.RuouBia,
                 phieu.GhiChuThem);
 
-            var resp = await TcpClientHelper.Shared.SendAsync(
+            var resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
                 LookupCommands.SurveySubmit,
                 ProtocolHelper.SerializeData(payload),
                 ct,
                 TimeSpan.FromSeconds(4));
+
+            if (resp is null)
+                return "Đã lưu phiếu khảo sát trong phiên giao diện để gợi ý tra cứu (luồng lưu phiếu lên máy chủ chưa kết nối).";
 
             if (resp.Status == ErrorCode.Success)
             {
@@ -997,14 +999,14 @@ internal sealed class TraCuuClientService
 
     public async Task<QuickSurveyDto?> LayPhieuKhaoSatMoiNhatAsync(CancellationToken ct = default)
     {
-        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23 || !ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
+        if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
             return null;
 
         try
         {
-            var resp = await TcpClientHelper.Shared.SendAsync(
+            var resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
                 LookupCommands.SurveyGetLatest, null, ct, TimeSpan.FromSeconds(3));
-            if (resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
+            if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
                 return null;
 
             return ProtocolHelper.DeserializeData<QuickSurveyDto>(resp.Payload);
@@ -1023,12 +1025,9 @@ internal sealed class TraCuuClientService
         long? surveyId = null,
         CancellationToken ct = default)
     {
-        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23)
-        {
-            return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
-                ? (true, ErrorCode.Success, "Đã ghi nhận tin nhắn tư vấn trong chế độ xem trước giao diện.", null)
-                : (false, ErrorCode.NotFound, SupportAdminClientService.ThongBaoChoHoanThienServer("Nhắn tin tư vấn trực tuyến với bác sĩ"), null);
-        }
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, ErrorCode.Success, "Đã ghi nhận tin nhắn tư vấn trong chế độ xem trước giao diện.", null);
+
         if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
             return (false, ErrorCode.InternalServerError, "Không kết nối được với máy chủ.", null);
 
@@ -1040,6 +1039,13 @@ internal sealed class TraCuuClientService
                 ProtocolHelper.SerializeData(payload),
                 ct,
                 TimeSpan.FromSeconds(4));
+
+            if (resp.Status == ErrorCode.NotFound)
+            {
+                SupportAdminClientService.DanhDauChuaHoTro(LookupCommands.ChatSend);
+                return (false, ErrorCode.NotFound, SupportAdminClientService.ThongBaoChoHoanThienServer("Nhắn tin tư vấn trực tuyến với bác sĩ"), null);
+            }
+            SupportAdminClientService.DanhDauCoHoTro(LookupCommands.ChatSend);
 
             ChatSendResponsePayload? data = null;
             if (resp.Status == ErrorCode.Success && !string.IsNullOrWhiteSpace(resp.Payload))
@@ -1060,12 +1066,9 @@ internal sealed class TraCuuClientService
     public async Task<(bool ThanhCong, ErrorCode Status, string ThongBao, EmergencyPushPayload? Data)> GuiCanhBaoKhanCapAsync(
         string trieuChung, int muc, CancellationToken ct = default)
     {
-        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23)
-        {
-            return HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo
-                ? (true, ErrorCode.Success, "Đã kích hoạt cảnh báo 115 trên chế độ xem trước giao diện.", null)
-                : (false, ErrorCode.NotFound, SupportAdminClientService.ThongBaoChoHoanThienServer("Gửi tín hiệu báo động 115 tới Trạm trực Quản trị"), null);
-        }
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, ErrorCode.Success, "Đã kích hoạt cảnh báo 115 trên chế độ xem trước giao diện.", null);
+
         if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
             return (false, ErrorCode.InternalServerError, "Không kết nối được với máy chủ.", null);
 
@@ -1077,6 +1080,13 @@ internal sealed class TraCuuClientService
                 ProtocolHelper.SerializeData(payload),
                 ct,
                 TimeSpan.FromSeconds(4));
+
+            if (resp.Status == ErrorCode.NotFound)
+            {
+                SupportAdminClientService.DanhDauChuaHoTro(LookupCommands.EmergencyAlert);
+                return (false, ErrorCode.NotFound, SupportAdminClientService.ThongBaoChoHoanThienServer("Gửi tín hiệu báo động 115 tới Trạm trực Quản trị"), null);
+            }
+            SupportAdminClientService.DanhDauCoHoTro(LookupCommands.EmergencyAlert);
 
             EmergencyPushPayload? data = null;
             if (resp.Status == ErrorCode.Success && !string.IsNullOrWhiteSpace(resp.Payload))
@@ -1092,12 +1102,12 @@ internal sealed class TraCuuClientService
 
     public async Task<List<BroadcastItemDto>?> TaiThongBaoHeThongAsync(CancellationToken ct = default)
     {
-        if (!SupportAdminClientService.BatLuongSocketGiaiDoan23 || !ChoPhepKetNoiServer) return null;
+        if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi) return null;
         try
         {
-            var resp = await TcpClientHelper.Shared.SendAsync(
+            var resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
                 LookupCommands.BroadcastList, null, ct, TimeSpan.FromSeconds(3));
-            if (resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
+            if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
                 return null;
 
             return ProtocolHelper.DeserializeData<List<BroadcastItemDto>>(resp.Payload);
@@ -1131,13 +1141,13 @@ internal sealed class TraCuuClientService
                 chiThuocKhongKeDon,
                 chiBacSiDangRanh);
 
-            var resp = await TcpClientHelper.Shared.SendAsync(
+            var resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
                 LookupCommands.SearchSymptoms,
                 ProtocolHelper.SerializeData(req),
                 ct,
                 TimeSpan.FromSeconds(4));
 
-            if (resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
+            if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
                 return null;
 
             var dto = ProtocolHelper.DeserializeData<SearchResponsePayload>(resp.Payload);
@@ -1201,13 +1211,13 @@ internal sealed class TraCuuClientService
     {
         try
         {
-            var resp = await TcpClientHelper.Shared.SendAsync(
+            var resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
                 LookupCommands.GetDetail,
                 ProtocolHelper.SerializeData(new GetDetailRequestPayload(diseaseId)),
                 ct,
                 TimeSpan.FromSeconds(4));
 
-            if (resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
+            if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
                 return null;
 
             var dto = ProtocolHelper.DeserializeData<GetDetailResponsePayload>(resp.Payload);

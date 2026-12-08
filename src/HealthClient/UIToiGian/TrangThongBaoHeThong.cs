@@ -1098,13 +1098,6 @@ namespace HealthClient.UIToiGian
         private async Task XuLyGoThongBaoHeThongAsync(DuLieuThongBaoHeThong item)
         {
             if (!CoQuyenGoThongBao(item)) return;
-            if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.BatLuongSocketGiaiDoan23)
-            {
-                HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
-                    SupportAdminClientService.ThongBaoChoHoanThienServer("Gỡ thông báo toàn hệ thống"),
-                    LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
             string rawId = item.Id.StartsWith("srv-", StringComparison.OrdinalIgnoreCase) ? item.Id[4..] : item.Id;
             if (!long.TryParse(rawId, out long tbId) || tbId <= 0)
             {

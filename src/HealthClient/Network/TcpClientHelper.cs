@@ -140,11 +140,18 @@ public sealed class TcpClientHelper : IDisposable
         }
     }
 
-    /// <summary>Tự dò địa chỉ IP Server qua UDP cổng 8888 nếu chưa đặt HEALTH_SERVER_HOST.</summary>
+    /// <summary>Tự dò địa chỉ IP Server qua UDP cổng 8888 nếu chưa đặt HEALTH_SERVER_HOST hoặc chưa gán Host thủ công.</summary>
     public async Task<bool> ThuDoServerQuaUdpAsync(int timeoutMs = 1200)
     {
         if (Environment.GetEnvironmentVariable("HEALTH_SERVER_HOST") is { Length: > 0 })
             return true;
+
+        if (!string.IsNullOrWhiteSpace(Host)
+            && !string.Equals(Host.Trim(), "127.0.0.1", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(Host.Trim(), "localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
 
         await _khoaUdp.WaitAsync();
         try
