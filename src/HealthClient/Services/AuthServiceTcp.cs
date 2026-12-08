@@ -89,7 +89,7 @@ public sealed class AuthServiceTcp : IAuthService
             if (response.Command != command)
             {
                 return new KetQuaXacThuc(MaKetQua.LoiKhac,
-                    ThongBao: "Phản hồi từ Server không hợp lệ.");
+                    ThongBao: "Phản hồi từ máy chủ không hợp lệ.");
             }
 
             if (command == AuthCommands.Login &&
@@ -102,10 +102,17 @@ public sealed class AuthServiceTcp : IAuthService
 
             if (command == AuthCommands.Register && response.Status == ErrorCode.Conflict)
             {
-                return new KetQuaXacThuc(MaKetQua.TenDaTonTai,
-                    ThongBao: string.IsNullOrWhiteSpace(response.Message)
-                        ? "Tên đăng nhập hoặc email đã tồn tại."
-                        : response.Message);
+                string msg = string.IsNullOrWhiteSpace(response.Message)
+                    ? "Tên đăng nhập hoặc email đã tồn tại."
+                    : response.Message;
+
+                bool laTrungEmail =
+                    msg.Contains("email", StringComparison.OrdinalIgnoreCase) &&
+                    !msg.Contains("tên đăng nhập", StringComparison.OrdinalIgnoreCase);
+
+                return new KetQuaXacThuc(
+                    laTrungEmail ? MaKetQua.EmailDaTonTai : MaKetQua.TenDaTonTai,
+                    ThongBao: msg);
             }
 
             if ((command == AuthCommands.ForgotPassword ||
@@ -124,7 +131,7 @@ public sealed class AuthServiceTcp : IAuthService
             if (response.Status != ErrorCode.Success)
             {
                 var message = string.IsNullOrWhiteSpace(response.Message)
-                    ? "Server không xử lý được yêu cầu."
+                    ? "Máy chủ không xử lý được yêu cầu."
                     : response.Message;
 
                 return new KetQuaXacThuc(MaKetQua.LoiKhac, ThongBao: message);
@@ -162,25 +169,79 @@ public sealed class AuthServiceTcp : IAuthService
             }
 
             var result = ProtocolHelper.DeserializeData<AuthSuccessPayload>(response.Payload);
-            return result is null
-                ? new KetQuaXacThuc(MaKetQua.LoiKhac,
-                    ThongBao: "Phản hồi thiếu thông tin tài khoản.")
-                : new KetQuaXacThuc(MaKetQua.ThanhCong, HoTen: result.HoTen, VaiTro: result.VaiTro, UserId: result.UserId);
+            if (result is null)
+            {
+                return new KetQuaXacThuc(MaKetQua.LoiKhac,
+                    ThongBao: "Phản hồi thiếu thông tin tài khoản.");
+            }
+
+            bool? needBindEmail = null;
+            string? maskedEmail = null;
+            string? pendingAuthToken = null;
+            try
+            {
+                using JsonDocument doc = JsonDocument.Parse(response.Payload);
+                JsonElement root = doc.RootElement;
+                if (ThuLayThuocTinhJson(root, "NeedBindEmail", out JsonElement pBind) &&
+                    pBind.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                {
+                    needBindEmail = pBind.GetBoolean();
+                }
+                if (ThuLayThuocTinhJson(root, "MaskedEmail", out JsonElement pMask) &&
+                    pMask.ValueKind == JsonValueKind.String)
+                {
+                    maskedEmail = pMask.GetString();
+                }
+                if (ThuLayThuocTinhJson(root, "PendingAuthToken", out JsonElement pTok) &&
+                    pTok.ValueKind == JsonValueKind.String)
+                {
+                    pendingAuthToken = pTok.GetString();
+                }
+            }
+            catch
+            {
+            }
+
+            return new KetQuaXacThuc(
+                MaKetQua.ThanhCong,
+                HoTen: result.HoTen,
+                VaiTro: result.VaiTro,
+                UserId: result.UserId,
+                NeedBindEmail: needBindEmail,
+                MaskedEmail: maskedEmail,
+                PendingAuthToken: pendingAuthToken);
         }
         catch (TimeoutException)
         {
             return new KetQuaXacThuc(MaKetQua.LoiKetNoi,
-                ThongBao: "Hết thời gian chờ Server.");
+                ThongBao: "Hết thời gian chờ phản hồi từ máy chủ.");
         }
         catch (Exception ex) when (ex is SocketException or IOException)
         {
             return new KetQuaXacThuc(MaKetQua.LoiKetNoi,
-                ThongBao: "Không kết nối được với Server.");
+                ThongBao: "Không kết nối được với máy chủ.");
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return new KetQuaXacThuc(MaKetQua.LoiKhac,
                 ThongBao: "Yêu cầu hoặc phản hồi không hợp lệ.");
         }
+    }
+
+    private static bool ThuLayThuocTinhJson(JsonElement obj, string name, out JsonElement val)
+    {
+        if (obj.ValueKind == JsonValueKind.Object)
+        {
+            foreach (JsonProperty prop in obj.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    val = prop.Value;
+                    return true;
+                }
+            }
+        }
+        val = default;
+        return false;
     }
 }

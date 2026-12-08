@@ -64,8 +64,6 @@ namespace HealthClient.UIToiGian
     //  - Tang ClientSize (504x624) va dem du chieu cao cho moi label/FormField/ThanhBuoc/OTP -> KHONG cat bat ky net chu nao.
     internal sealed class HopThoaiQuenMatKhau : Form
     {
-        private static readonly Regex RegexEmail = new(@"^[^@\s]+@[^@\s]+\.[^@\s]+$");
-
         private readonly IKhoiPhucMatKhau _mail = new KhoiPhucMatKhauDemo();
         private readonly Label _lblTieuDe = new();
         private readonly Label _lblMoTa = new();
@@ -108,6 +106,8 @@ namespace HealthClient.UIToiGian
         private readonly FlatButton _btnDangNhapNgay = new();
 
         private readonly System.Windows.Forms.Timer _demNguoc = new() { Interval = 1000 };
+        private readonly bool _laTaiKhoanQuanTri;
+        private readonly string? _emailGoiY;
         private int _giayConLai;
         private int _buocHienTai = 1;
         private string _tenDaNhap = string.Empty;
@@ -117,8 +117,11 @@ namespace HealthClient.UIToiGian
 
         public string? TenDaDatLai { get; private set; }
 
-        public HopThoaiQuenMatKhau(string tenGoiY)
+        public HopThoaiQuenMatKhau(string tenGoiY, bool laTaiKhoanQuanTri = false, string? emailGoiY = null)
         {
+            _laTaiKhoanQuanTri = laTaiKhoanQuanTri;
+            _emailGoiY = string.IsNullOrWhiteSpace(emailGoiY) ? null : emailGoiY.Trim();
+
             Text = "Khôi phục mật khẩu";
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -127,7 +130,7 @@ namespace HealthClient.UIToiGian
             StartPosition = FormStartPosition.CenterParent;
             BackColor = AppTheme.NenTrang;
             Font = AppTheme.ChuThuong;
-            ClientSize = new Size(this.Px(504), this.Px(624));
+            ClientSize = new Size(this.Px(504), this.Px(644));
             Opacity = SystemInformation.UIEffectsEnabled ? 0.0 : 1.0;
 
             int pad = this.Px(26);
@@ -150,7 +153,7 @@ namespace HealthClient.UIToiGian
 
             _thanhBuoc.Bounds = new Rectangle(pad, this.Px(98), w, this.Px(54));
 
-            _vungBuoc.Bounds = new Rectangle(pad, this.Px(158), w, this.Px(450));
+            _vungBuoc.Bounds = new Rectangle(pad, this.Px(158), w, this.Px(470));
             _vungBuoc.BackColor = AppTheme.NenTrang;
             _vungBuoc.MouseDown += (_, _) => _goiYNoi.An();
 
@@ -276,45 +279,55 @@ namespace HealthClient.UIToiGian
             _p1.Dock = DockStyle.Fill;
             _p1.BackColor = AppTheme.NenTrang;
 
-            _fTen.ThuGon = true;
+            _fTen.ThuGon = false;
             _fTen.Nhan = "Tên đăng nhập";
             _fTen.BatBuoc = true;
             _fTen.IconTrai = LucideIconKind.User;
             _fTen.HienNutXoa = true;
             _fTen.PlaceholderText = "Nhập tên đăng nhập (3–20 ký tự)";
             _fTen.MaxLength = 20;
-            _fTen.Location = new Point(0, this.Px(4));
+            _fTen.Location = new Point(0, this.Px(2));
             _fTen.Width = w;
-            // Bat buoc moi nguoi dung deu tu nhap lai Ten dang nhap & Email (khong dien san du vua dang ky)
-            _fTen.Text = string.Empty;
-            _fEmail.Text = string.Empty;
+            // Quan tri vien / Bac si khong tu dang ky -> cho phep dien san Ten & Email hop le neu da co (khong dien san .local)
+            _fTen.Text = _laTaiKhoanQuanTri && !string.IsNullOrWhiteSpace(tenGoiY) ? tenGoiY.Trim() : string.Empty;
+            _fEmail.Text = _laTaiKhoanQuanTri
+                && !string.IsNullOrWhiteSpace(_emailGoiY)
+                && !_emailGoiY.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
+                ? _emailGoiY
+                : string.Empty;
             GanGoiYDialog(_fTen, _p1, "Tên đăng nhập cần khôi phục:",
                 "Từ 3 đến 20 ký tự không dấu, số hoặc dấu _",
-                "Khớp với tài khoản đã đăng ký trên hệ thống");
+                _laTaiKhoanQuanTri
+                    ? "Khớp với tài khoản Quản trị / Bác sĩ được cấp phát"
+                    : "Khớp với tài khoản đã đăng ký trên hệ thống");
 
-            _fEmail.ThuGon = true;
+            _fEmail.ThuGon = false;
             _fEmail.Nhan = "Email đã đăng ký";
             _fEmail.BatBuoc = true;
             _fEmail.IconTrai = LucideIconKind.Mail;
             _fEmail.HienNutXoa = true;
-            _fEmail.PlaceholderText = "ten@mien.com";
+            _fEmail.PlaceholderText = _laTaiKhoanQuanTri ? "ten@gmail.com" : "ten@mien.com";
             _fEmail.MaxLength = 100;
             _fEmail.Location = new Point(0, _fTen.Bottom + this.Px(6));
             _fEmail.Width = w;
-            GanGoiYDialog(_fEmail, _p1, "Email nhận mã đặt lại:",
-                "Nhập đúng địa chỉ email đã đăng ký",
+            GanGoiYDialog(_fEmail, _p1, _laTaiKhoanQuanTri ? "Email xác thực của tài khoản quản trị:" : "Email nhận mã đặt lại:",
+                _laTaiKhoanQuanTri
+                    ? "Chỉ sử dụng duy nhất địa chỉ email xác thực đã được quản trị viên cấp phép và lưu cho tài khoản này trên hệ thống."
+                    : "Nhập đúng địa chỉ email đã đăng ký",
                 "Định dạng chuẩn ten@mien.com");
 
             var hopHuongDan = TaoHopThongBao(
-                new Rectangle(0, _fEmail.Bottom + this.Px(10), w, this.Px(76)),
+                new Rectangle(0, _fEmail.Bottom + this.Px(10), w, this.Px(82)),
                 AppTheme.Nen, AppTheme.Vien, AppTheme.ChuPhu,
-                "Hệ thống sẽ gửi mã xác nhận gồm 6 chữ số đến email đã đăng ký (hiệu lực 15 phút) để xác minh trước khi đặt lại mật khẩu.");
+                _laTaiKhoanQuanTri
+                    ? "Hệ thống chỉ gửi mã OTP 6 số (hiệu lực 15 phút) tới duy nhất địa chỉ email xác thực đã được quản trị viên cấp phép cho tài khoản này."
+                    : "Hệ thống sẽ gửi mã xác nhận gồm 6 chữ số đến email đã đăng ký (hiệu lực 15 phút) để xác minh trước khi đặt lại mật khẩu.");
 
             _loi1.AutoSize = false;
             _loi1.UseMnemonic = false;
             _loi1.Font = AppTheme.ChuNhoDam;
             _loi1.ForeColor = AppTheme.Loi;
-            _loi1.Bounds = new Rectangle(0, hopHuongDan.Bottom + this.Px(10), w, this.Px(36));
+            _loi1.Bounds = new Rectangle(0, hopHuongDan.Bottom + this.Px(6), w, this.Px(36));
 
             int yNut = this.Px(388);
             _btnDong1.Kieu = KieuNut.Vien;
@@ -341,7 +354,7 @@ namespace HealthClient.UIToiGian
 
             var hopMail = new Panel
             {
-                Bounds = new Rectangle(0, this.Px(2), w, this.Px(108)),
+                Bounds = new Rectangle(0, this.Px(2), w, this.Px(92)),
                 BackColor = AppTheme.Nen
             };
             hopMail.Paint += (_, e) =>
@@ -354,14 +367,14 @@ namespace HealthClient.UIToiGian
                 e.Graphics.FillPath(nen, p);
                 e.Graphics.DrawPath(vien, p);
 
-                int dTron = this.Px(40);
+                int dTron = this.Px(38);
                 var rTron = new RectangleF(this.Px(14), (hopMail.Height - dTron) / 2f, dTron, dTron);
                 using var bgTron = new SolidBrush(AppTheme.NenTrang);
                 using var vienTron = new Pen(AppTheme.VienO, 1f);
                 e.Graphics.FillEllipse(bgTron, rTron);
                 e.Graphics.DrawEllipse(vienTron, rTron);
 
-                int sz = this.Px(19);
+                int sz = this.Px(18);
                 LucideIcons.Draw(e.Graphics, LucideIconKind.Mail,
                     new RectangleF(rTron.X + (dTron - sz) / 2f, rTron.Y + (dTron - sz) / 2f, sz, sz),
                     AppTheme.Chinh, 1.9f);
@@ -373,15 +386,15 @@ namespace HealthClient.UIToiGian
                 Font = AppTheme.ChuNhoDam,
                 ForeColor = AppTheme.Chinh,
                 BackColor = AppTheme.Nen,
-                Text = "Email cần xác minh",
-                Bounds = new Rectangle(this.Px(66), this.Px(10), w - this.Px(78), this.Px(22))
+                Text = _laTaiKhoanQuanTri ? "Email xác thực nhận mã đặt lại mật khẩu" : "Email cần xác minh",
+                Bounds = new Rectangle(this.Px(64), this.Px(8), w - this.Px(76), this.Px(20))
             });
             _lblEmailNhan.AutoSize = false;
             _lblEmailNhan.UseMnemonic = false;
             _lblEmailNhan.Font = AppTheme.ChuDam;
             _lblEmailNhan.ForeColor = AppTheme.TieuDeMau;
             _lblEmailNhan.BackColor = AppTheme.Nen;
-            _lblEmailNhan.Bounds = new Rectangle(this.Px(66), this.Px(33), w - this.Px(78), this.Px(26));
+            _lblEmailNhan.Bounds = new Rectangle(this.Px(64), this.Px(29), w - this.Px(76), this.Px(24));
             hopMail.Controls.Add(_lblEmailNhan);
             hopMail.Controls.Add(new Label
             {
@@ -391,10 +404,10 @@ namespace HealthClient.UIToiGian
                 ForeColor = AppTheme.ChuPhu,
                 BackColor = AppTheme.Nen,
                 Text = "Kiểm tra hộp thư đến hoặc thư rác để lấy mã 6 số (hiệu lực 15 phút).",
-                Bounds = new Rectangle(this.Px(66), this.Px(60), w - this.Px(78), this.Px(42))
+                Bounds = new Rectangle(this.Px(64), this.Px(54), w - this.Px(76), this.Px(34))
             });
 
-            _hopDemo.Bounds = new Rectangle(0, hopMail.Bottom + this.Px(10), w, this.Px(48));
+            _hopDemo.Bounds = new Rectangle(0, hopMail.Bottom + this.Px(8), w, this.Px(44));
             _hopDemo.BackColor = AppTheme.DemoNen;
             _hopDemo.Paint += (_, e) =>
             {
@@ -412,13 +425,13 @@ namespace HealthClient.UIToiGian
             _lblMaDemo.ForeColor = AppTheme.DemoChu;
             _lblMaDemo.BackColor = AppTheme.DemoNen;
             _lblMaDemo.TextAlign = ContentAlignment.MiddleLeft;
-            _lblMaDemo.Bounds = new Rectangle(this.Px(12), this.Px(4), w - this.Px(106), this.Px(40));
+            _lblMaDemo.Bounds = new Rectangle(this.Px(12), this.Px(4), w - this.Px(106), this.Px(36));
 
             _btnDienMa.Kieu = KieuNut.Nhat;
             _btnDienMa.BanKinhBo = 6;
             _btnDienMa.Text = "Điền mã";
             _btnDienMa.Font = AppTheme.ChuNhoDam;
-            _btnDienMa.Bounds = new Rectangle(w - this.Px(88), this.Px(9), this.Px(78), this.Px(30));
+            _btnDienMa.Bounds = new Rectangle(w - this.Px(88), this.Px(7), this.Px(78), this.Px(30));
             _btnDienMa.Click += (_, _) =>
             {
                 if (!string.IsNullOrEmpty(_maDemo))
@@ -429,6 +442,7 @@ namespace HealthClient.UIToiGian
             };
             _hopDemo.Controls.AddRange(new Control[] { _lblMaDemo, _btnDienMa });
 
+            int yLblOtp = _hopDemo.Bottom + this.Px(12);
             var lblOtp = new Label
             {
                 AutoSize = false,
@@ -437,7 +451,7 @@ namespace HealthClient.UIToiGian
                 ForeColor = AppTheme.TieuDeMau,
                 Text = "Mã xác nhận (6 chữ số)",
                 TextAlign = ContentAlignment.MiddleLeft,
-                Bounds = new Rectangle(0, _hopDemo.Bottom + this.Px(12), w - this.Px(110), this.Px(28))
+                Bounds = new Rectangle(0, yLblOtp, w - this.Px(110), this.Px(26))
             };
 
             var btnDanMa = new FlatButton
@@ -446,7 +460,7 @@ namespace HealthClient.UIToiGian
                 BanKinhBo = 4,
                 Text = "Dán mã",
                 Font = AppTheme.ChuNhoDam,
-                Bounds = new Rectangle(w - this.Px(96), _hopDemo.Bottom + this.Px(12), this.Px(96), this.Px(28))
+                Bounds = new Rectangle(w - this.Px(96), yLblOtp, this.Px(96), this.Px(26))
             };
             btnDanMa.Click += (_, _) =>
             {
@@ -475,23 +489,24 @@ namespace HealthClient.UIToiGian
             _lblLoiOtp.UseMnemonic = false;
             _lblLoiOtp.Font = AppTheme.ChuNhoDam;
             _lblLoiOtp.ForeColor = AppTheme.Loi;
-            _lblLoiOtp.TextAlign = ContentAlignment.MiddleLeft;
-            _lblLoiOtp.Bounds = new Rectangle(0, _otp.Bottom + this.Px(8), w, this.Px(28));
+            _lblLoiOtp.TextAlign = ContentAlignment.TopLeft;
+            _lblLoiOtp.Bounds = new Rectangle(0, _otp.Bottom + this.Px(6), w, this.Px(36));
 
             _btnGuiLai.Kieu = KieuNut.Chu;
             _btnGuiLai.CanTrai = true;
             _btnGuiLai.LucideIcon = LucideIconKind.Clock;
             _btnGuiLai.Font = AppTheme.ChuNhoDam;
-            _btnGuiLai.Bounds = new Rectangle(0, _lblLoiOtp.Bottom + this.Px(4), this.Px(260), this.Px(30));
+            _btnGuiLai.Bounds = new Rectangle(0, _lblLoiOtp.Bottom + this.Px(4), this.Px(260), this.Px(28));
             _btnGuiLai.Click += BtnGuiLai_Click;
 
             _loi2.AutoSize = false;
             _loi2.UseMnemonic = false;
             _loi2.Font = AppTheme.ChuNhoDam;
             _loi2.ForeColor = AppTheme.Loi;
-            _loi2.Bounds = new Rectangle(0, _btnGuiLai.Bottom + this.Px(4), w, this.Px(26));
+            _loi2.TextAlign = ContentAlignment.TopLeft;
+            _loi2.Bounds = new Rectangle(0, _btnGuiLai.Bottom + this.Px(4), w, this.Px(44));
 
-            int yNut = this.Px(388);
+            int yNut = Math.Max(this.Px(408), _loi2.Bottom + this.Px(8));
             _btnQuayLai2.Kieu = KieuNut.Vien;
             _btnQuayLai2.BanKinhBo = 6;
             _btnQuayLai2.Text = "Dùng email khác";
@@ -679,7 +694,9 @@ namespace HealthClient.UIToiGian
 
             _lblMoTa.Text = _buocHienTai switch
             {
-                1 => "Bước 1/3: Nhập tài khoản và email để nhận mã khôi phục.",
+                1 => _laTaiKhoanQuanTri
+                    ? "Bước 1/3: Nhập tài khoản quản trị và email xác thực để nhận mã OTP."
+                    : "Bước 1/3: Nhập tài khoản và email để nhận mã khôi phục.",
                 2 => "Bước 2/3: Nhập mã xác nhận 6 chữ số đã gửi về email.",
                 3 => "Bước 3/3: Tạo mật khẩu mới an toàn cho tài khoản của bạn.",
                 _ => "Tài khoản đã sẵn sàng đăng nhập lại."
@@ -717,6 +734,22 @@ namespace HealthClient.UIToiGian
             else if (_buocHienTai == 2) _otp.Focus();
             else if (_buocHienTai == 3) _fMkMoi.Focus();
             else _btnDangNhapNgay.Focus();
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Enter)
+            {
+                Control[]? order = _buocHienTai switch
+                {
+                    1 => new Control[] { _fTen, _fEmail },
+                    3 => new Control[] { _fMkMoi, _fXacNhan },
+                    _ => null
+                };
+                if (order != null && BoTroNhapLieu.XuLyEnterChuyenO(ActiveControl, order))
+                    return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         private void BatDemNguocGuiLai()
@@ -760,9 +793,14 @@ namespace HealthClient.UIToiGian
                 _fEmail.Loi = "Vui lòng nhập email đã đăng ký.";
                 dau ??= _fEmail;
             }
-            else if (email.Length > 100 || !RegexEmail.IsMatch(email))
+            else if (!CauHinhCucBo.KiemTraEmailHopLe(email, out string loiEmail, choPhepNoiBo: false))
             {
-                _fEmail.Loi = "Email phải có dạng ten@mien.com.";
+                bool isInternalSuffix = email.EndsWith(".local", StringComparison.OrdinalIgnoreCase) ||
+                                        email.EndsWith(".invalid", StringComparison.OrdinalIgnoreCase) ||
+                                        email.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase);
+                _fEmail.Loi = _laTaiKhoanQuanTri && isInternalSuffix
+                    ? "Địa chỉ email không hợp lệ. Vui lòng nhập đúng email xác thực đã được quản trị viên cấp phép cho tài khoản."
+                    : loiEmail;
                 dau ??= _fEmail;
             }
             if (dau != null) { dau.Focus(); return; }
@@ -775,30 +813,48 @@ namespace HealthClient.UIToiGian
             try
             {
                 KetQuaXacThuc kq = await AppServices.Auth.GuiOtpQuenMatKhauAsync(email, ten);
+                if (kq.Ma == MaKetQua.ThanhCong)
+                {
+                    _tenDaNhap = ten;
+                    _emailDaNhap = email;
+                    _resetToken = null;
+                    _maDemo = null;
+                    _lblEmailNhan.Text = _emailDaNhap;
+                    _hopDemo.Visible = false;
+                    _otp.Xoa();
+                    _lblLoiOtp.Text = string.Empty;
+                    _loi2.Text = string.Empty;
+
+                    BatDemNguocGuiLai();
+                    ChuyenBuoc(2);
+                    return;
+                }
+
+                if (AppTheme.CheDoDemoMail && _laTaiKhoanQuanTri && CauHinhCucBo.TimTaiKhoanQuanTri(ten) != null)
+                {
+                    var (_, _, demo) = await _mail.GuiMaKhoiPhucAsync(ten, email);
+                    _tenDaNhap = ten;
+                    _emailDaNhap = email;
+                    _resetToken = null;
+                    _maDemo = demo ?? RandomNumberGenerator.GetInt32(100_000, 1_000_000).ToString();
+                    _lblEmailNhan.Text = _emailDaNhap;
+                    _lblMaDemo.Text = $"Mã xác thực thử nghiệm (khi máy chủ chưa gửi mail): {_maDemo}";
+                    _hopDemo.Visible = true;
+                    _otp.Xoa();
+                    _lblLoiOtp.Text = string.Empty;
+                    _loi2.Text = string.Empty;
+
+                    BatDemNguocGuiLai();
+                    ChuyenBuoc(2);
+                    return;
+                }
+
                 if (kq.Ma == MaKetQua.LoiKetNoi)
                 {
                     _loi1.Text = "Không kết nối được tới máy chủ. Vui lòng thử lại.";
                     return;
                 }
-                if (kq.Ma != MaKetQua.ThanhCong)
-                {
-                    _loi1.Text = kq.ThongBao ?? "Không thể gửi yêu cầu khôi phục.";
-                    return;
-                }
-
-                _tenDaNhap = ten;
-                _emailDaNhap = email;
-                _resetToken = null;
-                _maDemo = null;
-                _lblEmailNhan.Text = _emailDaNhap;
-
-                _hopDemo.Visible = false;
-                _otp.Xoa();
-                _lblLoiOtp.Text = string.Empty;
-                _loi2.Text = string.Empty;
-
-                BatDemNguocGuiLai();
-                ChuyenBuoc(2);
+                _loi1.Text = kq.ThongBao ?? "Không thể gửi yêu cầu khôi phục.";
             }
             catch (Exception)
             {
@@ -825,6 +881,19 @@ namespace HealthClient.UIToiGian
             if (kq.Ma == MaKetQua.ThanhCong)
             {
                 _resetToken = null;
+                _maDemo = null;
+                _hopDemo.Visible = false;
+                _otp.Xoa();
+                BatDemNguocGuiLai();
+                _otp.Focus();
+            }
+            else if (AppTheme.CheDoDemoMail && _laTaiKhoanQuanTri && CauHinhCucBo.TimTaiKhoanQuanTri(_tenDaNhap) != null)
+            {
+                var (_, _, demo) = await _mail.GuiMaKhoiPhucAsync(_tenDaNhap, _emailDaNhap);
+                _resetToken = null;
+                _maDemo = demo ?? RandomNumberGenerator.GetInt32(100_000, 1_000_000).ToString();
+                _lblMaDemo.Text = $"Mã xác thực thử nghiệm (khi máy chủ chưa gửi mail): {_maDemo}";
+                _hopDemo.Visible = true;
                 _otp.Xoa();
                 BatDemNguocGuiLai();
                 _otp.Focus();
@@ -854,20 +923,34 @@ namespace HealthClient.UIToiGian
             _btnXacMinh.Text = "Đang xác minh...";
             try
             {
-                KetQuaXacThuc kq = await AppServices.Auth.XacThucOtpQuenMatKhauAsync(_emailDaNhap, ma);
-                if (kq.Ma == MaKetQua.LoiKetNoi)
+                if (!string.IsNullOrEmpty(_maDemo))
                 {
-                    _loi2.Text = "Không kết nối được tới máy chủ. Vui lòng thử lại.";
-                    return;
+                    var (okDemo, msgDemo) = await _mail.XacMinhMaAsync(_tenDaNhap, _emailDaNhap, ma);
+                    if (!okDemo)
+                    {
+                        _lblLoiOtp.Text = msgDemo;
+                        _otp.Focus();
+                        return;
+                    }
+                    _resetToken = "LOCAL-ADMIN-VERIFIED";
                 }
-                if (kq.Ma != MaKetQua.ThanhCong || string.IsNullOrWhiteSpace(kq.ResetToken))
+                else
                 {
-                    _lblLoiOtp.Text = kq.ThongBao ?? "Mã OTP không đúng hoặc đã hết hạn.";
-                    _otp.Focus();
-                    return;
+                    KetQuaXacThuc kq = await AppServices.Auth.XacThucOtpQuenMatKhauAsync(_emailDaNhap, ma);
+                    if (kq.Ma == MaKetQua.LoiKetNoi)
+                    {
+                        _loi2.Text = "Không kết nối được tới máy chủ. Vui lòng thử lại.";
+                        return;
+                    }
+                    if (kq.Ma != MaKetQua.ThanhCong || string.IsNullOrWhiteSpace(kq.ResetToken))
+                    {
+                        _lblLoiOtp.Text = kq.ThongBao ?? "Mã OTP không đúng hoặc đã hết hạn.";
+                        _otp.Focus();
+                        return;
+                    }
+                    _resetToken = kq.ResetToken;
                 }
 
-                _resetToken = kq.ResetToken;
                 _fMkMoi.Clear();
                 _fXacNhan.Clear();
                 _doManh.Dat(string.Empty);
@@ -922,10 +1005,24 @@ namespace HealthClient.UIToiGian
                     _loi3.Text = "Phiên đặt lại mật khẩu đã hết hạn. Vui lòng quay lại Bước 1 xin mã mới.";
                     return;
                 }
+                if (string.Equals(_resetToken, "LOCAL-ADMIN-VERIFIED", StringComparison.Ordinal))
+                {
+                    if (CauHinhCucBo.CapNhatMatKhauQuanTri(_tenDaNhap, mkMoi))
+                    {
+                        _resetToken = null;
+                        _demNguoc.Stop();
+                        ChuyenBuoc(4);
+                        return;
+                    }
+                    _loi3.Text = "Không cập nhật được mật khẩu tài khoản quản trị.";
+                    return;
+                }
                 KetQuaXacThuc kq = await AppServices.Auth.DatLaiMatKhauBangTokenAsync(_resetToken, mkMoi);
                 switch (kq.Ma)
                 {
                     case MaKetQua.ThanhCong:
+                        if (_laTaiKhoanQuanTri)
+                            CauHinhCucBo.CapNhatMatKhauQuanTri(_tenDaNhap, mkMoi);
                         _resetToken = null;
                         _demNguoc.Stop();
                         ChuyenBuoc(4);

@@ -58,7 +58,13 @@ namespace HealthClient.UIToiGian
         Brain,
         Bone,
         ChevronUp,
-        ExternalLink
+        ExternalLink,
+        Volume2,
+        VolumeX,
+        KeyRound,
+        UserCog,
+        Palette,
+        Stethoscope
     }
 
     // Ve bieu tuong Lucide chuan 24x24 (net phang, dau tron muot, fill=none).
@@ -400,12 +406,32 @@ namespace HealthClient.UIToiGian
                     break;
 
                 case LucideIconKind.Settings:
-                    g.DrawEllipse(pen, R(8.8f, 8.8f, 6.4f, 6.4f));
-                    g.DrawEllipse(pen, R(4.2f, 4.2f, 15.6f, 15.6f));
-                    g.DrawLine(pen, P(12, 2), P(12, 4.2f));
-                    g.DrawLine(pen, P(12, 19.8f), P(12, 22));
-                    g.DrawLine(pen, P(2, 12), P(4.2f, 12));
-                    g.DrawLine(pen, P(19.8f, 12), P(22, 12));
+                    {
+                        // Banh rang 8 rang chuan Cai dat (kieu Zalo / Messenger / Facebook)
+                        float cx = ox + 12f * u;
+                        float cy = oy + 12f * u;
+                        float rOut = 9.8f * u;
+                        float rIn = 6.9f * u;
+                        const int teeth = 8;
+                        var pts = new List<PointF>(teeth * 4);
+                        for (int i = 0; i < teeth; i++)
+                        {
+                            double baseAng = i * (2.0 * Math.PI / teeth) - Math.PI / 2.0;
+                            double step = 2.0 * Math.PI / teeth;
+                            double a0 = baseAng - step * 0.22;
+                            double a1 = baseAng - step * 0.14;
+                            double a2 = baseAng + step * 0.14;
+                            double a3 = baseAng + step * 0.22;
+                            pts.Add(new PointF(cx + (float)(rIn * Math.Cos(a0)), cy + (float)(rIn * Math.Sin(a0))));
+                            pts.Add(new PointF(cx + (float)(rOut * Math.Cos(a1)), cy + (float)(rOut * Math.Sin(a1))));
+                            pts.Add(new PointF(cx + (float)(rOut * Math.Cos(a2)), cy + (float)(rOut * Math.Sin(a2))));
+                            pts.Add(new PointF(cx + (float)(rIn * Math.Cos(a3)), cy + (float)(rIn * Math.Sin(a3))));
+                        }
+                        using var gearPath = new GraphicsPath();
+                        gearPath.AddPolygon(pts.ToArray());
+                        g.DrawPath(pen, gearPath);
+                        g.DrawEllipse(pen, R(8.7f, 8.7f, 6.6f, 6.6f));
+                    }
                     break;
 
                 case LucideIconKind.HelpCircle:
@@ -680,6 +706,91 @@ namespace HealthClient.UIToiGian
                     g.DrawLines(pen, new[] { P(15, 3.5f), P(20.5f, 3.5f), P(20.5f, 9) });
                     g.DrawLine(pen, P(10.5f, 13.5f), P(20.5f, 3.5f));
                     g.DrawLines(pen, new[] { P(18, 13), P(18, 19.5f), P(4.5f, 19.5f), P(4.5f, 6), P(11, 6) });
+                    break;
+
+                case LucideIconKind.Volume2:
+                    g.DrawPolygon(pen, new[] { P(11, 5), P(6, 9), P(2, 9), P(2, 15), P(6, 15), P(11, 19) });
+                    g.DrawArc(pen, R(12.2f, 8.2f, 5.2f, 7.6f), -48f, 96f);
+                    g.DrawArc(pen, R(14.5f, 4.8f, 7.2f, 14.4f), -52f, 104f);
+                    break;
+
+                case LucideIconKind.VolumeX:
+                    g.DrawPolygon(pen, new[] { P(11, 5), P(6, 9), P(2, 9), P(2, 15), P(6, 15), P(11, 19) });
+                    g.DrawLine(pen, P(22, 9), P(16, 15));
+                    g.DrawLine(pen, P(16, 9), P(22, 15));
+                    break;
+
+                case LucideIconKind.KeyRound:
+                    g.DrawEllipse(pen, R(3.0f, 9.5f, 9.0f, 9.0f));
+                    g.DrawLine(pen, P(11.0f, 12.0f), P(20.5f, 4.5f));
+                    g.DrawLine(pen, P(17.5f, 7.0f), P(20.0f, 9.5f));
+                    g.DrawLine(pen, P(14.8f, 9.2f), P(16.8f, 11.2f));
+                    break;
+
+                case LucideIconKind.UserCog:
+                    {
+                        // Hinh nguoi (trai) + banh rang quan tri nho (goc duoi phai)
+                        g.DrawEllipse(pen, R(5.4f, 3.0f, 7.2f, 7.2f));
+                        g.DrawArc(pen, R(2.4f, 13.0f, 13.2f, 10.6f), 192f, 118f);
+
+                        float cx = ox + 17.6f * u;
+                        float cy = oy + 16.6f * u;
+                        float rCore = 2.6f * u;
+                        float rTooth = 4.3f * u;
+                        g.DrawEllipse(pen, cx - rCore, cy - rCore, rCore * 2f, rCore * 2f);
+                        for (int i = 0; i < 6; i++)
+                        {
+                            double ang = i * Math.PI / 3.0;
+                            float x1 = cx + (float)((rCore + 0.3f * u) * Math.Cos(ang));
+                            float y1 = cy + (float)((rCore + 0.3f * u) * Math.Sin(ang));
+                            float x2 = cx + (float)(rTooth * Math.Cos(ang));
+                            float y2 = cy + (float)(rTooth * Math.Sin(ang));
+                            g.DrawLine(pen, x1, y1, x2, y2);
+                        }
+                    }
+                    break;
+
+                case LucideIconKind.Palette:
+                    using (var pPal = new GraphicsPath())
+                    {
+                        pPal.AddBezier(P(12f, 21.8f), P(6.4f, 21.8f), P(2.2f, 17.5f), P(2.2f, 12.0f));
+                        pPal.AddBezier(P(2.2f, 12.0f), P(2.2f, 6.4f), P(6.5f, 2.2f), P(12.2f, 2.2f));
+                        pPal.AddBezier(P(12.2f, 2.2f), P(17.8f, 2.2f), P(21.8f, 6.0f), P(21.8f, 10.6f));
+                        pPal.AddBezier(P(21.8f, 10.6f), P(21.8f, 13.6f), P(19.6f, 15.6f), P(16.6f, 15.6f));
+                        pPal.AddLine(P(16.6f, 15.6f), P(14.5f, 15.6f));
+                        pPal.AddBezier(P(14.5f, 15.6f), P(12.9f, 15.6f), P(12.4f, 17.1f), P(13.4f, 18.4f));
+                        pPal.AddBezier(P(13.4f, 18.4f), P(14.6f, 19.9f), P(13.8f, 21.8f), P(12f, 21.8f));
+                        pPal.CloseFigure();
+                        g.DrawPath(pen, pPal);
+                    }
+                    g.FillEllipse(dotBrush, R(12.3f, 5.3f, 2.4f, 2.4f));
+                    g.FillEllipse(dotBrush, R(16.3f, 9.3f, 2.4f, 2.4f));
+                    g.FillEllipse(dotBrush, R(7.3f, 6.3f, 2.4f, 2.4f));
+                    g.FillEllipse(dotBrush, R(5.3f, 11.3f, 2.4f, 2.4f));
+                    break;
+
+                case LucideIconKind.Stethoscope:
+                    g.DrawLine(pen, P(5.2f, 2.3f), P(5.2f, 4.3f));
+                    g.DrawLine(pen, P(10.8f, 2.3f), P(10.8f, 4.3f));
+                    using (var pU = new GraphicsPath())
+                    {
+                        pU.AddLine(P(5.2f, 3.3f), P(4.2f, 3.3f));
+                        pU.AddBezier(P(4.2f, 3.3f), P(2.8f, 3.3f), P(2.4f, 4.1f), P(2.4f, 5.4f));
+                        pU.AddLine(P(2.4f, 5.4f), P(2.4f, 8.8f));
+                        pU.AddBezier(P(2.4f, 8.8f), P(2.4f, 12.4f), P(5.0f, 14.4f), P(8.0f, 14.4f));
+                        pU.AddBezier(P(8.0f, 14.4f), P(11.0f, 14.4f), P(13.6f, 12.4f), P(13.6f, 8.8f));
+                        pU.AddLine(P(13.6f, 8.8f), P(13.6f, 5.4f));
+                        pU.AddBezier(P(13.6f, 5.4f), P(13.6f, 4.1f), P(13.2f, 3.3f), P(11.8f, 3.3f));
+                        pU.AddLine(P(11.8f, 3.3f), P(10.8f, 3.3f));
+                        g.DrawPath(pen, pU);
+                    }
+                    using (var pTube = new GraphicsPath())
+                    {
+                        pTube.AddBezier(P(8.0f, 14.4f), P(8.0f, 19.6f), P(11.0f, 21.4f), P(13.8f, 21.4f));
+                        pTube.AddBezier(P(13.8f, 21.4f), P(17.2f, 21.4f), P(19.0f, 19.2f), P(19.0f, 14.2f));
+                        g.DrawPath(pen, pTube);
+                    }
+                    g.DrawEllipse(pen, R(16.7f, 9.5f, 4.6f, 4.6f));
                     break;
             }
 

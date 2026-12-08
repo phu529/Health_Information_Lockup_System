@@ -5,6 +5,7 @@ namespace HealthClient.Services
         ThanhCong,
         SaiThongTin,   // sai ten dang nhap hoac mat khau (cung mot thong bao)
         TenDaTonTai,   // dang ky trung ten
+        EmailDaTonTai, // dang ky trung email
         LoiKetNoi,     // khong noi duoc server / mat mang
         LoiKhac
     }
@@ -15,7 +16,10 @@ namespace HealthClient.Services
         string? ThongBao = null,
         string? ResetToken = null,
         string? VaiTro = null,
-        int UserId = 0);
+        int UserId = 0,
+        bool? NeedBindEmail = null,
+        string? MaskedEmail = null,
+        string? PendingAuthToken = null);
 
     /// <summary>
     /// Cua ngo giua giao dien va tang mang. Form chi biet interface nay.

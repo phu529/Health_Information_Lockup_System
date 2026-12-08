@@ -63,13 +63,21 @@ public sealed record BacSiGoiYItem(
     bool IsPublished = true,
     bool LaBacSiAoHeThong = false,
     bool CoSoCchnCongKhai = false,
-    int[]? BenhPhuHopIds = null)
+    int[]? BenhPhuHopIds = null,
+    string? TaiKhoanPhuTrach = null)
 {
     public bool HopLeNhanPhieu =>
         IsPublished &&
-        LaBacSiAoHeThong &&
-        !string.IsNullOrWhiteSpace(SoDienThoaiCongKhai);
+        LaBacSiAoHeThong;
 }
+
+public sealed record DanhBaBenhVienItem(
+    int Id,
+    string TenBenhVien,
+    string ChuyenKhoa,
+    string KhuVuc,
+    string SoTongDai,
+    string TrangWeb);
 
 public sealed record BenhLyItem(
     int Id,
@@ -110,10 +118,7 @@ public sealed record KetQuaTraCuuBenh(
     bool CoBacSiTuVanRanh = false,
     bool CoThuocKhongKeDon = false)
 {
-    public string NhanKhopHienThi =>
-        SoKhop >= SoDu
-            ? $"Khớp {SoKhop} triệu chứng – {NhanMucDu}"
-            : $"Khớp {SoKhop}/{SoDu} – {NhanMucDu}";
+    public string NhanKhopHienThi => $"Khớp {SoKhop}/{SoDu} – {NhanMucDu}";
 
     public string ChuThichKhop =>
         SoKhop >= SoDu
@@ -140,6 +145,7 @@ public sealed record KetQuaDoiChieuThuoc(
 public sealed class HoSoSucKhoeTomTat
 {
     public string HoTen { get; set; } = string.Empty;
+    public string Email { get; set; } = string.Empty;
     public string GioiTinh { get; set; } = string.Empty;
     public int? NamSinh { get; set; }
     public decimal? ChieuCaoCm { get; set; }
@@ -156,9 +162,10 @@ public sealed class HoSoSucKhoeTomTat
         !string.IsNullOrWhiteSpace(BenhNen) ||
         !string.IsNullOrWhiteSpace(ThuocDangDung);
 
-    public static HoSoSucKhoeTomTat TaoMauSandbox(string? hoTen = null) => new()
+    public static HoSoSucKhoeTomTat TaoMauXemTruoc(string? hoTen = null, string? email = null) => new()
     {
         HoTen = string.IsNullOrWhiteSpace(hoTen) ? "Nguyễn Văn A" : hoTen.Trim(),
+        Email = string.IsNullOrWhiteSpace(email) ? string.Empty : email.Trim(),
         GioiTinh = "Nam",
         NamSinh = 1998,
         ChieuCaoCm = 168,
@@ -171,9 +178,10 @@ public sealed class HoSoSucKhoeTomTat
         NguonTuServer = false
     };
 
-    public static HoSoSucKhoeTomTat TaoTrong(string? hoTen = null) => new()
+    public static HoSoSucKhoeTomTat TaoTrong(string? hoTen = null, string? email = null) => new()
     {
-        HoTen = string.IsNullOrWhiteSpace(hoTen) ? "Người dùng" : hoTen.Trim()
+        HoTen = string.IsNullOrWhiteSpace(hoTen) ? "Người dùng" : hoTen.Trim(),
+        Email = string.IsNullOrWhiteSpace(email) ? string.Empty : email.Trim()
     };
 }
 

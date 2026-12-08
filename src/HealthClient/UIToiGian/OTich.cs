@@ -247,7 +247,10 @@ namespace HealthClient.UIToiGian
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            g.Clear(Parent?.BackColor ?? AppTheme.NenTrang);
+            Color bg = (BackColor != Color.Empty && BackColor != Color.Transparent)
+                ? BackColor
+                : (Parent?.BackColor ?? AppTheme.NenTrang);
+            g.Clear(bg);
 
             int d = this.Px(18);
             int xStart = d + this.Px(9);
@@ -262,8 +265,9 @@ namespace HealthClient.UIToiGian
                 VeBox(g, yBoxSingle, d);
 
                 TextRenderer.DrawText(g, Text, Font,
-                    new Rectangle(xStart, 0, Math.Max(10, Width - xStart), Height), ForeColor,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                    new Rectangle(xStart, 0, Math.Max(10, Width - xStart - this.Px(4)), Height), ForeColor,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+                    TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 _ = szChu;
                 return;
             }

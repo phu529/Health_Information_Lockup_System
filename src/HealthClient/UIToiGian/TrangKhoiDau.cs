@@ -20,7 +20,7 @@ namespace HealthClient.UIToiGian
         private readonly Panel _dau = new();
         private readonly Logo _logoDau = new();
         private readonly Label _tenDau = new();
-        private readonly TabSwitch _nav = new("Trang chủ", "Giới thiệu", "Hỗ trợ");
+        private readonly TabSwitch _nav;
         private readonly FlatButton _nutDangKy = new();
         private readonly FlatButton _nutDangNhap = new();
         private NutChuongHeader? _nutThongBao;
@@ -30,10 +30,10 @@ namespace HealthClient.UIToiGian
         private TrangChuSauDangNhapView? _trangChuSauDangNhap;
         private ThanhThongBaoHeThong? _bannerHeThongOffline;
 
-        private readonly Panel _than = new();
+        private readonly PanelMuot _than = new();
         private readonly HeroPanel _tabTrangChu = new();
-        private readonly Panel _tabGioiThieu = new();
-        private readonly Panel _tabHoTro = new();
+        private readonly PanelMuot _tabGioiThieu = new();
+        private readonly PanelMuot _tabHoTro = new();
 
         private readonly HeroPanel _khungTrangChu = new();
         private readonly HeroPanel _traiTrangChu = new();
@@ -47,7 +47,7 @@ namespace HealthClient.UIToiGian
         private readonly Stopwatch _swHoverMuc = new();
         private readonly System.Windows.Forms.Timer _nhipHoverMuc = new() { Interval = 16 };
 
-        private Panel? _khungHoTro;
+        private PanelMuot? _khungHoTro;
         private FormField? _oTimFaq;
         private FaqAccordion? _faq;
         private Panel? _hopHoTro;
@@ -71,6 +71,11 @@ namespace HealthClient.UIToiGian
             _daDangNhap = daDangNhap;
             _hoTen = string.IsNullOrWhiteSpace(hoTen) ? "Người dùng" : hoTen.Trim();
             _tenDangNhap = string.IsNullOrWhiteSpace(tenDangNhap) ? _hoTen : tenDangNhap.Trim();
+            _nav = !_daDangNhap
+                ? new TabSwitch("Trang chủ", "Giới thiệu", "Hỗ trợ")
+                : (_shell.LaSystemAdmin || _shell.LaContentAdmin
+                    ? new TabSwitch("Trang chủ", "Góc sức khỏe", "Giới thiệu")
+                    : new TabSwitch("Trang chủ", "Góc sức khỏe", "Giới thiệu", "Hỗ trợ"));
             Dock = DockStyle.Fill;
             BackColor = AppTheme.Nen;
 
@@ -170,9 +175,9 @@ namespace HealthClient.UIToiGian
 
             _nav.CanGiuaTheoChu = true;
             _nav.VeDuongKeDay = false;
-            _nav.DatChiSoKhongTruot(tabMacDau);
+            _nav.DatChiSoKhongTruot(NavIndexTuTab(tabMacDau));
             _nav.Height = this.Px(67);
-            _nav.DuocChon += ChonTab;
+            _nav.DuocChon += XuLyChonNav;
 
             _nutDangKy.Text = "Đăng ký";
             _nutDangKy.Kieu = KieuNut.Vien;
@@ -237,7 +242,7 @@ namespace HealthClient.UIToiGian
 
             int gioiHanTrai = _tenDau.Right + this.Px(8);
             int wConLai = Math.Max(this.Px(220), gioiHanPhai - gioiHanTrai);
-            int wNav = Math.Min(this.Px(410), wConLai);
+            int wNav = _daDangNhap ? Math.Min(this.Px(520), wConLai) : Math.Min(this.Px(410), wConLai);
             int xLyTuong = (_dau.Width - wNav) / 2;
             int xNav = Math.Clamp(xLyTuong, gioiHanTrai, Math.Max(gioiHanTrai, gioiHanPhai - wNav));
             _nav.SetBounds(xNav, 0, wNav, _dau.Height - 1);
@@ -247,7 +252,15 @@ namespace HealthClient.UIToiGian
         {
             _tabTrangChu.Dock = DockStyle.Fill;
             _tabTrangChu.BackColor = AppTheme.Nen;
-            _trangChuSauDangNhap = new TrangChuSauDangNhapView(_hoTen, _shell.KhoThongBaoHeThong);
+            _trangChuSauDangNhap = new TrangChuSauDangNhapView(
+                _hoTen,
+                _shell.KhoThongBaoHeThong,
+                _shell.VaiTroHienTai,
+                _shell.KhoChatBacSi.TrangThaiBacSiCuaToiRanh,
+                _shell.KhoThongBaoCaNhan,
+                _shell.KhoNhacTaiKham,
+                _tenDangNhap,
+                _shell.KhoGocSucKhoe);
             _trangChuSauDangNhap.BannerHeThong.CheDoCaptureKhongHoatAnh = _shell.CheDoCapture;
             _trangChuSauDangNhap.YeuCauTinhNangKhoa += ten =>
             {
@@ -274,22 +287,115 @@ namespace HealthClient.UIToiGian
                 DongMenuNgay();
                 _shell.MoHopThoaiKhanCap115();
             };
+            _trangChuSauDangNhap.YeuCauMoBacSi += () =>
+            {
+                DongMenuNgay();
+                _shell.MoTrangBacSiTuVan();
+            };
+            _trangChuSauDangNhap.YeuCauMoGocSucKhoe += id =>
+            {
+                DongMenuNgay();
+                _shell.MoTrangGocSucKhoe(id);
+            };
+            _trangChuSauDangNhap.YeuCauTaoBaiGocSucKhoe += () =>
+            {
+                DongMenuNgay();
+                _shell.MoTrangGocSucKhoe(null, moSoanBai: true);
+            };
+            _trangChuSauDangNhap.YeuCauMoHoSoQr += () =>
+            {
+                DongMenuNgay();
+                _shell.MoTrangHoSoSucKhoe();
+            };
+            _trangChuSauDangNhap.YeuCauDanhDauDaKham += rid =>
+            {
+                if (!_shell.CheDoCapture && HealthClient.Network.TcpClientHelper.Shared.DangNoi)
+                    _ = _shell.SupportAdminService.DanhDauDaKhamServerAsync(rid, _shell.TenDangNhapHienTai ?? string.Empty);
+            };
+            _trangChuSauDangNhap.YeuCauMoLichSu += () =>
+            {
+                DongMenuNgay();
+                if (_shell.CoQuyenQuanTri)
+                    _shell.MoTrangCaiDat(0);
+                else
+                    _shell.MoTrangLichSu();
+            };
+            _trangChuSauDangNhap.YeuCauMoBaoLoi += () =>
+            {
+                DongMenuNgay();
+                _shell.MoHopThoaiBaoLoi();
+            };
+            _trangChuSauDangNhap.YeuCauQuanTriNoiDung += () =>
+            {
+                DongMenuNgay();
+                _shell.MoTrangQuanTriNoiDung();
+            };
+            _trangChuSauDangNhap.YeuCauThongBaoHeThong += () =>
+            {
+                DongMenuNgay();
+                _shell.MoTrangSoanThongBao();
+            };
+            _trangChuSauDangNhap.YeuCauPhienToanHeThong += () =>
+            {
+                DongMenuNgay();
+                _shell.MoTrangPhienToanHeThong();
+            };
+            _trangChuSauDangNhap.YeuCauTram115 += () =>
+            {
+                DongMenuNgay();
+                _shell.MoTrangTramTruc115HoTro();
+            };
+            _trangChuSauDangNhap.YeuCauGiaoDien += () =>
+            {
+                DongMenuNgay();
+                _shell.MoTrangCaiDat(2);
+            };
+            _trangChuSauDangNhap.YeuCauKhoaManHinh += () =>
+            {
+                DongMenuNgay();
+                _shell.KhoaManHinhQuanTri();
+            };
+            _trangChuSauDangNhap.YeuCauTuKhoaPin += () =>
+            {
+                DongMenuNgay();
+                _shell.MoTrangCaiDat(1);
+            };
+            _trangChuSauDangNhap.YeuCauBaoMat += () =>
+            {
+                DongMenuNgay();
+                _shell.MoTrangCaiDat(3);
+            };
+            _trangChuSauDangNhap.YeuCauDoiTrangThaiBacSi += async ranh =>
+            {
+                _shell.KhoChatBacSi.TrangThaiBacSiCuaToiRanh = ranh;
+                await _shell.SupportAdminService.CapNhatTrangThaiBacSiAsync(ranh, _shell.CheDoCapture);
+            };
             _tabTrangChu.Controls.Add(_trangChuSauDangNhap);
         }
 
         private void TaoBangTruotSauDangNhap()
         {
-            _bangThongBao = new BangThongBaoTruot(_shell.KhoThongBaoHeThong, hienNutXemTatCa: true);
+            _bangThongBao = new BangThongBaoTruot(
+                _shell.KhoThongBaoHeThong,
+                hienNutXemTatCa: true,
+                khoCaNhan: _shell.KhoThongBaoCaNhan,
+                tenDangNhap: _tenDangNhap,
+                chiHeThong: string.IsNullOrWhiteSpace(_tenDangNhap));
             _nutThongBao!.SoChuaDoc = _bangThongBao.SoChuaDoc;
             _bangThongBao.TrangThaiDocThayDoi += () =>
             {
                 if (_nutThongBao != null && !IsDisposed)
                     _nutThongBao.SoChuaDoc = _bangThongBao.SoChuaDoc;
             };
-            _bangThongBao.YeuCauXemTatCa += () =>
+            _bangThongBao.YeuCauXemTatCaTab += tab =>
             {
                 DongMenuNgay();
-                _shell.MoTrangThongBao();
+                _shell.MoTrangThongBao(tabMacDinh: tab);
+            };
+            _bangThongBao.YeuCauThucHienHanhDongCaNhan += ma =>
+            {
+                DongMenuNgay();
+                _shell.ThucHienHanhDongThongBao(ma);
             };
             _bangThongBao.YeuCauThuPhatTinAdmin += () =>
             {
@@ -297,8 +403,33 @@ namespace HealthClient.UIToiGian
                 _shell.PhatTinAdminThuNghiem();
             };
 
-            _bangTaiKhoan = new BangTaiKhoanTruot(_hoTen, _tenDangNhap);
-            _bangTaiKhoan.YeuCauTinhNangKhoa += ten => HopThoaiThongBao.HienKhoaTinhNang(FindForm(), ten);
+            _bangTaiKhoan = new BangTaiKhoanTruot(_hoTen, _tenDangNhap, laQuanTri: _shell.LaSystemAdmin || _shell.LaContentAdmin, laSystemAdmin: _shell.LaSystemAdmin);
+            _bangTaiKhoan.YeuCauTinhNangKhoa += ten =>
+            {
+                DongMenuNgay();
+                if (ten.Contains("Khóa màn hình", StringComparison.OrdinalIgnoreCase))
+                    _shell.KhoaManHinhQuanTri();
+                else if (ten.Contains("QR", StringComparison.OrdinalIgnoreCase))
+                    _shell.MoTrangHoSoSucKhoe(cuonToiQr: true);
+                else if (ten.Contains("nhắc", StringComparison.OrdinalIgnoreCase))
+                    _shell.MoTrangHoSoSucKhoe(cuonToiNhacNho: true);
+                else if (ten.Contains("Hồ sơ", StringComparison.OrdinalIgnoreCase))
+                    _shell.MoTrangHoSoSucKhoe();
+                else if (ten.Contains("Thiết bị", StringComparison.OrdinalIgnoreCase))
+                    _shell.MoTrangCaiDat(0);
+                else if (ten.Contains("Lịch sử", StringComparison.OrdinalIgnoreCase))
+                    _shell.MoTrangLichSu();
+                else if (ten.Contains("Tự khóa", StringComparison.OrdinalIgnoreCase) || ten.Contains("Tự đăng xuất", StringComparison.OrdinalIgnoreCase))
+                    _shell.MoTrangCaiDat(1);
+                else if (ten.Contains("Giao diện", StringComparison.OrdinalIgnoreCase) || ten.Contains("Âm thanh", StringComparison.OrdinalIgnoreCase))
+                    _shell.MoTrangCaiDat(2);
+                else if (ten.Contains("Bảo mật", StringComparison.OrdinalIgnoreCase))
+                    _shell.MoTrangCaiDat(3);
+                else if (ten.Contains("Báo lỗi", StringComparison.OrdinalIgnoreCase) || ten.Contains("Góp ý", StringComparison.OrdinalIgnoreCase))
+                    _shell.MoHopThoaiBaoLoi();
+                else
+                    _shell.MoTrangHoSoSucKhoe();
+            };
             _bangTaiKhoan.DangXuatClick += () => _shell.DangXuat();
 
             Controls.Add(_bangThongBao);
@@ -353,11 +484,32 @@ namespace HealthClient.UIToiGian
             _bangTaiKhoan?.MoNgayChoCapture(ViTriTaiKhoan());
         }
 
+        private int NavIndexTuTab(int tabIdx)
+        {
+            if (!_daDangNhap) return tabIdx;
+            return tabIdx <= 0 ? 0 : tabIdx + 1;
+        }
+
+        private void XuLyChonNav(int navIdx)
+        {
+            if (_daDangNhap && navIdx == 1)
+            {
+                DongMenuNgay();
+                _nav.DatChiSoKhongTruot(NavIndexTuTab(Math.Max(0, _tabHienTai)));
+                _shell.MoTrangGocSucKhoe();
+                return;
+            }
+
+            int logicalTab = (_daDangNhap && navIdx > 1) ? navIdx - 1 : navIdx;
+            ChonTab(logicalTab);
+        }
+
         internal void ChonTabKhongHieuUng(int chiSo)
         {
             DongMenuNgay();
-            chiSo = Math.Clamp(chiSo, 0, 2);
-            _nav.DatChiSoKhongTruot(chiSo);
+            int maxTab = (_daDangNhap && (_shell.LaSystemAdmin || _shell.LaContentAdmin)) ? 1 : 2;
+            chiSo = Math.Clamp(chiSo, 0, maxTab);
+            _nav.DatChiSoKhongTruot(NavIndexTuTab(chiSo));
             _tabHienTai = chiSo;
             _tabTrangChu.Visible = chiSo == 0;
             _tabGioiThieu.Visible = chiSo == 1;
@@ -601,7 +753,7 @@ namespace HealthClient.UIToiGian
         private void BatHoverMuc(int idx, int dich)
         {
             _hoverMucDich[idx] = dich;
-            if (!Visible || !IsHandleCreated || !SystemInformation.UIEffectsEnabled)
+            if (!Visible || !IsHandleCreated || !SystemInformation.UIEffectsEnabled || AppTheme.GiamChuyenDong)
             {
                 _hoverMucT[idx] = dich;
                 _tronMuc[idx]?.Invalidate();
@@ -623,7 +775,7 @@ namespace HealthClient.UIToiGian
             _tabGioiThieu.BackColor = AppTheme.Nen;
 
             int wKhung = this.Px(896);
-            var khung = new Panel
+            var khung = new PanelMuot
             {
                 Name = "khungGioiThieu",
                 Size = new Size(wKhung, this.Px(900)),
@@ -657,7 +809,7 @@ namespace HealthClient.UIToiGian
             });
             y += this.Px(54);
 
-            const string chuMoDau = "Tập hợp thông tin triệu chứng, bệnh lý phổ biến, thuốc tham khảo và tiện ích khảo sát sức khỏe nhanh trên một giao diện thống nhất — biên soạn từ các nguồn công khai uy tín (WHO, Bộ Y tế, Cục Quản lý Dược, MSD Manual).";
+            const string chuMoDau = "Tập hợp thông tin triệu chứng, bệnh lý phổ biến và thuốc tham khảo trên một giao diện thống nhất — biên soạn từ các nguồn công khai uy tín (WHO, Bộ Y tế, MSD Manual).";
             var lblMoDau = new DoanChuThoang
             {
                 Font = AppTheme.ChuDocMoDau,
@@ -685,16 +837,16 @@ namespace HealthClient.UIToiGian
                  "• Dữ liệu phân danh mục tập trung, ghi rõ nguồn WHO, Bộ Y tế, Cục Quản lý Dược, MSD Manual.\n" +
                  "• Ứng dụng học tập phi thương mại, hoàn toàn không quảng cáo."),
 
-                (LucideIconKind.Search, AppTheme.Phu, AppTheme.ChipMint, "Phạm vi tra cứu & tiện ích mở rộng",
-                 "• Chọn nhiều triệu chứng kèm thẻ bộ lọc hiển thị trực quan, hoặc tìm theo tên bệnh, thuốc.\n" +
-                 "• Khảo sát sức khỏe nhanh tự chọn trên Trang chủ để nhận gợi ý tham khảo & gửi trước tình trạng cho bác sĩ khi nhắn tin.\n" +
-                 "• Lưu lịch sử, hồ sơ sức khỏe, thẻ QR y tế, quản lý thiết bị đăng nhập & khôi phục mật khẩu OTP.")
+                (LucideIconKind.Search, AppTheme.Phu, AppTheme.ChipMint, "Phạm vi tra cứu & hỗ trợ",
+                 "• Chọn nhiều triệu chứng kèm bộ lọc rõ ràng, hoặc tìm nhanh theo tên bệnh và thuốc.\n" +
+                 "• Khảo sát sức khỏe nhanh tự chọn để nhận gợi ý tham khảo và chia sẻ trước với bác sĩ.\n" +
+                 "• Lưu lịch sử tra cứu, hồ sơ sức khỏe cá nhân, quản lý thiết bị đăng nhập và khôi phục mật khẩu qua email.")
             };
 
             int maxNoiDung2 = 0;
             foreach (var c in haiCot)
                 maxNoiDung2 = Math.Max(maxNoiDung2, ChuThoang.DoCao(c.NoiDung, AppTheme.ChuDoc, wChu2, gianDong, gianDoan));
-            int hCol2 = this.Px(70) + maxNoiDung2 + this.Px(20);
+            int hCol2 = this.Px(68) + maxNoiDung2 + this.Px(18);
 
             for (int i = 0; i < haiCot.Length; i++)
             {
@@ -729,80 +881,122 @@ namespace HealthClient.UIToiGian
                     Text = c.NoiDung,
                     GianDongPx = gianDong,
                     GianDoanPx = gianDoan,
-                    Bounds = new Rectangle(pad, this.Px(68), wChu2, hCol2 - this.Px(78))
+                    Bounds = new Rectangle(pad, this.Px(68), wChu2, hCol2 - this.Px(76))
                 });
                 khung.Controls.Add(box);
             }
-            y += hCol2 + this.Px(28);
+            y += hCol2 + this.Px(22);
 
-            // 3. 4 nguyen tac hoat dong bo tri luoi 2x2 rong rai de chu 11.5pt thoang va cuc de doc
-            khung.Controls.Add(new Label
+            int ThemLuoiTheGioiThieu(
+                string tieuDeMuc,
+                int yBatDau,
+                (LucideIconKind Ic, Color Mau, Color NenIc, string TieuDe, string MoTa)[] danhSachThe)
             {
-                AutoSize = false,
-                UseMnemonic = false,
-                Font = AppTheme.ChuDocMucLon,
-                ForeColor = AppTheme.TieuDeMau,
-                Text = "Nguyên tắc tổ chức thông tin",
-                Bounds = new Rectangle(0, y, wKhung, this.Px(34))
-            });
-            y += this.Px(42);
-
-            (LucideIconKind Ic, Color Mau, Color NenIc, string TieuDe, string MoTa)[] nguyenTac =
-            {
-                (LucideIconKind.Award, AppTheme.Chinh, AppTheme.ChipXanh, "Minh bạch nguồn", "Ghi rõ nguồn tham khảo công khai (WHO, Bộ Y tế, Cục Quản lý Dược, MSD Manual) ở từng mục dữ liệu."),
-                (LucideIconKind.FileText, AppTheme.Phu, AppTheme.ChipMint, "Bộ lọc & trình bày rõ ràng", "Hiển thị trực quan từng điều kiện lọc đang áp dụng để gỡ riêng dễ dàng; nêu rõ dấu hiệu cần đi khám."),
-                (LucideIconKind.Clock, AppTheme.Chinh, AppTheme.ChipXanh, "Khảo sát nhanh & lưu lịch sử", "Bảng khảo sát tự chọn không làm phiền, gửi trước tóm tắt cho bác sĩ khi chat và lưu lịch sử riêng."),
-                (LucideIconKind.Lock, AppTheme.Phu, AppTheme.ChipMint, "Bảo mật & phân quyền", "Băm mật khẩu an toàn, khôi phục qua mã OTP email và tách bạch quyền người dùng với quản trị viên.")
-            };
-
-            int pad4 = this.Px(20);
-            int dIc4 = this.Px(38);
-            int wText4 = wCol2 - pad4 * 2 - dIc4 - this.Px(14);
-            int maxMoTa4 = 0;
-            foreach (var nt in nguyenTac)
-                maxMoTa4 = Math.Max(maxMoTa4, ChuThoang.DoCao(nt.MoTa, AppTheme.ChuDoc, wText4, gianDong, gianDoan));
-            int hRow4 = Math.Max(this.Px(112), this.Px(52) + maxMoTa4 + this.Px(18));
-
-            for (int i = 0; i < nguyenTac.Length; i++)
-            {
-                int col = i % 2;
-                int row = i / 2;
-                var nt = nguyenTac[i];
-                int cx = col * (wCol2 + gap2);
-                int cy = y + row * (hRow4 + this.Px(16));
-
-                var card = TaoTheToiGian(new Rectangle(cx, cy, wCol2, hRow4));
-                card.Paint += (_, e) =>
-                {
-                    var rIc = new RectangleF(pad4, this.Px(20), dIc4, dIc4);
-                    using (var b = new SolidBrush(nt.NenIc)) e.Graphics.FillEllipse(b, rIc);
-                    int sz = this.Px(19);
-                    LucideIcons.Draw(e.Graphics, nt.Ic,
-                        new RectangleF(rIc.X + (dIc4 - sz) / 2f, rIc.Y + (dIc4 - sz) / 2f, sz, sz), nt.Mau, 1.9f);
-                };
-                int xTxt = pad4 + dIc4 + this.Px(14);
-                card.Controls.Add(new Label
+                khung.Controls.Add(new Label
                 {
                     AutoSize = false,
                     UseMnemonic = false,
-                    Font = AppTheme.ChuDocMuc,
+                    Font = AppTheme.ChuDocMucLon,
                     ForeColor = AppTheme.TieuDeMau,
-                    Text = nt.TieuDe,
-                    Bounds = new Rectangle(xTxt, this.Px(18), wText4, this.Px(28))
+                    Text = tieuDeMuc,
+                    Bounds = new Rectangle(0, yBatDau, wKhung, this.Px(34))
                 });
-                card.Controls.Add(new DoanChuThoang
+                int yLuoi = yBatDau + this.Px(40);
+
+                int padCard = this.Px(20);
+                int dIcCard = this.Px(38);
+                int wTextCard = wCol2 - padCard * 2 - dIcCard - this.Px(14);
+                int maxTieuDeCard = this.Px(24);
+                int maxMoTaCard = 0;
+                foreach (var item in danhSachThe)
                 {
-                    Font = AppTheme.ChuDoc,
-                    ForeColor = AppTheme.Chu,
-                    BackColor = AppTheme.NenTrang,
-                    Text = nt.MoTa,
-                    GianDongPx = gianDong,
-                    GianDoanPx = gianDoan,
-                    Bounds = new Rectangle(xTxt, this.Px(50), wText4, hRow4 - this.Px(60))
-                });
-                khung.Controls.Add(card);
+                    int hTd = TextRenderer.MeasureText(item.TieuDe, AppTheme.ChuDocMuc,
+                        new Size(wTextCard, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+                    maxTieuDeCard = Math.Max(maxTieuDeCard, hTd + this.Px(2));
+                    maxMoTaCard = Math.Max(maxMoTaCard, ChuThoang.DoCao(item.MoTa, AppTheme.ChuDoc, wTextCard, gianDong, gianDoan));
+                }
+
+                int yMoTa = this.Px(16) + maxTieuDeCard + this.Px(6);
+                int hRowCard = Math.Max(this.Px(100), yMoTa + maxMoTaCard + this.Px(12));
+                int rowGap = this.Px(14);
+
+                for (int i = 0; i < danhSachThe.Length; i++)
+                {
+                    int col = i % 2;
+                    int row = i / 2;
+                    var item = danhSachThe[i];
+                    int cx = col * (wCol2 + gap2);
+                    int cy = yLuoi + row * (hRowCard + rowGap);
+
+                    var card = TaoTheToiGian(new Rectangle(cx, cy, wCol2, hRowCard));
+                    card.Paint += (_, e) =>
+                    {
+                        var rIc = new RectangleF(padCard, this.Px(16), dIcCard, dIcCard);
+                        using (var b = new SolidBrush(item.NenIc)) e.Graphics.FillEllipse(b, rIc);
+                        int sz = this.Px(19);
+                        LucideIcons.Draw(e.Graphics, item.Ic,
+                            new RectangleF(rIc.X + (dIcCard - sz) / 2f, rIc.Y + (dIcCard - sz) / 2f, sz, sz), item.Mau, 1.9f);
+                    };
+                    int xTxt = padCard + dIcCard + this.Px(14);
+                    card.Controls.Add(new Label
+                    {
+                        AutoSize = false,
+                        UseMnemonic = false,
+                        Font = AppTheme.ChuDocMuc,
+                        ForeColor = AppTheme.TieuDeMau,
+                        Text = item.TieuDe,
+                        Bounds = new Rectangle(xTxt, this.Px(16), wTextCard, maxTieuDeCard)
+                    });
+                    card.Controls.Add(new DoanChuThoang
+                    {
+                        Font = AppTheme.ChuDoc,
+                        ForeColor = AppTheme.Chu,
+                        BackColor = AppTheme.NenTrang,
+                        Text = item.MoTa,
+                        GianDongPx = gianDong,
+                        GianDoanPx = gianDoan,
+                        Bounds = new Rectangle(xTxt, yMoTa, wTextCard, Math.Max(this.Px(32), hRowCard - yMoTa - this.Px(10)))
+                    });
+                    khung.Controls.Add(card);
+                }
+
+                int soHang = (danhSachThe.Length + 1) / 2;
+                return yLuoi + soHang * hRowCard + Math.Max(0, soHang - 1) * rowGap + this.Px(22);
             }
-            y += hRow4 * 2 + this.Px(16) + this.Px(26);
+
+            // 3. Cac tinh nang noi bat trong ung dung
+            (LucideIconKind Ic, Color Mau, Color NenIc, string TieuDe, string MoTa)[] tinhNangNoiBat =
+            {
+                (LucideIconKind.BookOpen, AppTheme.Chinh, AppTheme.ChipXanh,
+                 "Góc sức khỏe & cẩm nang",
+                 "Tổng hợp bài viết kiến thức và cảnh báo y tế có nguồn rõ ràng; hỗ trợ xem nhiều ảnh dạng trượt, phóng to và đọc chi tiết từng bài."),
+                (LucideIconKind.Stethoscope, AppTheme.Phu, AppTheme.ChipMint,
+                 "Bác sĩ & tư vấn trực tuyến",
+                 "Tìm bác sĩ theo chuyên khoa, nhắn tin tư vấn trực tuyến kèm bản tóm tắt khảo sát nhanh và theo dõi lịch nhắc tái khám."),
+                (LucideIconKind.Siren, AppTheme.Chinh, AppTheme.ChipXanh,
+                 "Hỗ trợ khẩn cấp 115 & thẻ QR",
+                 "Xem nhanh hướng dẫn sơ cứu theo từng tình huống, bật tín hiệu cảnh báo khẩn cấp 115 và tạo thẻ QR y tế lưu nhóm máu, dị ứng."),
+                (LucideIconKind.Bell, AppTheme.Phu, AppTheme.ChipMint,
+                 "Thông báo & âm thanh nhắc",
+                 "Phân riêng thông báo cá nhân với thông báo chung, lọc nhanh theo nhóm và cho phép chọn chuông mặc định hoặc nhạc chuông riêng trên máy."),
+                (LucideIconKind.ShieldCheck, AppTheme.Chinh, AppTheme.ChipXanh,
+                 "Không gian Bác sĩ & Quản trị",
+                 "Tách biệt rõ khu vực dành cho Người dùng, Bác sĩ biên tập và Quản trị viên; bảo vệ đăng nhập bằng mã xác nhận qua email và mã khóa màn hình."),
+                (LucideIconKind.Settings, AppTheme.Phu, AppTheme.ChipMint,
+                 "Cài đặt riêng tư & bảo mật",
+                 "Quản lý thiết bị đang đăng nhập, tự khóa màn hình khi rời máy, dọn dữ liệu lưu trên máy và xem rõ điều khoản, chính sách quyền riêng tư.")
+            };
+            y = ThemLuoiTheGioiThieu("Các tính năng nổi bật", y, tinhNangNoiBat);
+
+            // 4. 4 nguyen tac hoat dong bo tri luoi 2x2 rong rai de chu 11.5pt thoang va cuc de doc
+            (LucideIconKind Ic, Color Mau, Color NenIc, string TieuDe, string MoTa)[] nguyenTac =
+            {
+                (LucideIconKind.Award, AppTheme.Chinh, AppTheme.ChipXanh, "Minh bạch nguồn", "Ghi rõ nguồn tham khảo công khai (WHO, Bộ Y tế, Cục Quản lý Dược, MSD Manual) ở từng mục dữ liệu."),
+                (LucideIconKind.FileText, AppTheme.Phu, AppTheme.ChipMint, "Bộ lọc & trình bày rõ ràng", "Hiển thị trực quan từng điều kiện lọc đang áp dụng để dễ gỡ riêng; nêu rõ dấu hiệu cần đi khám sớm."),
+                (LucideIconKind.Clock, AppTheme.Chinh, AppTheme.ChipXanh, "Chủ động & không làm phiền", "Khảo sát sức khỏe hoàn toàn tự chọn, chỉ gửi bản tóm tắt cho bác sĩ khi bạn chủ động nhắn tin tư vấn."),
+                (LucideIconKind.Lock, AppTheme.Phu, AppTheme.ChipMint, "Bảo mật & phân quyền rõ ràng", "Bảo vệ mật khẩu an toàn, hỗ trợ lấy lại mật khẩu qua mã xác nhận email và tách bạch quyền người dùng với quản trị viên.")
+            };
+            y = ThemLuoiTheGioiThieu("Nguyên tắc tổ chức thông tin", y, nguyenTac);
 
             // 4. Chan trang gon, chu lon de nhin
             var chanStrip = TaoTheToiGian(new Rectangle(0, y, wKhung, this.Px(74)), AppTheme.NenTrang);
@@ -859,9 +1053,9 @@ namespace HealthClient.UIToiGian
             return sz.Height + this.Px(buPx);
         }
 
-        private Panel TaoTheCoDai(Rectangle bounds, Color mauDai)
+        private PanelMuot TaoTheCoDai(Rectangle bounds, Color mauDai)
         {
-            var p = new Panel { Bounds = bounds, BackColor = AppTheme.NenTrang };
+            var p = new PanelMuot { Bounds = bounds, BackColor = AppTheme.NenTrang };
             p.Paint += (_, e) =>
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -880,10 +1074,10 @@ namespace HealthClient.UIToiGian
             return p;
         }
 
-        private Panel TaoTheToiGian(Rectangle bounds, Color? mauNen = null)
+        private PanelMuot TaoTheToiGian(Rectangle bounds, Color? mauNen = null)
         {
             Color bgCol = mauNen ?? AppTheme.NenTrang;
-            var p = new Panel { Bounds = bounds, BackColor = bgCol };
+            var p = new PanelMuot { Bounds = bounds, BackColor = bgCol };
             p.Paint += (_, e) =>
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -906,7 +1100,7 @@ namespace HealthClient.UIToiGian
             int gianDong = this.Px(7);
             int gianDoan = this.Px(10);
 
-            _khungHoTro = new Panel
+            _khungHoTro = new PanelMuot
             {
                 Name = "khungHoTro",
                 Size = new Size(wKhung, this.Px(1000)),
@@ -996,46 +1190,13 @@ namespace HealthClient.UIToiGian
             const string NhomTaiKhoan = "Tài khoản";
             const string NhomTraCuu = "Tra cứu";
             const string NhomBaoMat = "Bảo mật";
+            const string NhomKhanCap = "Khẩn cấp";
             const string NhomLienHe = "Liên hệ - Góp ý";
 
-            (string Nhom, string Hoi, string Dap)[] dsFaq =
-            {
-                (NhomTaiKhoan, "Tôi có bắt buộc phải tạo tài khoản trước khi sử dụng không?",
-                 "Có. Lịch sử tra cứu và hồ sơ sức khỏe được lưu riêng theo từng tài khoản cá nhân nên bạn cần đăng ký và đăng nhập để sử dụng đầy đủ chức năng."),
-                (NhomTaiKhoan, "Nếu quên mật khẩu thì tôi khôi phục bằng cách nào?",
-                 "Tại màn hình Đăng nhập, nhấn vào \"Quên mật khẩu?\". Bạn nhập đúng Tên đăng nhập và Email đã đăng ký để nhận mã OTP 6 chữ số qua hộp thư Gmail (hiệu lực 15 phút, gửi lại sau 60 giây, có nút Dán mã nhanh), sau đó xác minh mã và đặt mật khẩu mới."),
-                (NhomTaiKhoan, "Tôi có thể yêu cầu xóa tài khoản hoặc xóa lịch sử tra cứu không?",
-                 "Có. Bạn có thể xóa lịch sử tra cứu trong trang tài khoản, hoặc gửi yêu cầu xóa dữ liệu tài khoản qua mục Góp ý - Liên hệ quản trị viên sau khi đăng nhập."),
-                (NhomTaiKhoan, "Tại sao khi đăng nhập lại báo \"Không kết nối được tới máy chủ\"?",
-                 "Lỗi này xảy ra khi hệ thống máy chủ chưa khởi động hoặc kết nối mạng cục bộ đang gián đoạn. Hãy kiểm tra lại kết nối và thử đăng nhập lại."),
-
-                (NhomTraCuu, "Làm thế nào để bắt đầu tra cứu triệu chứng hoặc tên thuốc?",
-                 "Bạn nhấn nút \"Bắt đầu tra cứu\" hoặc \"Đăng nhập\". Sau khi vào trang chính, bạn có thể nhập từ khóa triệu chứng, bệnh lý hoặc tên thuốc để nhận kết quả phù hợp."),
-                (NhomTraCuu, "Tôi có thể chọn nhiều triệu chứng và xem rõ các bộ lọc đang áp dụng không?",
-                 "Có. Bạn có thể chọn nhiều triệu chứng theo nhóm cơ quan (Hô hấp, Tiêu hóa, Da liễu, Toàn thân...). Ngay bên dưới nút Bộ lọc, hệ thống luôn hiển thị rõ từng thẻ điều kiện đang áp dụng kèm dấu ✕ để bạn thấy ngay và gỡ riêng từng điều kiện dễ dàng."),
-                (NhomTraCuu, "Bảng khảo sát sức khỏe nhanh trên Trang chủ hoạt động như thế nào?",
-                 "Khi mới vào Trang chủ, bảng khảo sát không tự bật làm phiền mà đặt gọn ở nút \"Khảo sát nhanh\". Bạn có thể chủ động mở để trả lời vài câu ngắn nhận gợi ý bệnh tham khảo; nếu bạn chọn nhắn tin với bác sĩ, phiếu tóm tắt khảo sát sẽ được gửi trước để bác sĩ nắm tình hình."),
-                (NhomTraCuu, "Dữ liệu bệnh lý và thuốc trong hệ thống lấy từ nguồn nào?",
-                 "Nội dung tham khảo được tổng hợp từ các tài liệu y khoa công khai uy tín như WHO, Bộ Y tế Việt Nam và MSD Manual nhằm bảo đảm thông tin rõ ràng, chọn lọc."),
-                (NhomTraCuu, "Ứng dụng có sử dụng được khi không có kết nối mạng không?",
-                 "Không. Ứng dụng cần kết nối tới hệ thống dữ liệu để xác thực tài khoản, đồng bộ lịch sử và tra cứu danh mục bệnh lý, thuốc mới nhất."),
-                (NhomTraCuu, "Tôi có thể dùng tài khoản của mình để tra cứu giúp người thân không?",
-                 "Có. Bạn hoàn toàn có thể tra cứu thông tin tham khảo cho người thân. Tuy nhiên, nếu xuất hiện dấu hiệu cảnh báo nghiêm trọng, hãy đưa người bệnh đến cơ sở y tế gần nhất."),
-
-                (NhomBaoMat, "Mật khẩu và thông tin đăng nhập được bảo vệ như thế nào?",
-                 "Mật khẩu được kiểm tra độ mạnh (8–64 ký tự, có chữ và số) và được bảo vệ an toàn trước khi lưu trữ. Bạn cũng có thể bật hoặc tắt tùy chọn \"Nhớ mật khẩu\" bất kỳ lúc nào."),
-                (NhomBaoMat, "Lịch sử tra cứu của tôi có bị chia sẻ cho bên thứ ba không?",
-                 "Không. Đây là đồ án học tập của nhóm sinh viên, dữ liệu chỉ phục vụ quá trình sử dụng ứng dụng và không bán hay chia sẻ cho bên thứ ba."),
-                (NhomBaoMat, "Thông tin tra cứu trên phần mềm có thay thế kết luận của bác sĩ không?",
-                 "Không. Mọi thông tin triệu chứng, bệnh lý và thuốc chỉ mang tính chất tham khảo dựa trên tài liệu y khoa. Nếu tình trạng sức khỏe nghiêm trọng hoặc kéo dài, bạn cần đi khám trực tiếp."),
-
-                (NhomLienHe, "Làm thế nào để gửi góp ý, báo lỗi hoặc khiếu nại tới quản trị viên?",
-                 "Sau khi đăng nhập vào ứng dụng, bạn mở mục \"Góp ý - Liên hệ Admin\". Tại đây bạn có thể chọn loại phản ánh (góp ý, báo lỗi, khiếu nại), nhập nội dung chi tiết và đính kèm tệp hình ảnh hoặc tài liệu minh chứng gửi trực tiếp tới quản trị viên."),
-                (NhomLienHe, "Tôi phát hiện thông tin bệnh lý hoặc thuốc chưa chính xác thì báo ở đâu?",
-                 "Bạn vui lòng vào mục \"Góp ý - Liên hệ Admin\" sau khi đăng nhập, ghi rõ tên bệnh lý hoặc tên thuốc cần kiểm tra và đính kèm tệp tài liệu tham khảo (nếu có) để quản trị viên rà soát, cập nhật."),
-                (NhomLienHe, "Yêu cầu góp ý hoặc khiếu nại được tiếp nhận và xử lý như thế nào?",
-                 "Mọi phản ánh gửi kèm tệp từ người dùng sẽ được chuyển tới hàng đợi quản trị viên để kiểm tra và phản hồi. Do đây là sản phẩm đồ án sinh viên, nhóm sẽ rà soát định kỳ trong quá trình vận hành môn học.")
-            };
+            (string Nhom, string Hoi, string Dap)[] dsFaq = _shell.KhoFaqHeThong.DanhSach
+                .Where(f => f.DongBoTrangDau)
+                .Select(f => (f.Nhom, f.CauHoi, f.CauTraLoi))
+                .ToArray();
 
             var thanhNhom = new FlowLayoutPanel
             {
@@ -1052,6 +1213,7 @@ namespace HealthClient.UIToiGian
                 (NhomTaiKhoan, $"{NhomTaiKhoan} ({dsFaq.Count(x => x.Nhom == NhomTaiKhoan)})"),
                 (NhomTraCuu, $"{NhomTraCuu} ({dsFaq.Count(x => x.Nhom == NhomTraCuu)})"),
                 (NhomBaoMat, $"{NhomBaoMat} ({dsFaq.Count(x => x.Nhom == NhomBaoMat)})"),
+                (NhomKhanCap, $"{NhomKhanCap} ({dsFaq.Count(x => x.Nhom == NhomKhanCap)})"),
                 (NhomLienHe, $"{NhomLienHe} ({dsFaq.Count(x => x.Nhom == NhomLienHe)})")
             };
 
@@ -1197,17 +1359,18 @@ namespace HealthClient.UIToiGian
         public void ChonTab(int chiSo)
         {
             DongMenuNgay();
-            chiSo = Math.Clamp(chiSo, 0, 2);
-            _nav.ChiSo = chiSo;
+            int maxTab = (_daDangNhap && (_shell.LaSystemAdmin || _shell.LaContentAdmin)) ? 1 : 2;
+            chiSo = Math.Clamp(chiSo, 0, maxTab);
+            _nav.ChiSo = NavIndexTuTab(chiSo);
 
             void DoiTab()
             {
+                _than.HuyCuonMuot();
                 _tabTrangChu.Visible = chiSo == 0;
                 _tabGioiThieu.Visible = chiSo == 1;
                 _tabHoTro.Visible = chiSo == 2;
                 _than.BackColor = AppTheme.Nen;
                 _than.AutoScroll = !(_daDangNhap && chiSo == 0);
-                _than.AutoScrollMinSize = Size.Empty;
                 _than.AutoScrollPosition = Point.Empty;
                 CanGiuaNoiDung();
             }
@@ -1238,13 +1401,25 @@ namespace HealthClient.UIToiGian
             _shell.HienDangNhap("Vui lòng đăng nhập để bắt đầu tra cứu triệu chứng và thuốc.");
         }
 
+        public void LamMoiThongBaoSauDongBo()
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired)
+            {
+                try { BeginInvoke(new Action(LamMoiThongBaoSauDongBo)); } catch { }
+                return;
+            }
+            _bannerHeThongOffline?.Invalidate();
+            CanGiuaNoiDung();
+        }
+
         private void CanGiuaNoiDung()
         {
             if (_dangBoTri) return;
             _dangBoTri = true;
             try
             {
-                if (_daDangNhap && _nav.ChiSo == 0)
+                if (_daDangNhap && _tabHienTai == 0)
                 {
                     if (_than.AutoScroll) _than.AutoScroll = false;
                     _than.AutoScrollMinSize = Size.Empty;
@@ -1253,7 +1428,7 @@ namespace HealthClient.UIToiGian
                 }
                 if (!_than.AutoScroll) _than.AutoScroll = true;
 
-                Control? khung = _nav.ChiSo switch
+                Control? khung = _tabHienTai switch
                 {
                     0 => _khungTrangChu,
                     1 => _tabGioiThieu.Controls.Count > 0 ? _tabGioiThieu.Controls[0] : null,
@@ -1261,7 +1436,7 @@ namespace HealthClient.UIToiGian
                 };
                 if (khung == null) return;
 
-                if (!_daDangNhap && _nav.ChiSo == 0)
+                if (!_daDangNhap && _tabHienTai == 0)
                 {
                     int leNgang = this.Px(24);
                     int wAvail = Math.Max(this.Px(740), _than.ClientSize.Width - leNgang * 2);
@@ -1314,7 +1489,7 @@ namespace HealthClient.UIToiGian
                     }
                 }
 
-                int leDoc = (!_daDangNhap && _nav.ChiSo == 0) ? this.Px(6) : this.Px(14);
+                int leDoc = (!_daDangNhap && _tabHienTai == 0) ? this.Px(6) : this.Px(14);
                 int tongCao = khung.Height + leDoc * 2;
                 bool canCuon = tongCao > _than.ClientSize.Height + 2;
                 Size minScroll = canCuon ? new Size(0, tongCao) : Size.Empty;
@@ -1327,7 +1502,7 @@ namespace HealthClient.UIToiGian
                 if (khung.Left != xNew || khung.Top != yNew)
                 {
                     khung.Location = new Point(xNew, yNew);
-                    if (!_daDangNhap && _nav.ChiSo == 0)
+                    if (!_daDangNhap && _tabHienTai == 0)
                         _tabTrangChu.Invalidate(false);
                 }
             }

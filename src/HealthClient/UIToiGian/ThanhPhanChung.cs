@@ -18,7 +18,8 @@ namespace HealthClient.UIToiGian
     internal enum KieuMinhHoa
     {
         DangNhap,
-        DangKy
+        DangKy,
+        QuanTri
     }
 
     internal static class TaiNguyenAnh
@@ -116,7 +117,11 @@ namespace HealthClient.UIToiGian
                 if (ThuTuCache.Count > 28)
                 {
                     var oldKey = ThuTuCache.Dequeue();
-                    CacheHienThi.Remove(oldKey);
+                    if (CacheHienThi.TryGetValue(oldKey, out Bitmap? oldBmp))
+                    {
+                        CacheHienThi.Remove(oldKey);
+                        oldBmp.Dispose();
+                    }
                 }
             }
 
@@ -393,6 +398,8 @@ namespace HealthClient.UIToiGian
             _cheDo = cheDo;
             _danhSachY = danhSachY ?? Array.Empty<(LucideIconKind, Color, Color, string)>();
             _khauHieuPhu = khauHieuPhu;
+            bool laQuanTri = _cheDo == KieuMinhHoa.QuanTri;
+            _nutVe.MauChuTuyChinh = AppTheme.Chinh;
             Invalidate();
         }
 
@@ -425,11 +432,17 @@ namespace HealthClient.UIToiGian
             int duoiAnh = yCau - khoiY - hPhu - this.Px(10);
             int hAnhMax = Math.Max(this.Px(160), duoiAnh - topAnh);
 
-            string tenAnh = _cheDo == KieuMinhHoa.DangNhap ? "auth_login.png" : "auth_register.png";
+            bool laQuanTri = _cheDo == KieuMinhHoa.QuanTri;
+            string tenAnh = _cheDo switch
+            {
+                KieuMinhHoa.QuanTri => "auth_admin_portal.png",
+                KieuMinhHoa.DangKy => "auth_register.png",
+                _ => "auth_login.png"
+            };
             Image? anh = TaiNguyenAnh.Lay(tenAnh);
             if (anh != null)
             {
-                // Can giua hoan hao trong cot ben trai, giu ty le can bang dong nhat giua Dang nhap va Dang ky
+                // Can giua hoan hao trong cot ben trai, giu ty le can bang dong nhat
                 int wKhungAnh = hienY
                     ? Math.Min(wNoiDung, this.Px(428))
                     : Math.Min(wNoiDung, this.Px(436));
@@ -468,7 +481,10 @@ namespace HealthClient.UIToiGian
             int tongCau = Math.Min(wNoiDung, szTim + gapTim + szCau.Width);
             int xCau = pad + Math.Max(0, (wNoiDung - tongCau) / 2);
             var vungCauAnToan = new Rectangle(xCau - this.Px(8), yCau - this.Px(4), tongCau + this.Px(16), hCau + this.Px(10));
-            HoaTietYTeNen.VeNenXacThucTrai(g, Width, Height, this.DpiScale(), vungCauAnToan);
+            if (laQuanTri)
+                HoaTietYTeNen.VeNenQuanTriTrai(g, Width, Height, this.DpiScale(), vungCauAnToan);
+            else
+                HoaTietYTeNen.VeNenXacThucTrai(g, Width, Height, this.DpiScale(), vungCauAnToan);
 
             if (hienY)
             {
@@ -506,11 +522,12 @@ namespace HealthClient.UIToiGian
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
 
-            LucideIcons.Draw(g, LucideIconKind.HeartPulse,
-                new RectangleF(xCau, yCau + (hCau - szTim) / 2f, szTim, szTim), AppTheme.Chinh, 1.85f);
+            Color mauCau = AppTheme.Chinh;
+            LucideIcons.Draw(g, laQuanTri ? LucideIconKind.ShieldCheck : LucideIconKind.HeartPulse,
+                new RectangleF(xCau, yCau + (hCau - szTim) / 2f, szTim, szTim), mauCau, 1.85f);
             TextRenderer.DrawText(g, CauBatBuoc, AppTheme.KhauHieuLon,
                 new Rectangle(xCau + szTim + gapTim, yCau, Math.Max(40, wNoiDung - (szTim + gapTim)), hCau),
-                AppTheme.Chinh,
+                mauCau,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
         }
     }
@@ -685,6 +702,45 @@ namespace HealthClient.UIToiGian
             VeSpriteLoLung(g, "motif_book.png", new RectangleF(18 * s, 24 * s, 52 * s, 40 * s), 0.32f, vungCam);
             VeSpriteLoLung(g, "motif_leaf.png", new RectangleF(w - 58 * s, h * 0.45f, 38 * s, 38 * s), 0.30f, vungCam);
             VeSpriteLoLung(g, "motif_firstaid.png", new RectangleF(18 * s, h * 0.44f, 48 * s, 36 * s), 0.28f, vungCam);
+        }
+
+        private static void VeVectorIconAnToan(Graphics g, LucideIconKind kind, RectangleF rect, Color lineColor, Color chipBg, params Rectangle[] vungCam)
+        {
+            if (rect.Width < 12 || rect.Height < 12) return;
+            foreach (var cam in vungCam)
+            {
+                if (!cam.IsEmpty && cam.IntersectsWith(Rectangle.Ceiling(rect)))
+                    return;
+            }
+            using var p = AppTheme.DuongBoGoc(rect, rect.Width * 0.28f);
+            using (var b = new SolidBrush(chipBg)) g.FillPath(b, p);
+            float pad = rect.Width * 0.22f;
+            LucideIcons.Draw(g, kind, new RectangleF(rect.X + pad, rect.Y + pad, rect.Width - pad * 2f, rect.Height - pad * 2f), lineColor, 1.85f);
+        }
+
+        public static void VeNenQuanTriTrai(Graphics g, int w, int h, float s, params Rectangle[] vungCam)
+        {
+            if (w < 220 || h < 260) return;
+            Color sky = Color.FromArgb(165, 196, 235);
+            VeLuoiCham(g, w - 58 * s, 22 * s, 3, 3, 10 * s, 2.2f * s, Alpha(sky, 95));
+            VeVectorIconAnToan(g, LucideIconKind.Lock, new RectangleF(18 * s, h - 60 * s, 34 * s, 34 * s), Alpha(sky, 165), Alpha(sky, 44), vungCam);
+            VeVectorIconAnToan(g, LucideIconKind.ShieldCheck, new RectangleF(w - 66 * s, h - 60 * s, 34 * s, 34 * s), Alpha(sky, 165), Alpha(sky, 44), vungCam);
+        }
+
+        public static void VeNenQuanTriPhai(Graphics g, int w, int h, float s, params Rectangle[] vungCam)
+        {
+            if (w < 280 || h < 260) return;
+            Color sky = Color.FromArgb(165, 196, 235);
+            Color skyBright = Color.FromArgb(130, 174, 230);
+            VeLuoiCham(g, 18 * s, 20 * s, 4, 3, 10 * s, 2.2f * s, Alpha(sky, 95));
+            VeLuoiCham(g, w - 66 * s, h - 46 * s, 4, 3, 10 * s, 2.2f * s, Alpha(skyBright, 95));
+
+            VeVectorIconAnToan(g, LucideIconKind.ShieldCheck, new RectangleF(w - 64 * s, 26 * s, 40 * s, 40 * s), Alpha(skyBright, 175), Alpha(sky, 46), vungCam);
+            VeVectorIconAnToan(g, LucideIconKind.Database, new RectangleF(w - 64 * s, h - 94 * s, 40 * s, 40 * s), Alpha(skyBright, 165), Alpha(sky, 46), vungCam);
+            VeVectorIconAnToan(g, LucideIconKind.KeyRound, new RectangleF(20 * s, h - 86 * s, 40 * s, 40 * s), Alpha(skyBright, 165), Alpha(sky, 46), vungCam);
+            VeVectorIconAnToan(g, LucideIconKind.UserCog, new RectangleF(20 * s, 26 * s, 40 * s, 40 * s), Alpha(skyBright, 175), Alpha(sky, 46), vungCam);
+            VeVectorIconAnToan(g, LucideIconKind.Monitor, new RectangleF(w - 62 * s, h * 0.45f, 38 * s, 38 * s), Alpha(skyBright, 160), Alpha(sky, 42), vungCam);
+            VeVectorIconAnToan(g, LucideIconKind.ClipboardList, new RectangleF(20 * s, h * 0.44f, 38 * s, 38 * s), Alpha(skyBright, 160), Alpha(sky, 42), vungCam);
         }
 
         private static void VeLuoiCham(Graphics g, float x0, float y0, int cols, int rows, float step, float d, Color c)

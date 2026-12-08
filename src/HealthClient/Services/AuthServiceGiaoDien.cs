@@ -24,10 +24,33 @@ namespace HealthClient.Services
             if (string.IsNullOrEmpty(ten) || string.IsNullOrEmpty(matKhau))
                 return new KetQuaXacThuc(MaKetQua.SaiThongTin, ThongBao: "Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.");
 
-            if (_taiKhoanPhien.TryGetValue(ten, out var daDangKy))
-                return new KetQuaXacThuc(MaKetQua.ThanhCong, HoTen: daDangKy.HoTen);
+            string vaiTro = XacDinhVaiTroOffline(ten);
+            int userId = vaiTro switch
+            {
+                "SystemAdmin" => 1,
+                "ContentAdmin" => 2,
+                _ => 10
+            };
 
-            return new KetQuaXacThuc(MaKetQua.ThanhCong, HoTen: ten);
+            if (_taiKhoanPhien.TryGetValue(ten, out var daDangKy))
+                return new KetQuaXacThuc(MaKetQua.ThanhCong, HoTen: daDangKy.HoTen, VaiTro: vaiTro, UserId: userId);
+
+            return new KetQuaXacThuc(MaKetQua.ThanhCong, HoTen: ten, VaiTro: vaiTro, UserId: userId);
+        }
+
+        private static string XacDinhVaiTroOffline(string ten)
+        {
+            if (ten.Equals("admin01", StringComparison.OrdinalIgnoreCase) ||
+                ten.Equals("sysadmin", StringComparison.OrdinalIgnoreCase) ||
+                ten.Equals("systemadmin", StringComparison.OrdinalIgnoreCase))
+                return "SystemAdmin";
+
+            if (ten.Equals("bacsi01", StringComparison.OrdinalIgnoreCase) ||
+                ten.Equals("admin_content", StringComparison.OrdinalIgnoreCase) ||
+                ten.Equals("bacsi", StringComparison.OrdinalIgnoreCase))
+                return "ContentAdmin";
+
+            return "User";
         }
 
         public async Task<KetQuaXacThuc> DangKyAsync(

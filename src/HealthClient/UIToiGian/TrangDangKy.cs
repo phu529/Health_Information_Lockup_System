@@ -14,7 +14,6 @@ namespace HealthClient.UIToiGian
     internal sealed class TrangDangKy : TrangXacThuc
     {
         private static readonly Regex RegexTenDangNhap = new(@"^[A-Za-z0-9_]{3,20}$");
-        private static readonly Regex RegexEmail = new(@"^[^@\s]+@[^@\s]+\.[^@\s]+$");
 
         private readonly FormField _hoTen = new();
         private readonly FormField _ten = new();
@@ -143,12 +142,13 @@ namespace HealthClient.UIToiGian
             {
                 _dongY.Font = AppTheme.ChuNho;
                 _dongY.ForeColor = AppTheme.ChuPhu;
-                _dongY.Text = "Bằng việc ấn tiếp tục, bạn xác nhận đã đọc và đồng ý với chính sách quyền riêng tư của chúng tôi";
-                _dongY.LienKet = new[] { "chính sách quyền riêng tư" };
-                _dongY.Size = new Size(w, this.Px(38));
-                _dongY.LienKetClick += _ =>
+                _dongY.Text = "Tôi xác nhận đã đọc và đồng ý với Điều khoản sử dụng và Chính sách quyền riêng tư của hệ thống";
+                _dongY.LienKet = new[] { "Điều khoản sử dụng", "Chính sách quyền riêng tư" };
+                _dongY.Size = new Size(w, this.Px(44));
+                _dongY.LienKetClick += lk =>
                 {
-                    using var dlg = new HopThoaiChinhSach();
+                    int tab = string.Equals(lk, "Điều khoản sử dụng", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+                    using var dlg = new HopThoaiChinhSach(tab);
                     dlg.ShowDialog(FindForm());
                 };
                 Cot.Controls.Add(_dongY);
@@ -198,9 +198,19 @@ namespace HealthClient.UIToiGian
 
                 // Uoc luong chieu cao chan trang co dinh (khong bao gio cuon theo khung nhap)
                 bool coLoiChung = _loiChung.Text.Length > 0;
+                int hLoi = 0;
+                if (coLoiChung)
+                {
+                    var szLoi = TextRenderer.MeasureText(
+                        _loiChung.Text,
+                        _loiChung.Font,
+                        new Size(Math.Max(120, w), 2000),
+                        TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix);
+                    hLoi = Math.Max(this.Px(24), szLoi.Height + this.Px(4));
+                }
                 int hChanCoDinh = this.Px(14);
                 if (AppTheme.YeuCauDongYDieuKhoan) hChanCoDinh += _dongY.Height + this.Px(10);
-                if (coLoiChung) hChanCoDinh += this.Px(22) + this.Px(6);
+                if (coLoiChung) hChanCoDinh += hLoi + this.Px(6);
                 hChanCoDinh += _nut.Height + this.Px(10);
                 if (_linkCtrl != null) hChanCoDinh += _linkCtrl.Height + this.Px(2);
 
@@ -254,7 +264,8 @@ namespace HealthClient.UIToiGian
                     y = _dongY.Bottom + this.Px(10);
                 }
                 _loiChung.Visible = coLoiChung;
-                _loiChung.Bounds = new Rectangle(0, y, w, coLoiChung ? this.Px(22) : 0);
+                _loiChung.TextAlign = ContentAlignment.TopLeft;
+                _loiChung.Bounds = new Rectangle(0, y, w, hLoi);
                 if (coLoiChung) y = _loiChung.Bottom + this.Px(6);
 
                 _nut.Location = new Point(0, y);
@@ -297,9 +308,9 @@ namespace HealthClient.UIToiGian
                 {
                     if (AppTheme.EmailBatBuoc) _email.Loi = "Vui lòng nhập email.";
                 }
-                else if (v.Length > 100 || !RegexEmail.IsMatch(v))
+                else if (!CauHinhCucBo.KiemTraEmailHopLe(v, out string loiEmail, choPhepNoiBo: false))
                 {
-                    _email.Loi = "Email phải có dạng ten@mien.com.";
+                    _email.Loi = loiEmail;
                 }
             }
             else if (f == _matKhau)
@@ -335,6 +346,11 @@ namespace HealthClient.UIToiGian
             if (AppTheme.EmailBatBuoc)
             {
                 loi = InputValidator.KiemTraDangKy(hoTen, ten, matKhau, xacNhan, email);
+                if (!loi.ContainsKey(InputValidator.Truong.Email) &&
+                    !CauHinhCucBo.KiemTraEmailHopLe(email, out string loiMailChuan, choPhepNoiBo: false))
+                {
+                    loi[InputValidator.Truong.Email] = loiMailChuan;
+                }
             }
             else
             {
@@ -349,8 +365,8 @@ namespace HealthClient.UIToiGian
                 else if (!RegexTenDangNhap.IsMatch(ten))
                     loi[InputValidator.Truong.TenDangNhap] = "Tên đăng nhập 3-20 ký tự: chữ không dấu, số, dấu _.";
 
-                if (email.Length > 0 && (email.Length > 100 || !RegexEmail.IsMatch(email)))
-                    loi[InputValidator.Truong.Email] = "Email phải có dạng ten@mien.com.";
+                if (email.Length > 0 && !CauHinhCucBo.KiemTraEmailHopLe(email, out string loiMailOpt, choPhepNoiBo: false))
+                    loi[InputValidator.Truong.Email] = loiMailOpt;
 
                 if (matKhau.Length == 0)
                     loi[InputValidator.Truong.MatKhau] = "Vui lòng nhập mật khẩu.";
@@ -409,7 +425,7 @@ namespace HealthClient.UIToiGian
 
             if (AppTheme.YeuCauDongYDieuKhoan && !_dongY.Checked)
             {
-                _loiChung.Text = "Vui lòng xác nhận chính sách quyền riêng tư trước khi tạo tài khoản.";
+                _loiChung.Text = "Vui lòng đồng ý với Điều khoản sử dụng và Chính sách quyền riêng tư.";
                 _dongY.Focus();
                 return;
             }
@@ -434,7 +450,16 @@ namespace HealthClient.UIToiGian
 
                     case MaKetQua.TenDaTonTai:
                         _ten.Loi = "Tên này đã có người dùng.";
+                        _vungNhap.ScrollControlIntoView(_ten);
                         _ten.Focus();
+                        break;
+
+                    case MaKetQua.EmailDaTonTai:
+                        _email.Loi = string.IsNullOrWhiteSpace(kq.ThongBao)
+                            ? "Email này đã gắn với tài khoản khác (mỗi tài khoản chỉ dùng 1 Email duy nhất để khôi phục mật khẩu OTP)."
+                            : kq.ThongBao;
+                        _vungNhap.ScrollControlIntoView(_email);
+                        _email.Focus();
                         break;
 
                     case MaKetQua.LoiKetNoi:
@@ -442,8 +467,18 @@ namespace HealthClient.UIToiGian
                         break;
 
                     default:
-                        _loiChung.Text = kq.ThongBao
+                        string tb = kq.ThongBao
                             ?? "Đã xảy ra lỗi không mong muốn. Vui lòng thử lại.";
+                        if (tb.Contains("email", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _email.Loi = "Email này đã gắn với tài khoản khác (mỗi tài khoản chỉ dùng 1 Email duy nhất để khôi phục mật khẩu OTP).";
+                            _vungNhap.ScrollControlIntoView(_email);
+                            _email.Focus();
+                        }
+                        else
+                        {
+                            _loiChung.Text = tb;
+                        }
                         break;
                 }
             }
