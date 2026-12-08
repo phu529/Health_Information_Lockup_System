@@ -114,8 +114,13 @@ internal sealed class AuthRequestHandler
         }
         catch (SqlException ex) when (ex.Number is 2601 or 2627)
         {
-            return RegisterResponse(ErrorCode.Conflict,
-                "Tên đăng nhập hoặc email đã được sử dụng.");
+            if (ex.Message.Contains("UX_Users_Email", StringComparison.OrdinalIgnoreCase))
+                return RegisterResponse(ErrorCode.Conflict, "Email đã được sử dụng.");
+
+            if (await _users.FindForLoginAsync(username) is not null)
+                return RegisterResponse(ErrorCode.Conflict, "Tên đăng nhập đã được sử dụng.");
+
+            return RegisterResponse(ErrorCode.Conflict, "Email đã được sử dụng.");
         }
 
         return RegisterResponse(
