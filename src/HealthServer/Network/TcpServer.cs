@@ -3,6 +3,9 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using HealthShared;
+using System.Net.Security;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 
 namespace HealthServer.Network;
 
@@ -12,12 +15,20 @@ internal sealed class TcpServer
     private readonly int _cong;
     private readonly RequestRouter _router;
     private readonly TimeSpan _thoiGianImLang;
+    private readonly X509Certificate2 _serverCert;
 
     private readonly ConcurrentDictionary<string, ClientSession> _phien = new();
     private static readonly SearchRequestHandler _searchHandler = new(new HealthRepository());
 
     public TcpServer(RequestRouter router, int? cong = null, IPAddress? diaChiNghe = null, TimeSpan? thoiGianImLang = null)
     {
+        //lấy đường dẫn tuyệt đối của file healserver.pfx
+        string certPath = Path.Combine(AppContext.BaseDirectory, "Certs", "healthserver.pfx");
+        if (!File.Exists(certPath))
+            throw new FileNotFoundException($"Không tìm thấy chứng chỉ TLS tại: {certPath}");
+
+        // Mở khóa file .pfx bằng mật khẩu và nạp cả Public Key lẫn Private Key vào biến _serverCert trên RAM
+        _serverCert = X509CertificateLoader.LoadPkcs12FromFile(certPath, "HealthServer@2026");
         _router = router;
         _cong = cong ?? ProtocolConstants.DefaultTcpPort;
         _diaChiNghe = diaChiNghe ?? IPAddress.Any;
@@ -58,6 +69,7 @@ internal sealed class TcpServer
             while (!token.IsCancellationRequested)
             {
                 TcpClient client = await listener.AcceptTcpClientAsync(token);
+
                 _ = PhucVuClientAsync(client, token);
             }
         }
@@ -79,7 +91,35 @@ internal sealed class TcpServer
         client.NoDelay = true;
         client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
 
-        var phien = new ClientSession(client);
+        //lấy luồng tcp thô của client và bọc SslStream
+        var sslStream = new SslStream(client.GetStream(), leaveInnerStreamOpen: false);
+        try
+        {
+            //tạo bộ đếm thời gian 10s 
+            using var handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
+            handshakeCts.CancelAfter(TimeSpan.FromSeconds(10));
+
+            //bắt tay bảo mật TLS để đồng bộ session key với client 
+            await sslStream.AuthenticateAsServerAsync(
+                new SslServerAuthenticationOptions
+                {
+                    ServerCertificate = _serverCert,        //cung cấp chứng chỉ (chứa public key và private key)
+                    ClientCertificateRequired = false,      //không yêu cầu client có chứng chỉ riêng 
+                    EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                    CertificateRevocationCheckMode = X509RevocationMode.NoCheck         //không thu hồi chứng chỉ online vì là chứng chỉ từ ký 
+                },
+                handshakeCts.Token);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"{Gio()} [TLS] Handshake thất bại từ {client.Client.RemoteEndPoint}: {ex.Message}");
+            await sslStream.DisposeAsync();     //giải phóng bộ nhớ luồng TLS 
+            client.Dispose();
+            return;
+        }
+
+        //bắt tay thành công: khởi tạo phiên làm việc và truyền luồng đã mã hóa vào
+        var phien = new ClientSession(client, sslStream);
         _phien[phien.Id] = phien;
         Console.WriteLine($"{Gio()} [TCP] + {phien.Id} nối từ {phien.DiaChiClient} (đang nối: {_phien.Count})");
 

@@ -47,3 +47,5 @@ public sealed record AuthSuccessPayload(
     string HoTen,
     string VaiTro = "User",
     int UserId = 0);
+
+

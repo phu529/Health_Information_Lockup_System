@@ -2,6 +2,8 @@
 using System.Net.Sockets;
 using System.Text.Json;
 using HealthShared;
+using System.Net.Security;
+using System.Security.Authentication;
 
 namespace HealthClient.Network;
 
@@ -51,7 +53,7 @@ public sealed class TcpClientHelper : IDisposable
     // Một kết nối = socket + luồng + bộ đọc LF + token dừng vòng đọc + bảng yêu cầu đang chờ phản hồi.
     // Bảng chờ nằm TRONG kết nối để kết nối cũ chết không làm hỏng yêu cầu của kết nối mới.
     private sealed record KetNoi(
-        TcpClient Client, NetworkStream Luong, LfFrameReader DocLf, CancellationTokenSource DungDoc,
+        TcpClient Client, Stream Luong, LfFrameReader DocLf, CancellationTokenSource DungDoc,
         ConcurrentDictionary<string, TaskCompletionSource<BaseResponse>> DangCho);
 
     private KetNoi? _ketNoi;
@@ -209,10 +211,46 @@ public sealed class TcpClientHelper : IDisposable
                 client.Dispose();
                 throw;   // SocketException: Server chưa chạy, sai địa chỉ, tường lửa chặn...
             }
+            SslStream luong;
+            try
+            {
+                // Tạo nguồn hủy liên kết với token gốc của người gọi (để nếu app đóng thì hủy ngay)
+                using var hanTls = CancellationTokenSource.CreateLinkedTokenSource(token);
+                //thiết lập thời gian tối đa cho bắt tay TLS 
+                hanTls.CancelAfter(TimeSpan.FromSeconds(ProtocolConstants.ClientConnectTimeoutSeconds));
 
-            var luong = client.GetStream();
+                // Khởi tạo lớp bọc bảo mật SslStream bao bên ngoài luồng TCP thô của client
+                luong = new SslStream(
+                    client.GetStream(),
+                    leaveInnerStreamOpen: false,    //khi đóng sslstream thì đóng luôn networkstream bên trong 
+                    userCertificateValidationCallback: (_, _, _, _) => true);    //bỏ qua kiểm tra chữ ký chứng chỉ
+
+                //bắt đầu bắt tay TLS để đồng bộ session key 
+                await luong.AuthenticateAsClientAsync(
+                    new SslClientAuthenticationOptions
+                    {
+                        // Tên định danh máy chủ mục tiêu (khớp với tên CN trong chứng chỉ self-signed của Server)
+                        TargetHost = "localhost",
+                        EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
+                    },
+                    hanTls.Token);
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                client.Dispose();
+                throw new TimeoutException("Hết thời gian bắt tay bảo mật TLS với Server.");
+            }
+            catch
+            {
+                client.Dispose();
+                throw;
+            }
+
+            // Đóng gói socket, luồng mã hóa SslStream, bộ đọc dòng LF và bảng chờ phản hồi vào đối tượng KetNoi
             var ketNoi = new KetNoi(client, luong, new LfFrameReader(luong), new CancellationTokenSource(),
                 new ConcurrentDictionary<string, TaskCompletionSource<BaseResponse>>());
+
+            // Lưu kết nối vừa thiết lập thành công vào biến dùng chung _ketNoi cho toàn bộ ứng dụng
             _ketNoi = ketNoi;
 
             // Vòng đọc nền: chạy suốt đời kết nối, không chặn giao diện, không cần Invoke.
@@ -273,9 +311,13 @@ public sealed class TcpClientHelper : IDisposable
         if (Interlocked.CompareExchange(ref _ketNoi, null, ketNoi) != ketNoi) return;
 
         ketNoi.DungDoc.Cancel();
+        try 
+        { 
+            ketNoi.Luong.Dispose(); 
+        } 
+        catch { }
         ketNoi.Client.Dispose();
         ketNoi.DungDoc.Dispose();
-
         // Đánh thức mọi yêu cầu đang chờ phản hồi của kết nối đã chết.
         foreach (var (id, cho) in ketNoi.DangCho)
             if (ketNoi.DangCho.TryRemove(id, out _))

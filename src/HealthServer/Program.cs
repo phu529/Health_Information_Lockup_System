@@ -164,6 +164,8 @@ namespace HealthServer
                 passwordResetService));
             UserProfileHistoryRoutes.Register(router, serverRepository);
 
+            var adminContentRepo = new AdminContentRepository(dbHelper);
+            AdminContentRoutes.Register(router, adminContentRepo);
             // 2) Server TCP cổng 5000: mỗi client một tác vụ riêng, giữ kết nối mở.
             var tcpTask = tcpServer.StartAsync(shutdown.Token);
 

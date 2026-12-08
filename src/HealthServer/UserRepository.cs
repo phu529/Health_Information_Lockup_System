@@ -5,17 +5,20 @@ using Microsoft.Data.SqlClient;
 
 namespace HealthServer;
 
-public sealed class LoginUser
-{
-    public int UserId { get; init; }
-    public string Username { get; init; } = string.Empty;
-    public string PasswordHash { get; init; } = string.Empty;
-    public string Salt { get; init; } = string.Empty;
-    public int Iterations { get; init; }
-    public int FailedAttempts { get; init; }
-    public DateTime? LockedUntil { get; init; }
-    public bool IsActive { get; init; }
-}
+public sealed record LoginUser(
+    int UserId,
+    string PasswordHash,
+    string Salt,
+    int Iterations,
+    bool IsActive,
+    DateTime? LockedUntil,
+    string Role);
+
+internal sealed record AccountProfile(
+    int UserId,
+    string Username,
+    string FullName,
+    string? Email);
 
 public sealed class UserProfile
 {
@@ -89,14 +92,13 @@ public sealed class UserRepository
 
         const string sql = """
             SELECT TOP 1
-                UserID,
-                TenDangNhap,
+                UserID, 
                 MatKhauBam,
                 Salt,
                 SoVongLap,
-                SoLanSai,
+                IsActive,
                 KhoaDenNgay,
-                IsActive
+                COALESCE(VaiTro, 'User') AS VaiTro
             FROM dbo.Users
             WHERE TenDangNhap = @TenDangNhap;
             """;
@@ -109,17 +111,14 @@ public sealed class UserRepository
         await using var reader = await cmd.ExecuteReaderAsync();
         if (!await reader.ReadAsync()) return null;
 
-        return new LoginUser
-        {
-            UserId = reader.GetInt32(0),
-            Username = reader.GetString(1),
-            PasswordHash = reader.GetString(2),
-            Salt = reader.GetString(3),
-            Iterations = reader.GetInt32(4),
-            FailedAttempts = reader.IsDBNull(5) ? 0 : reader.GetInt32(5),
-            LockedUntil = reader.IsDBNull(6) ? null : reader.GetDateTime(6),
-            IsActive = reader.GetBoolean(7)
-        };
+        return new LoginUser(
+            reader.GetInt32(0),
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.GetInt32(3),
+            reader.GetBoolean(4),
+            reader.IsDBNull(5) ? null : reader.GetDateTime(5),
+            reader.GetString(6));
     }
 
     public async Task<bool> RecordLoginResultAsync(int userId, bool success)
@@ -293,7 +292,6 @@ public sealed class UserRepository
         return await cmd.ExecuteNonQueryAsync() > 0;
     }
 
-
     /// <summary>
     /// Cập nhật họ tên người dùng (giữ nguyên Email hiện tại).
     /// </summary>
@@ -323,7 +321,7 @@ public sealed class UserRepository
         await conn.OpenAsync();
         return await cmd.ExecuteNonQueryAsync() > 0;
     }
-    
+
     #endregion
 
     #region Hồ sơ y tế đầy đủ (UserProfileHistoryRoutes)
