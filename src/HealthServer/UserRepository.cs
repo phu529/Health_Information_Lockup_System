@@ -1,187 +1,236 @@
-using Microsoft.VisualBasic;
 using System.Data;
+using System.Text;
+using HealthShared;
+using Microsoft.Data.SqlClient;
 
 namespace HealthServer;
 
-internal sealed record LoginUser(
-    int UserId,
-    string PasswordHash,
-    string Salt,
-    int Iterations,
-    bool IsActive,
-    DateTime? LockedUntil);
-
-internal sealed record AccountProfile(
-    int UserId,
-    string Username,
-    string FullName,
-    string? Email);
-
-internal sealed class UserRepository
+public sealed class LoginUser
 {
-    private readonly DatabaseHelper _database;
+    public int UserId { get; init; }
+    public string Username { get; init; } = string.Empty;
+    public string PasswordHash { get; init; } = string.Empty;
+    public string Salt { get; init; } = string.Empty;
+    public int Iterations { get; init; }
+    public int FailedAttempts { get; init; }
+    public DateTime? LockedUntil { get; init; }
+    public bool IsActive { get; init; }
+}
 
-    public UserRepository(DatabaseHelper database)
+public sealed class UserProfile
+{
+    public int UserId { get; set; }
+    public string Username { get; set; } = string.Empty;
+    public string FullName { get; set; } = string.Empty;
+    public string Email { get; set; } = string.Empty;
+    public string Role { get; set; } = "User"; // Đọc từ cột VaiTro
+    public bool IsActive { get; set; } = true;
+}
+
+public sealed class FullUserProfile
+{
+    public int UserId { get; set; }
+    public string TenDangNhap { get; set; } = string.Empty;
+    public string HoTen { get; set; } = string.Empty;
+    public string? Email { get; set; }
+    public string VaiTro { get; set; } = "User";
+    public string Role { get; set; } = "User";
+    public DateTime? NgaySinh { get; set; }
+    public string? GioiTinh { get; set; }
+    public decimal? ChieuCaoCm { get; set; }
+    public decimal? CanNangKg { get; set; }
+    public string? DiUng { get; set; }
+    public string? BenhNen { get; set; }
+    public string? GhiChu { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+public sealed class SearchHistoryItem
+{
+    public long SearchHistoryId { get; set; }
+    public int UserId { get; set; }
+    public string TuKhoa { get; set; } = string.Empty;
+    public int? DiseaseId { get; set; }
+    public string? TenBenh { get; set; }
+    public int SoKetQua { get; set; }
+    public DateTime ThoiGianTraCuu { get; set; }
+}
+
+public sealed class UserRepository
+{
+    private const int MaxFailedAttempts = 5;
+    private const int LockoutMinutes = 15;
+
+    private readonly Func<SqlConnection> _connectionFactory;
+
+    public UserRepository() : this(new DatabaseHelper())
     {
-        _database = database;
     }
 
-    private static string NormalizeAndValidateEmail(string? email)
+    internal UserRepository(DatabaseHelper database)
     {
-        if (string.IsNullOrWhiteSpace(email))
-        {
-            throw new ArgumentException("Email là bắt buộc.", nameof(email));
-        }
-
-        string normalized = email.Trim().ToLowerInvariant();
-        if (normalized.Length > 100)
-        {
-            throw new ArgumentException("Email tối đa 100 ký tự.", nameof(email));
-        }
-
-        return normalized;
+        ArgumentNullException.ThrowIfNull(database);
+        _connectionFactory = database.CreateConnection;
     }
+
+    public UserRepository(string connectionString)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new ArgumentException("Connection string không được để trống.", nameof(connectionString));
+
+        _connectionFactory = () => new SqlConnection(connectionString);
+    }
+
+    #region Xác thực & Tài khoản cơ bản
 
     public async Task<LoginUser?> FindForLoginAsync(string username)
     {
-        if (string.IsNullOrWhiteSpace(username) || username.Length > 50)
-            return null;
+        if (string.IsNullOrWhiteSpace(username)) return null;
 
-        await using var connection = _database.CreateConnection();
-        using var command = connection.CreateCommand();
-
-        command.CommandText = """
-            SELECT UserID, MatKhauBam, Salt, SoVongLap, IsActive, KhoaDenNgay
+        const string sql = """
+            SELECT TOP 1
+                UserID,
+                TenDangNhap,
+                MatKhauBam,
+                Salt,
+                SoVongLap,
+                SoLanSai,
+                KhoaDenNgay,
+                IsActive
             FROM dbo.Users
             WHERE TenDangNhap = @TenDangNhap;
             """;
 
-        command.Parameters.Add("@TenDangNhap", SqlDbType.NVarChar, 50).Value = username;
+        await using var conn = _connectionFactory();
+        await using var cmd = new SqlCommand(sql, conn);
+        cmd.Parameters.Add("@TenDangNhap", SqlDbType.NVarChar, 100).Value = NormalizeNfc(username);
 
-        await connection.OpenAsync();
-        await using var reader = await command.ExecuteReaderAsync();
+        await conn.OpenAsync();
+        await using var reader = await cmd.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) return null;
 
-        if (!await reader.ReadAsync())
-            return null;
-
-        return new LoginUser(
-            reader.GetInt32(0),
-            reader.GetString(1),
-            reader.GetString(2),
-            reader.GetInt32(3),
-            reader.GetBoolean(4),
-            reader.IsDBNull(5) ? null : reader.GetDateTime(5));
+        return new LoginUser
+        {
+            UserId = reader.GetInt32(0),
+            Username = reader.GetString(1),
+            PasswordHash = reader.GetString(2),
+            Salt = reader.GetString(3),
+            Iterations = reader.GetInt32(4),
+            FailedAttempts = reader.IsDBNull(5) ? 0 : reader.GetInt32(5),
+            LockedUntil = reader.IsDBNull(6) ? null : reader.GetDateTime(6),
+            IsActive = reader.GetBoolean(7)
+        };
     }
 
-    public async Task<bool> EmailExistsAsync(string? email)
+    public async Task<bool> RecordLoginResultAsync(int userId, bool success)
     {
-        if (string.IsNullOrWhiteSpace(email))
+        await using var conn = _connectionFactory();
+        await conn.OpenAsync();
+
+        if (success)
+        {
+            const string resetSql = """
+                UPDATE dbo.Users
+                SET SoLanSai = 0,
+                    KhoaDenNgay = NULL
+                WHERE UserID = @UserID AND IsActive = 1;
+                """;
+
+            await using var cmd = new SqlCommand(resetSql, conn);
+            cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+            return await cmd.ExecuteNonQueryAsync() > 0;
+        }
+        else
+        {
+            const string failSql = """
+                UPDATE dbo.Users
+                SET SoLanSai = SoLanSai + 1,
+                    KhoaDenNgay = CASE
+                        WHEN SoLanSai + 1 >= @MaxFailedAttempts
+                            THEN DATEADD(MINUTE, @LockoutMinutes, SYSUTCDATETIME())
+                        ELSE KhoaDenNgay
+                    END
+                WHERE UserID = @UserID AND IsActive = 1;
+                """;
+
+            await using var cmd = new SqlCommand(failSql, conn);
+            cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+            cmd.Parameters.Add("@MaxFailedAttempts", SqlDbType.Int).Value = MaxFailedAttempts;
+            cmd.Parameters.Add("@LockoutMinutes", SqlDbType.Int).Value = LockoutMinutes;
+            await cmd.ExecuteNonQueryAsync();
             return false;
+        }
+    }
 
-        string normalized = email.Trim().ToLowerInvariant();
-        if (normalized.Length > 100)
-            return false;
-
-        await using var connection = _database.CreateConnection();
-        using var command = connection.CreateCommand();
-
-        command.CommandText = """
-            SELECT TOP (1) 1
+    /// <summary>
+    /// Đọc hồ sơ người dùng theo UserID, bao gồm cột VaiTro ánh xạ sang Role.
+    /// </summary>
+    public async Task<UserProfile?> GetProfileAsync(int userId)
+    {
+        const string sql = """
+            SELECT TOP 1
+                UserID,
+                TenDangNhap,
+                HoTen,
+                Email,
+                VaiTro,
+                IsActive
             FROM dbo.Users
-            WHERE Email = @Email;
+            WHERE UserID = @UserID;
             """;
 
-        command.Parameters.Add("@Email", SqlDbType.NVarChar, 100).Value = normalized;
+        await using var conn = _connectionFactory();
+        await using var cmd = new SqlCommand(sql, conn);
+        cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
 
-        await connection.OpenAsync();
-        return await command.ExecuteScalarAsync() is not null;
+        await conn.OpenAsync();
+        await using var reader = await cmd.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) return null;
+
+        return new UserProfile
+        {
+            UserId = reader.GetInt32(0),
+            Username = reader.GetString(1),
+            FullName = reader.IsDBNull(2) ? string.Empty : reader.GetString(2),
+            Email = reader.IsDBNull(3) ? string.Empty : reader.GetString(3),
+            Role = reader.IsDBNull(4) ? "User" : reader.GetString(4),
+            IsActive = reader.GetBoolean(5)
+        };
     }
 
-    public async Task<AccountProfile?> FindActiveProfileByEmailAsync(string? email)
+    public async Task<UserProfile?> FindActiveProfileByEmailAsync(string email)
     {
-        if (string.IsNullOrWhiteSpace(email))
-            return null;
+        if (string.IsNullOrWhiteSpace(email)) return null;
 
-        string normalized = email.Trim().ToLowerInvariant();
-        if (normalized.Length > 100)
-            return null;
-
-        await using var connection = _database.CreateConnection();
-        using var command = connection.CreateCommand();
-
-        command.CommandText = """
-            SELECT UserID, TenDangNhap, HoTen, Email
+        const string sql = """
+            SELECT TOP 1
+                UserID,
+                TenDangNhap,
+                HoTen,
+                Email,
+                VaiTro,
+                IsActive
             FROM dbo.Users
             WHERE Email = @Email AND IsActive = 1;
             """;
 
-        command.Parameters.Add("@Email", SqlDbType.NVarChar, 100).Value = normalized;
+        await using var conn = _connectionFactory();
+        await using var cmd = new SqlCommand(sql, conn);
+        cmd.Parameters.Add("@Email", SqlDbType.NVarChar, 254).Value = NormalizeNfc(email);
 
-        await connection.OpenAsync();
-        await using var reader = await command.ExecuteReaderAsync();
+        await conn.OpenAsync();
+        await using var reader = await cmd.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) return null;
 
-        if (!await reader.ReadAsync())
-            return null;
-
-        return new AccountProfile(
-            reader.GetInt32(0),
-            reader.GetString(1),
-            reader.GetString(2),
-            reader.IsDBNull(3) ? null : reader.GetString(3));
-    }
-
-    public async Task<AccountProfile?> GetProfileAsync(int userId)
-    {
-        await using var connection = _database.CreateConnection();
-        using var command = connection.CreateCommand();
-
-        command.CommandText = """
-            SELECT UserID, TenDangNhap, HoTen, Email
-            FROM dbo.Users
-            WHERE UserID = @UserID;
-            """;
-
-        command.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
-
-        await connection.OpenAsync();
-        await using var reader = await command.ExecuteReaderAsync();
-
-        if (!await reader.ReadAsync())
-            return null;
-
-        return new AccountProfile(
-            reader.GetInt32(0),
-            reader.GetString(1),
-            reader.GetString(2),
-            reader.IsDBNull(3) ? null : reader.GetString(3));
-    }
-
-    public async Task<bool> UpdateProfileAsync(int userId, string fullName, string? email)
-    {
-        if (string.IsNullOrWhiteSpace(fullName) || fullName.Length > 100)
+        return new UserProfile
         {
-            throw new ArgumentException("Họ tên phải có trên 1 ký tự.", nameof(fullName));
-        }
-
-        string normalizedEmail = NormalizeAndValidateEmail(email);
-
-        await using var connection = _database.CreateConnection();
-        using var command = connection.CreateCommand();
-
-        command.CommandText = """
-            UPDATE dbo.Users
-            SET HoTen = @FullName, Email = @Email
-            WHERE UserID = @UserID;
-            """;
-
-        command.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
-        command.Parameters.Add("@FullName", SqlDbType.NVarChar, 100).Value = fullName;
-        command.Parameters.Add("@Email", SqlDbType.NVarChar, 100).Value = normalizedEmail;
-
-        await connection.OpenAsync();
-
-        int affectedRows = await command.ExecuteNonQueryAsync();
-        return affectedRows == 1;
+            UserId = reader.GetInt32(0),
+            Username = reader.GetString(1),
+            FullName = reader.IsDBNull(2) ? string.Empty : reader.GetString(2),
+            Email = reader.IsDBNull(3) ? string.Empty : reader.GetString(3),
+            Role = reader.IsDBNull(4) ? "User" : reader.GetString(4),
+            IsActive = reader.GetBoolean(5)
+        };
     }
 
     public async Task<int> CreateUserAsync(
@@ -189,121 +238,177 @@ internal sealed class UserRepository
         string passwordHash,
         string salt,
         string fullName,
-        string? email)
+        string email,
+        string role = "User",
+        int iterations = MatKhau.VONG_LAP_MAC_DINH)
     {
-        string normalizedEmail = NormalizeAndValidateEmail(email);
-
-        await using var connection = _database.CreateConnection();
-        using var command = connection.CreateCommand();
-
-        command.CommandText = """
-            INSERT INTO dbo.Users (TenDangNhap, MatKhauBam, Salt, HoTen, Email)
+        const string sql = """
+            INSERT INTO dbo.Users
+                (TenDangNhap, MatKhauBam, Salt, SoVongLap, HoTen, Email, VaiTro, IsActive)
             OUTPUT INSERTED.UserID
-            VALUES (@Username, @PasswordHash, @Salt, @FullName, @Email);
+            VALUES
+                (@TenDangNhap, @MatKhauBam, @Salt, @SoVongLap, @HoTen, @Email, @VaiTro, 1);
             """;
 
-        command.Parameters.Add("@Username", SqlDbType.NVarChar, 50).Value = username;
-        command.Parameters.Add("@PasswordHash", SqlDbType.NVarChar, 64).Value = passwordHash;
-        command.Parameters.Add("@Salt", SqlDbType.NVarChar, 32).Value = salt;
-        command.Parameters.Add("@FullName", SqlDbType.NVarChar, 100).Value = fullName;
-        command.Parameters.Add("@Email", SqlDbType.NVarChar, 100).Value = normalizedEmail;
+        await using var conn = _connectionFactory();
+        await using var cmd = new SqlCommand(sql, conn);
 
-        await connection.OpenAsync();
+        cmd.Parameters.Add("@TenDangNhap", SqlDbType.NVarChar, 100).Value = NormalizeNfc(username);
+        cmd.Parameters.Add("@MatKhauBam", SqlDbType.NVarChar, 64).Value = passwordHash;
+        cmd.Parameters.Add("@Salt", SqlDbType.NVarChar, 32).Value = salt;
+        cmd.Parameters.Add("@SoVongLap", SqlDbType.Int).Value = iterations;
+        cmd.Parameters.Add("@HoTen", SqlDbType.NVarChar, 100).Value = NormalizeNfc(fullName);
+        cmd.Parameters.Add("@Email", SqlDbType.NVarChar, 254).Value = NormalizeNfc(email);
+        cmd.Parameters.Add("@VaiTro", SqlDbType.NVarChar, 30).Value = NormalizeNfc(role);
 
-        return (int)(await command.ExecuteScalarAsync()
-            ?? throw new InvalidOperationException("Không nhận được UserID sau khi đăng ký."));
-    }
-
-    public async Task<bool> RecordLoginResultAsync(int userId, bool passwordValid)
-    {
-        await using var connection = _database.CreateConnection();
-        using var command = connection.CreateCommand();
-
-        command.CommandText = "dbo.usp_RecordLoginResult";
-        command.CommandType = CommandType.StoredProcedure;
-
-        command.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
-        command.Parameters.Add("@PasswordValid", SqlDbType.Bit).Value = passwordValid;
-
-        await connection.OpenAsync();
-
-        var result = await command.ExecuteScalarAsync();
-        return result is true;
+        await conn.OpenAsync();
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync());
     }
 
     public async Task<bool> UpdatePasswordAsync(
-        int userId, string passwordHash, string salt, int iterations)
+        int userId,
+        string passwordHash,
+        string salt,
+        int iterations)
     {
-        await using var connection = _database.CreateConnection();
-        using var command = connection.CreateCommand();
-
-        command.CommandText = """
+        const string sql = """
             UPDATE dbo.Users
-            SET MatKhauBam = @PasswordHash, Salt = @Salt, SoVongLap = @Iterations
-            WHERE UserID = @UserID;
+            SET MatKhauBam = @MatKhauBam,
+                Salt = @Salt,
+                SoVongLap = @SoVongLap,
+                SoLanSai = 0,
+                KhoaDenNgay = NULL
+            WHERE UserID = @UserID AND IsActive = 1;
             """;
 
-        command.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
-        command.Parameters.Add("@PasswordHash", SqlDbType.NVarChar, 64).Value = passwordHash;
-        command.Parameters.Add("@Salt", SqlDbType.NVarChar, 32).Value = salt;
-        command.Parameters.Add("@Iterations", SqlDbType.Int).Value = iterations;
+        await using var conn = _connectionFactory();
+        await using var cmd = new SqlCommand(sql, conn);
 
-        await connection.OpenAsync();
-        return await command.ExecuteNonQueryAsync() == 1;
+        cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+        cmd.Parameters.Add("@MatKhauBam", SqlDbType.NVarChar, 64).Value = passwordHash;
+        cmd.Parameters.Add("@Salt", SqlDbType.NVarChar, 32).Value = salt;
+        cmd.Parameters.Add("@SoVongLap", SqlDbType.Int).Value = iterations;
+
+        await conn.OpenAsync();
+        return await cmd.ExecuteNonQueryAsync() > 0;
     }
 
-    public async Task<int> CleanupOldPasswordResetRequestsAsync()
-    {
-        await using var connection = _database.CreateConnection();
-        using var command = connection.CreateCommand();
 
-        command.CommandText = """
-            DELETE FROM dbo.PasswordResetRequests
-            WHERE CreatedAt < DATEADD(DAY, -7, SYSUTCDATETIME());
+    /// <summary>
+    /// Cập nhật họ tên người dùng (giữ nguyên Email hiện tại).
+    /// </summary>
+    public Task<bool> UpdateProfileAsync(int userId, string fullName) =>
+        UpdateProfileAsync(userId, fullName, null);
+
+    /// <summary>
+    /// Cập nhật họ tên và email của người dùng (100% SqlParameter, chuẩn hóa Unicode NFC).
+    /// </summary>
+    public async Task<bool> UpdateProfileAsync(int userId, string fullName, string? email)
+    {
+        const string sql = """
+            UPDATE dbo.Users
+            SET HoTen = @HoTen,
+                Email = COALESCE(@Email, Email)
+            WHERE UserID = @UserID AND IsActive = 1;
             """;
 
-        await connection.OpenAsync();
-        return await command.ExecuteNonQueryAsync();
+        await using var conn = _connectionFactory();
+        await using var cmd = new SqlCommand(sql, conn);
+
+        cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+        cmd.Parameters.Add("@HoTen", SqlDbType.NVarChar, 100).Value = NormalizeNfc(fullName);
+        cmd.Parameters.Add("@Email", SqlDbType.NVarChar, 254).Value =
+            string.IsNullOrWhiteSpace(email) ? DBNull.Value : NormalizeNfc(email);
+
+        await conn.OpenAsync();
+        return await cmd.ExecuteNonQueryAsync() > 0;
     }
+    
+    #endregion
 
-    public async Task<HealthShared.UserProfilePayload?> GetFullProfileAsync(int userId)
+    #region Hồ sơ y tế đầy đủ (UserProfileHistoryRoutes)
+
+    public async Task<FullUserProfile?> GetFullProfileAsync(int userId)
     {
-        await using var connection = _database.CreateConnection();
-        using var command = connection.CreateCommand();
-
-        command.CommandText = """
-            SELECT u.UserID, u.TenDangNhap, u.HoTen, u.Email,
-                   hp.NgaySinh, hp.GioiTinh, hp.ChieuCaoCm, hp.CanNangKg,
-                   hp.DiUng, hp.BenhNen, hp.GhiChu, hp.NgayCapNhat
+        const string sql = """
+            SELECT TOP 1
+                u.UserID,
+                u.TenDangNhap,
+                u.HoTen,
+                u.Email,
+                u.VaiTro,
+                p.NgaySinh,
+                p.GioiTinh,
+                p.ChieuCaoCm,
+                p.CanNangKg,
+                p.DiUng,
+                p.BenhNen,
+                p.GhiChu,
+                u.IsActive
             FROM dbo.Users u
-            LEFT JOIN dbo.HealthProfiles hp ON u.UserID = hp.UserID
+            LEFT JOIN dbo.UserProfiles p ON p.UserID = u.UserID
             WHERE u.UserID = @UserID;
             """;
 
-        command.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+        await using var conn = _connectionFactory();
+        await using var cmd = new SqlCommand(sql, conn);
+        cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
 
-        await connection.OpenAsync();
-        await using var reader = await command.ExecuteReaderAsync();
+        await conn.OpenAsync();
+        await using var reader = await cmd.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) return null;
 
-        if (!await reader.ReadAsync())
-            return null;
+        string role = reader.IsDBNull(4) ? "User" : reader.GetString(4);
 
-        return new HealthShared.UserProfilePayload(
-            UserId: reader.GetInt32(0),
-            TenDangNhap: reader.GetString(1),
-            HoTen: reader.GetString(2),
-            Email: reader.IsDBNull(3) ? null : reader.GetString(3),
-            NgaySinh: reader.IsDBNull(4) ? null : reader.GetDateTime(4),
-            GioiTinh: reader.IsDBNull(5) ? null : reader.GetString(5),
-            ChieuCaoCm: reader.IsDBNull(6) ? null : reader.GetDecimal(6),
-            CanNangKg: reader.IsDBNull(7) ? null : reader.GetDecimal(7),
-            DiUng: reader.IsDBNull(8) ? null : reader.GetString(8),
-            BenhNen: reader.IsDBNull(9) ? null : reader.GetString(9),
-            GhiChu: reader.IsDBNull(10) ? null : reader.GetString(10),
-            NgayCapNhat: reader.IsDBNull(11) ? null : reader.GetDateTime(11));
+        return new FullUserProfile
+        {
+            UserId = reader.GetInt32(0),
+            TenDangNhap = reader.GetString(1),
+            HoTen = reader.IsDBNull(2) ? string.Empty : reader.GetString(2),
+            Email = reader.IsDBNull(3) ? null : reader.GetString(3),
+            VaiTro = role,
+            Role = role,
+            NgaySinh = reader.IsDBNull(5) ? null : reader.GetDateTime(5),
+            GioiTinh = reader.IsDBNull(6) ? null : reader.GetString(6),
+            ChieuCaoCm = reader.IsDBNull(7) ? null : Convert.ToDecimal(reader.GetValue(7)),
+            CanNangKg = reader.IsDBNull(8) ? null : Convert.ToDecimal(reader.GetValue(8)),
+            DiUng = reader.IsDBNull(9) ? null : reader.GetString(9),
+            BenhNen = reader.IsDBNull(10) ? null : reader.GetString(10),
+            GhiChu = reader.IsDBNull(11) ? null : reader.GetString(11),
+            IsActive = reader.GetBoolean(12)
+        };
     }
 
-    public async Task<bool> UpsertFullProfileAsync(
+    // Các overload dưới đây bảo đảm khớp kiểu dù UpdateProfilePayload dùng DateTime?/DateOnly? hay decimal?/double?
+    public Task<bool> UpsertFullProfileAsync(
+        int userId, string fullName, string? email, DateTime? ngaySinh, string? gioiTinh,
+        decimal? chieuCaoCm, decimal? canNangKg, string? diUng, string? benhNen, string? ghiChu) =>
+        UpsertFullProfileCoreAsync(userId, fullName, email, ngaySinh, gioiTinh, chieuCaoCm, canNangKg, diUng, benhNen, ghiChu);
+
+    public Task<bool> UpsertFullProfileAsync(
+        int userId, string fullName, string? email, DateOnly? ngaySinh, string? gioiTinh,
+        decimal? chieuCaoCm, decimal? canNangKg, string? diUng, string? benhNen, string? ghiChu) =>
+        UpsertFullProfileCoreAsync(userId, fullName, email, ngaySinh?.ToDateTime(TimeOnly.MinValue), gioiTinh, chieuCaoCm, canNangKg, diUng, benhNen, ghiChu);
+
+    public Task<bool> UpsertFullProfileAsync(
+        int userId, string fullName, string? email, DateTime? ngaySinh, string? gioiTinh,
+        double? chieuCaoCm, double? canNangKg, string? diUng, string? benhNen, string? ghiChu) =>
+        UpsertFullProfileCoreAsync(
+            userId, fullName, email, ngaySinh, gioiTinh,
+            chieuCaoCm.HasValue ? Convert.ToDecimal(chieuCaoCm.Value) : null,
+            canNangKg.HasValue ? Convert.ToDecimal(canNangKg.Value) : null,
+            diUng, benhNen, ghiChu);
+
+    public Task<bool> UpsertFullProfileAsync(
+        int userId, string fullName, string? email, DateOnly? ngaySinh, string? gioiTinh,
+        double? chieuCaoCm, double? canNangKg, string? diUng, string? benhNen, string? ghiChu) =>
+        UpsertFullProfileCoreAsync(
+            userId, fullName, email, ngaySinh?.ToDateTime(TimeOnly.MinValue), gioiTinh,
+            chieuCaoCm.HasValue ? Convert.ToDecimal(chieuCaoCm.Value) : null,
+            canNangKg.HasValue ? Convert.ToDecimal(canNangKg.Value) : null,
+            diUng, benhNen, ghiChu);
+
+    private async Task<bool> UpsertFullProfileCoreAsync(
         int userId,
         string fullName,
         string? email,
@@ -315,39 +420,37 @@ internal sealed class UserRepository
         string? benhNen,
         string? ghiChu)
     {
-        string normalizedEmail = NormalizeAndValidateEmail(email);
+        await using var conn = _connectionFactory();
+        await conn.OpenAsync();
+        await using var tran = (SqlTransaction)await conn.BeginTransactionAsync();
 
-        await using var connection = _database.CreateConnection();
-        await connection.OpenAsync();
-        await using var transaction = await connection.BeginTransactionAsync();
-
-        using (var userCmd = connection.CreateCommand())
+        try
         {
-            userCmd.Transaction = (Microsoft.Data.SqlClient.SqlTransaction)transaction;
-            userCmd.CommandText = """
+            const string updateUserSql = """
                 UPDATE dbo.Users
-                SET HoTen = @FullName, Email = @Email
-                WHERE UserID = @UserID;
+                SET HoTen = @HoTen,
+                    Email = COALESCE(@Email, Email)
+                WHERE UserID = @UserID AND IsActive = 1;
                 """;
 
-            userCmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
-            userCmd.Parameters.Add("@FullName", SqlDbType.NVarChar, 100).Value = fullName;
-            userCmd.Parameters.Add("@Email", SqlDbType.NVarChar, 100).Value = normalizedEmail;
-
-            if (await userCmd.ExecuteNonQueryAsync() != 1)
+            await using (var userCmd = new SqlCommand(updateUserSql, conn, tran))
             {
-                await transaction.RollbackAsync();
-                return false;
-            }
-        }
+                userCmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+                userCmd.Parameters.Add("@HoTen", SqlDbType.NVarChar, 100).Value = NormalizeNfc(fullName);
+                userCmd.Parameters.Add("@Email", SqlDbType.NVarChar, 254).Value =
+                    string.IsNullOrWhiteSpace(email) ? DBNull.Value : NormalizeNfc(email);
 
-        using (var profileCmd = connection.CreateCommand())
-        {
-            profileCmd.Transaction = (Microsoft.Data.SqlClient.SqlTransaction)transaction;
-            profileCmd.CommandText = """
-                IF EXISTS (SELECT 1 FROM dbo.HealthProfiles WHERE UserID = @UserID)
+                if (await userCmd.ExecuteNonQueryAsync() == 0)
+                {
+                    await tran.RollbackAsync();
+                    return false;
+                }
+            }
+
+            const string upsertProfileSql = """
+                IF EXISTS (SELECT 1 FROM dbo.UserProfiles WHERE UserID = @UserID)
                 BEGIN
-                    UPDATE dbo.HealthProfiles
+                    UPDATE dbo.UserProfiles
                     SET NgaySinh = @NgaySinh,
                         GioiTinh = @GioiTinh,
                         ChieuCaoCm = @ChieuCaoCm,
@@ -355,120 +458,150 @@ internal sealed class UserRepository
                         DiUng = @DiUng,
                         BenhNen = @BenhNen,
                         GhiChu = @GhiChu,
-                        NgayCapNhat = SYSUTCDATETIME()
+                        UpdatedAt = SYSUTCDATETIME()
                     WHERE UserID = @UserID;
                 END
                 ELSE
                 BEGIN
-                    INSERT INTO dbo.HealthProfiles
-                        (UserID, NgaySinh, GioiTinh, ChieuCaoCm, CanNangKg, DiUng, BenhNen, GhiChu)
+                    INSERT INTO dbo.UserProfiles
+                        (UserID, NgaySinh, GioiTinh, ChieuCaoCm, CanNangKg, DiUng, BenhNen, GhiChu, UpdatedAt)
                     VALUES
-                        (@UserID, @NgaySinh, @GioiTinh, @ChieuCaoCm, @CanNangKg, @DiUng, @BenhNen, @GhiChu);
+                        (@UserID, @NgaySinh, @GioiTinh, @ChieuCaoCm, @CanNangKg, @DiUng, @BenhNen, @GhiChu, SYSUTCDATETIME());
                 END
                 """;
 
-            profileCmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
-            profileCmd.Parameters.Add("@NgaySinh", SqlDbType.Date).Value =
-                ngaySinh.HasValue ? ngaySinh.Value.Date : DBNull.Value;
-            profileCmd.Parameters.Add("@GioiTinh", SqlDbType.VarChar, 10).Value =
-                (object?)gioiTinh ?? DBNull.Value;
+            await using (var profileCmd = new SqlCommand(upsertProfileSql, conn, tran))
+            {
+                profileCmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+                profileCmd.Parameters.Add("@NgaySinh", SqlDbType.Date).Value = (object?)ngaySinh?.Date ?? DBNull.Value;
+                profileCmd.Parameters.Add("@GioiTinh", SqlDbType.NVarChar, 10).Value =
+                    string.IsNullOrWhiteSpace(gioiTinh) ? DBNull.Value : NormalizeNfc(gioiTinh);
 
-            var heightParam = profileCmd.Parameters.Add("@ChieuCaoCm", SqlDbType.Decimal);
-            heightParam.Precision = 5;
-            heightParam.Scale = 2;
-            heightParam.Value = (object?)chieuCaoCm ?? DBNull.Value;
+                var pHeight = profileCmd.Parameters.Add("@ChieuCaoCm", SqlDbType.Decimal);
+                pHeight.Precision = 5;
+                pHeight.Scale = 2;
+                pHeight.Value = (object?)chieuCaoCm ?? DBNull.Value;
 
-            var weightParam = profileCmd.Parameters.Add("@CanNangKg", SqlDbType.Decimal);
-            weightParam.Precision = 5;
-            weightParam.Scale = 2;
-            weightParam.Value = (object?)canNangKg ?? DBNull.Value;
+                var pWeight = profileCmd.Parameters.Add("@CanNangKg", SqlDbType.Decimal);
+                pWeight.Precision = 5;
+                pWeight.Scale = 2;
+                pWeight.Value = (object?)canNangKg ?? DBNull.Value;
 
-            profileCmd.Parameters.Add("@DiUng", SqlDbType.NVarChar, 2000).Value =
-                (object?)diUng ?? DBNull.Value;
-            profileCmd.Parameters.Add("@BenhNen", SqlDbType.NVarChar, 2000).Value =
-                (object?)benhNen ?? DBNull.Value;
-            profileCmd.Parameters.Add("@GhiChu", SqlDbType.NVarChar, 2000).Value =
-                (object?)ghiChu ?? DBNull.Value;
+                profileCmd.Parameters.Add("@DiUng", SqlDbType.NVarChar, 2000).Value =
+                    string.IsNullOrWhiteSpace(diUng) ? DBNull.Value : NormalizeNfc(diUng);
+                profileCmd.Parameters.Add("@BenhNen", SqlDbType.NVarChar, 2000).Value =
+                    string.IsNullOrWhiteSpace(benhNen) ? DBNull.Value : NormalizeNfc(benhNen);
+                profileCmd.Parameters.Add("@GhiChu", SqlDbType.NVarChar, 2000).Value =
+                    string.IsNullOrWhiteSpace(ghiChu) ? DBNull.Value : NormalizeNfc(ghiChu);
 
-            await profileCmd.ExecuteNonQueryAsync();
+                await profileCmd.ExecuteNonQueryAsync();
+            }
+
+            await tran.CommitAsync();
+            return true;
         }
-
-        await transaction.CommitAsync();
-        return true;
+        catch
+        {
+            await tran.RollbackAsync();
+            throw;
+        }
     }
 
-    public async Task<List<HealthShared.SearchHistoryItemPayload>> GetSearchHistoryAsync(int userId, int limit = 50)
+    #endregion
+
+    #region Lịch sử tra cứu (UserProfileHistoryRoutes)
+
+    public async Task<List<SearchHistoryItem>> GetSearchHistoryAsync(int userId, int limit = 50)
     {
         int safeLimit = Math.Clamp(limit, 1, 200);
-        var items = new List<HealthShared.SearchHistoryItemPayload>();
 
-        await using var connection = _database.CreateConnection();
-        using var command = connection.CreateCommand();
-
-        command.CommandText = """
+        const string sql = """
             SELECT TOP (@Limit)
-                   h.SearchHistoryID, h.TuKhoa, h.DiseaseID, d.TenBenh, h.SoKetQua, h.ThoiGianTim
+                h.SearchHistoryID,
+                h.UserID,
+                h.TuKhoa,
+                h.DiseaseID,
+                b.TenBenh,
+                h.SoKetQua,
+                h.ThoiGianTraCuu
             FROM dbo.SearchHistory h
-            LEFT JOIN dbo.Diseases d ON h.DiseaseID = d.DiseaseID
+            LEFT JOIN dbo.Benh b ON b.MaBenh = h.DiseaseID
             WHERE h.UserID = @UserID
-            ORDER BY h.ThoiGianTim DESC;
+            ORDER BY h.ThoiGianTraCuu DESC;
             """;
 
-        command.Parameters.Add("@Limit", SqlDbType.Int).Value = safeLimit;
-        command.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+        var items = new List<SearchHistoryItem>();
+        await using var conn = _connectionFactory();
+        await using var cmd = new SqlCommand(sql, conn);
 
-        await connection.OpenAsync();
-        await using var reader = await command.ExecuteReaderAsync();
+        cmd.Parameters.Add("@Limit", SqlDbType.Int).Value = safeLimit;
+        cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
 
+        await conn.OpenAsync();
+        await using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {
-            items.Add(new HealthShared.SearchHistoryItemPayload(
-                SearchHistoryId: reader.GetInt64(0),
-                TuKhoa: reader.GetString(1),
-                DiseaseId: reader.IsDBNull(2) ? null : reader.GetInt32(2),
-                TenBenh: reader.IsDBNull(3) ? null : reader.GetString(3),
-                SoKetQua: reader.GetInt32(4),
-                ThoiGianTim: reader.GetDateTime(5)));
+            items.Add(new SearchHistoryItem
+            {
+                SearchHistoryId = reader.GetInt64(0),
+                UserId = reader.GetInt32(1),
+                TuKhoa = reader.GetString(2),
+                DiseaseId = reader.IsDBNull(3) ? null : reader.GetInt32(3),
+                TenBenh = reader.IsDBNull(4) ? null : reader.GetString(4),
+                SoKetQua = reader.GetInt32(5),
+                ThoiGianTraCuu = reader.GetDateTime(6)
+            });
         }
 
         return items;
     }
 
     public async Task<long> AddSearchHistoryAsync(
-        int userId, string tuKhoa, int? diseaseId, int soKetQua, string? clientIp)
+        int userId,
+        string tuKhoa,
+        int? diseaseId,
+        int soKetQua,
+        string? clientIp = null)
     {
-        await using var connection = _database.CreateConnection();
-        using var command = connection.CreateCommand();
-
-        command.CommandText = """
-            DECLARE @ValidDiseaseID int = NULL;
-            IF @DiseaseID IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.Diseases WHERE DiseaseID = @DiseaseID)
-                SET @ValidDiseaseID = @DiseaseID;
-
-            INSERT INTO dbo.SearchHistory (UserID, TuKhoa, DiseaseID, SoKetQua, ClientIP)
+        const string sql = """
+            INSERT INTO dbo.SearchHistory
+                (UserID, TuKhoa, DiseaseID, SoKetQua, ClientIP, ThoiGianTraCuu)
             OUTPUT INSERTED.SearchHistoryID
-            VALUES (@UserID, @TuKhoa, @ValidDiseaseID, @SoKetQua, @ClientIP);
+            VALUES
+                (@UserID, @TuKhoa, @DiseaseID, @SoKetQua, @ClientIP, SYSUTCDATETIME());
             """;
 
-        command.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
-        command.Parameters.Add("@TuKhoa", SqlDbType.NVarChar, 500).Value = tuKhoa;
-        command.Parameters.Add("@DiseaseID", SqlDbType.Int).Value = (object?)diseaseId ?? DBNull.Value;
-        command.Parameters.Add("@SoKetQua", SqlDbType.Int).Value = Math.Max(0, soKetQua);
-        command.Parameters.Add("@ClientIP", SqlDbType.VarChar, 45).Value = (object?)clientIp ?? DBNull.Value;
+        await using var conn = _connectionFactory();
+        await using var cmd = new SqlCommand(sql, conn);
 
-        await connection.OpenAsync();
-        return (long)(await command.ExecuteScalarAsync() ?? 0L);
+        cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+        cmd.Parameters.Add("@TuKhoa", SqlDbType.NVarChar, 500).Value = NormalizeNfc(tuKhoa);
+        cmd.Parameters.Add("@DiseaseID", SqlDbType.Int).Value = (object?)diseaseId ?? DBNull.Value;
+        cmd.Parameters.Add("@SoKetQua", SqlDbType.Int).Value = soKetQua;
+        cmd.Parameters.Add("@ClientIP", SqlDbType.VarChar, 45).Value =
+            string.IsNullOrWhiteSpace(clientIp) ? DBNull.Value : clientIp.Trim();
+
+        await conn.OpenAsync();
+        return Convert.ToInt64(await cmd.ExecuteScalarAsync());
     }
 
     public async Task<int> ClearSearchHistoryAsync(int userId)
     {
-        await using var connection = _database.CreateConnection();
-        using var command = connection.CreateCommand();
+        const string sql = """
+            DELETE FROM dbo.SearchHistory
+            WHERE UserID = @UserID;
+            """;
 
-        command.CommandText = "DELETE FROM dbo.SearchHistory WHERE UserID = @UserID;";
-        command.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+        await using var conn = _connectionFactory();
+        await using var cmd = new SqlCommand(sql, conn);
+        cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
 
-        await connection.OpenAsync();
-        return await command.ExecuteNonQueryAsync();
+        await conn.OpenAsync();
+        return await cmd.ExecuteNonQueryAsync();
     }
+
+    #endregion
+
+    private static string NormalizeNfc(string value) =>
+        value.Trim().Normalize(NormalizationForm.FormC);
 }
