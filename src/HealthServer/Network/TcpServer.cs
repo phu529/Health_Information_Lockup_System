@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using HealthShared;
+using Microsoft.Extensions.Configuration;
 using System.Net.Security;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
@@ -22,13 +23,25 @@ internal sealed class TcpServer
 
     public TcpServer(RequestRouter router, int? cong = null, IPAddress? diaChiNghe = null, TimeSpan? thoiGianImLang = null)
     {
-        //lấy đường dẫn tuyệt đối của file healserver.pfx
-        string certPath = Path.Combine(AppContext.BaseDirectory, "Certs", "healthserver.pfx");
+        using var config = new ConfigurationManager();
+        config.SetBasePath(AppContext.BaseDirectory);
+        config.AddJsonFile("appsettings.json", optional: true);
+
+        string configuredCertPath = config["Tls:CertPath"] ?? Path.Combine("Certs", "healthserver.pfx");
+        string certPath = Path.IsPathRooted(configuredCertPath)
+            ? configuredCertPath
+            : Path.Combine(AppContext.BaseDirectory, configuredCertPath);
         if (!File.Exists(certPath))
             throw new FileNotFoundException($"Không tìm thấy chứng chỉ TLS tại: {certPath}");
 
-        // Mở khóa file .pfx bằng mật khẩu và nạp cả Public Key lẫn Private Key vào biến _serverCert trên RAM
-        _serverCert = X509CertificateLoader.LoadPkcs12FromFile(certPath, "HealthServer@2026");
+        string certPassword = config["Tls:CertPassword"] ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(certPassword))
+            certPassword = Environment.GetEnvironmentVariable("HEALTH_TLS_CERT_PASSWORD") ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(certPassword))
+            certPassword = "HealthServer@2026";
+
+        // Mở khóa file .pfx bằng mật khẩu cấu hình (hoặc mặc định từ setup-cert.ps1) và nạp Public/Private Key vào _serverCert
+        _serverCert = X509CertificateLoader.LoadPkcs12FromFile(certPath, certPassword);
         _router = router;
         _cong = cong ?? ProtocolConstants.DefaultTcpPort;
         _diaChiNghe = diaChiNghe ?? IPAddress.Any;

@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using HealthServer.Network;
+using Microsoft.Extensions.Configuration;
 
 namespace HealthServer
 {
@@ -126,12 +127,31 @@ namespace HealthServer
                 return;
             }
 
+            if (!KiemTraCauHinhKhoiDong(out string? loiCauHinh))
+            {
+                Console.ForegroundColor = ConsoleColor.Yellow;
+                Console.WriteLine(loiCauHinh);
+                Console.ResetColor();
+                Environment.ExitCode = 1;
+                return;
+            }
+
             using var shutdown = new CancellationTokenSource();
 
             // ---- Bước 1.3: lõi TCP đa kết nối (xem Network/ và docs/protocol.md) ----
             // 1) Bộ định tuyến lệnh: PING có sẵn; LOGIN/REGISTER nối vào bên dưới.
             //    Thành viên khác thêm lệnh mới bằng router.Register("TÊN_LỆNH", hàm).
-            var dbHelper = new DatabaseHelper();
+            DatabaseHelper dbHelper;
+            try
+            {
+                dbHelper = new DatabaseHelper();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[CẤU HÌNH] Không nạp được kết nối SQL Server: {ex.Message}");
+                Environment.ExitCode = 1;
+                return;
+            }
             var serverRepository = new UserRepository(dbHelper);
             var resetRepository = new PasswordResetRepository(dbHelper);
             try
@@ -157,7 +177,18 @@ namespace HealthServer
                 mailQueue,
                 rateLimiter);
             var router = new RequestRouter();
-            var tcpServer = new TcpServer(router);
+            TcpServer tcpServer;
+            try
+            {
+                tcpServer = new TcpServer(router);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[TLS] Không khởi tạo được chứng chỉ máy chủ: {ex.Message}");
+                Console.WriteLine("      Hãy chạy .\\setup-cert.ps1 ở thư mục gốc repo rồi build lại.");
+                Environment.ExitCode = 1;
+                return;
+            }
             AuthRoutes.Register(router, new AuthRequestHandler(
                 serverRepository,
                 tcpServer.ThuHoiPhienTheoUser,
@@ -177,6 +208,53 @@ namespace HealthServer
 
             shutdown.Cancel();
             await Task.WhenAll(tcpTask, mailTask);
+        }
+
+        private static bool KiemTraCauHinhKhoiDong(out string? thongBaoLoi)
+        {
+            string appSettingsPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
+            if (!File.Exists(appSettingsPath))
+            {
+                thongBaoLoi =
+                    "[CHƯA CẤU HÌNH] Không tìm thấy appsettings.json tại thư mục chạy Server:\n" +
+                    $"  {appSettingsPath}\n" +
+                    "Cách khắc phục (chỉ làm 1 lần trên mỗi máy mới clone):\n" +
+                    "  1. Sao chép src\\HealthServer\\appsettings.example.json -> src\\HealthServer\\appsettings.json\n" +
+                    "  2. Mở appsettings.json kiểm tra chuỗi kết nối ConnectionStrings:HealthInfoDb phù hợp SQL Server trên máy\n" +
+                    "  3. Nếu chưa có chứng chỉ TLS, chạy lệnh PowerShell: .\\setup-cert.ps1\n" +
+                    "  4. Chạy lại dotnet build (hoặc Build trong Visual Studio) rồi mở HealthServer.";
+                return false;
+            }
+
+            string certRelOrAbs = Path.Combine("Certs", "healthserver.pfx");
+            try
+            {
+                using var config = new ConfigurationManager();
+                config.SetBasePath(AppContext.BaseDirectory);
+                config.AddJsonFile("appsettings.json", optional: true);
+                if (!string.IsNullOrWhiteSpace(config["Tls:CertPath"]))
+                    certRelOrAbs = config["Tls:CertPath"]!;
+            }
+            catch
+            {
+            }
+
+            string certPath = Path.IsPathRooted(certRelOrAbs)
+                ? certRelOrAbs
+                : Path.Combine(AppContext.BaseDirectory, certRelOrAbs);
+            if (!File.Exists(certPath))
+            {
+                thongBaoLoi =
+                    "[CHƯA CÓ CHỨNG CHỈ TLS] Không tìm thấy tệp chứng chỉ .pfx:\n" +
+                    $"  {certPath}\n" +
+                    "Cách khắc phục (chỉ làm 1 lần trên mỗi máy mới clone):\n" +
+                    "  1. Mở PowerShell tại thư mục gốc repo và chạy: .\\setup-cert.ps1\n" +
+                    "  2. Chạy lại dotnet build (hoặc Build trong Visual Studio) rồi mở HealthServer.";
+                return false;
+            }
+
+            thongBaoLoi = null;
+            return true;
         }
 
         private static void StartUdpDiscoveryListener()
