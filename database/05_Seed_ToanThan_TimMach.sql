@@ -2,6 +2,10 @@
 GO
 
 SET NOCOUNT ON;
+SET XACT_ABORT ON;
+
+IF DB_NAME() <> N'HealthInfoDB'
+    THROW 51000, N'Sai CSDL. Chỉ chạy trên HealthInfoDB.', 1;
 
 BEGIN TRY
     BEGIN TRANSACTION;
