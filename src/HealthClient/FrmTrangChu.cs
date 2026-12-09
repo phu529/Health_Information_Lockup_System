@@ -831,7 +831,7 @@ namespace HealthClient
             try
             {
                 using TcpClient client = new TcpClient();
-                await client.ConnectAsync(SERVER_IP, TCP_PORT);
+                await client.ConnectAsync(HealthClient.Network.TcpClientHelper.Shared.Host, TCP_PORT);
                 using var sslStream = new SslStream(
                     client.GetStream(),
                     leaveInnerStreamOpen: false,
