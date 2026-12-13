@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Text.Json;
 using HealthClient.Network;
 using HealthShared;
@@ -220,12 +221,34 @@ public sealed class AuthServiceTcp : IAuthService
         catch (TimeoutException)
         {
             return new KetQuaXacThuc(MaKetQua.LoiKetNoi,
-                ThongBao: "Hết thời gian chờ phản hồi từ máy chủ.");
+                ThongBao: $"Hết thời gian chờ phản hồi từ máy chủ ({TcpClientHelper.Shared.Host}:{TcpClientHelper.Shared.Port}). Kiểm tra tường lửa hoặc kết nối mạng.");
         }
-        catch (Exception ex) when (ex is SocketException or IOException)
+        catch (AuthenticationException ex)
         {
             return new KetQuaXacThuc(MaKetQua.LoiKetNoi,
-                ThongBao: "Không kết nối được với máy chủ.");
+                ThongBao: $"Lỗi bắt tay bảo mật TLS tới {TcpClientHelper.Shared.Host}:{TcpClientHelper.Shared.Port}: {ex.Message}");
+        }
+        catch (SocketException ex)
+        {
+            string goiY = ex.SocketErrorCode switch
+            {
+                SocketError.ConnectionRefused =>
+                    $"Máy chủ từ chối kết nối tại {TcpClientHelper.Shared.Host}:{TcpClientHelper.Shared.Port} (HealthServer chưa chạy hoặc sai cổng).",
+                SocketError.TimedOut or SocketError.HostUnreachable or SocketError.NetworkUnreachable =>
+                    $"Không tới được {TcpClientHelper.Shared.Host}:{TcpClientHelper.Shared.Port} ({ex.SocketErrorCode}): kiểm tra cùng Wi-Fi/Hotspot/VPN và Firewall cổng {TcpClientHelper.Shared.Port}.",
+                SocketError.HostNotFound =>
+                    $"Không phân giải được địa chỉ máy chủ '{TcpClientHelper.Shared.Host}'.",
+                _ => $"Không kết nối được với máy chủ {TcpClientHelper.Shared.Host}:{TcpClientHelper.Shared.Port} ({ex.SocketErrorCode})."
+            };
+            return new KetQuaXacThuc(MaKetQua.LoiKetNoi, ThongBao: goiY);
+        }
+        catch (IOException ex)
+        {
+            string detail = ex.InnerException is SocketException sock
+                ? $"{sock.SocketErrorCode}: {sock.Message}"
+                : ex.Message;
+            return new KetQuaXacThuc(MaKetQua.LoiKetNoi,
+                ThongBao: $"Mất kết nối tới máy chủ {TcpClientHelper.Shared.Host}:{TcpClientHelper.Shared.Port} ({detail}).");
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {

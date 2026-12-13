@@ -463,26 +463,44 @@ namespace HealthClient.UIToiGian
                         break;
 
                     case MaKetQua.TenHoacEmailDaTonTai:
-                        _ten.Loi = "Tên đăng nhập này có thể đã tồn tại.";
-                        _email.Loi = "Hoặc email này đã gắn với tài khoản khác.";
-                        _loiChung.Text = "Tên đăng nhập hoặc email đã được sử dụng. Vui lòng kiểm tra lại cả hai ô.";
-                        _vungNhap.ScrollControlIntoView(_ten);
-                        _ten.Focus();
-                        if (!string.IsNullOrWhiteSpace(kq.ThongBao) &&
-                            kq.ThongBao.Contains("Email", StringComparison.OrdinalIgnoreCase))
+                    {
+                        bool coEmail = !string.IsNullOrWhiteSpace(kq.ThongBao) &&
+                                       kq.ThongBao.Contains("email", StringComparison.OrdinalIgnoreCase);
+                        bool coTen = !string.IsNullOrWhiteSpace(kq.ThongBao) &&
+                                     kq.ThongBao.Contains("tên đăng nhập", StringComparison.OrdinalIgnoreCase);
+                        if (coEmail && !coTen)
                         {
-                            _email.Loi = kq.ThongBao;
+                            _ten.Loi = string.Empty;
+                            _loiChung.Text = string.Empty;
+                            _email.Loi = kq.ThongBao!;
+                            _vungNhap.ScrollControlIntoView(_email);
                             _email.Focus();
+                        }
+                        else if (coTen && !coEmail)
+                        {
+                            _email.Loi = string.Empty;
+                            _loiChung.Text = string.Empty;
+                            _ten.Loi = kq.ThongBao!;
+                            _vungNhap.ScrollControlIntoView(_ten);
+                            _ten.Focus();
                         }
                         else
                         {
-                            _ten.Loi = kq.ThongBao ?? "Tên này đã có người dùng.";
+                            _ten.Loi = "Tên đăng nhập này có thể đã tồn tại.";
+                            _email.Loi = "Hoặc email này đã gắn với tài khoản khác.";
+                            _loiChung.Text = string.IsNullOrWhiteSpace(kq.ThongBao)
+                                ? "Tên đăng nhập hoặc email đã được sử dụng. Vui lòng kiểm tra lại cả hai ô."
+                                : kq.ThongBao;
+                            _vungNhap.ScrollControlIntoView(_ten);
                             _ten.Focus();
                         }
                         break;
+                    }
 
                     case MaKetQua.LoiKetNoi:
-                        _loiChung.Text = "Không kết nối được tới máy chủ. Hãy thử lại.";
+                        _loiChung.Text = string.IsNullOrWhiteSpace(kq.ThongBao)
+                            ? "Không kết nối được tới máy chủ. Kiểm tra lại IP/cổng ở màn hình Đăng nhập."
+                            : kq.ThongBao;
                         break;
 
                     default:

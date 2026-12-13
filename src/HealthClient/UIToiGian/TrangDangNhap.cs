@@ -24,6 +24,7 @@ namespace HealthClient.UIToiGian
         private readonly FlatButton _nut = new();
         private readonly Control _linkDangKy;
         private readonly FlatButton _btnChuyenCongAdmin = new();
+        private readonly FlatButton _btnMayChu = new();
 
         private readonly string? _nhacNhoGoc;
         private readonly ToolTip _tipNho = new() { AutoPopDelay = 6000, InitialDelay = 250, ReshowDelay = 120 };
@@ -56,8 +57,8 @@ namespace HealthClient.UIToiGian
             _tabCongQuanTri.DuocChon += idx => ApDungTabCongQuanTri(idx == 1);
             Cot.Controls.Add(_tabCongQuanTri);
 
-            _lblTd = TaoTieuDe("Chào mừng trở lại", this.Px(54));
-            _lblMt = TaoMoTa(_nhacNhoGoc ?? "Đăng nhập để tiếp tục hành trình chăm sóc sức khỏe của bạn.", _lblTd.Bottom + this.Px(2), 38);
+            _lblTd = TaoTieuDe("Chào mừng trở lại", this.Px(46));
+            _lblMt = TaoMoTa(_nhacNhoGoc ?? "Đăng nhập để tiếp tục hành trình chăm sóc sức khỏe của bạn.", _lblTd.Bottom + this.Px(2), 30);
             Cot.Controls.Add(_lblTd);
             Cot.Controls.Add(_lblMt);
 
@@ -67,7 +68,7 @@ namespace HealthClient.UIToiGian
             _ten.HienNutXoa = true;
             _ten.PlaceholderText = "Nhập tên đăng nhập";
             _ten.MaxLength = 20;
-            _ten.Location = new Point(0, _lblMt.Bottom + this.Px(8));
+            _ten.Location = new Point(0, _lblMt.Bottom + this.Px(4));
             _ten.Width = w;
             GanGoiY(_ten, "Tên đăng nhập hợp lệ gồm:",
                 "Từ 3 đến 20 ký tự",
@@ -80,14 +81,14 @@ namespace HealthClient.UIToiGian
             _matKhau.LaMatKhau = true;
             _matKhau.PlaceholderText = "Nhập mật khẩu";
             _matKhau.MaxLength = 64;
-            _matKhau.Location = new Point(0, _ten.Bottom + this.Px(4));
+            _matKhau.Location = new Point(0, _ten.Bottom + this.Px(2));
             _matKhau.Width = w;
             GanGoiY(_matKhau, "Quy tắc mật khẩu:",
                 "Độ dài từ 8 đến 64 ký tự",
                 "Có ít nhất một chữ cái và một chữ số",
                 "Nhấn biểu tượng con mắt để xem hoặc ẩn mật khẩu");
 
-            int yHangNho = _matKhau.Bottom + this.Px(4);
+            int yHangNho = _matKhau.Bottom + this.Px(2);
             _nho.Text = "Ghi nhớ đăng nhập";
             _nho.Font = AppTheme.ChuNhoDam;
             _nho.ForeColor = AppTheme.ChuPhu;
@@ -115,14 +116,14 @@ namespace HealthClient.UIToiGian
             _loiChung.Font = AppTheme.ChuNhoDam;
             _loiChung.ForeColor = AppTheme.Loi;
             _loiChung.TextAlign = ContentAlignment.TopLeft;
-            _loiChung.Bounds = new Rectangle(0, _nho.Bottom + this.Px(4), w, this.Px(42));
+            _loiChung.Bounds = new Rectangle(0, _nho.Bottom + this.Px(2), w, this.Px(38));
 
             _nut.Text = "Đăng nhập";
             _nut.Kieu = KieuNut.Chinh;
             _nut.BanKinhBo = 10;
             _nut.MuiTen = true;
             _nut.Font = AppTheme.ChuNut;
-            _nut.Bounds = new Rectangle(0, _loiChung.Bottom + this.Px(4), w, this.Px(46));
+            _nut.Bounds = new Rectangle(0, _loiChung.Bottom + this.Px(2), w, this.Px(44));
             _nut.Click += NutDangNhap_Click;
 
             Cot.Controls.AddRange(new Control[]
@@ -130,7 +131,7 @@ namespace HealthClient.UIToiGian
                 _ten, _matKhau, _nho, _lblPhienAdmin, _quen, _loiChung, _nut
             });
 
-            int yLink = _nut.Bottom + this.Px(10);
+            int yLink = _nut.Bottom + this.Px(6);
             ThemDongLienKet("Chưa có tài khoản?", "Bấm vào đây để đăng ký", yLink, () => Shell.HienDangKy());
             _linkDangKy = Cot.Controls[Cot.Controls.Count - 1];
 
@@ -138,11 +139,22 @@ namespace HealthClient.UIToiGian
             _btnChuyenCongAdmin.Kieu = KieuNut.Chu;
             _btnChuyenCongAdmin.LucideIcon = LucideIconKind.UserCog;
             _btnChuyenCongAdmin.Font = AppTheme.ChuNhoDam;
-            _btnChuyenCongAdmin.Bounds = new Rectangle(0, _linkDangKy.Bottom + this.Px(2), w, this.Px(28));
+            _btnChuyenCongAdmin.Bounds = new Rectangle(0, _linkDangKy.Bottom, w, this.Px(26));
             _btnChuyenCongAdmin.Click += (_, _) => DatCheDoCongQuanTri(!_cheDoCongQuanTri);
             Cot.Controls.Add(_btnChuyenCongAdmin);
 
-            Cot.Height = _btnChuyenCongAdmin.Bottom + this.Px(12);
+            _btnMayChu.Kieu = KieuNut.Chu;
+            _btnMayChu.LucideIcon = LucideIconKind.Monitor;
+            _btnMayChu.MauChuTuyChinh = AppTheme.ChuPhu;
+            _btnMayChu.Font = AppTheme.ChuNho;
+            _btnMayChu.Bounds = new Rectangle(0, _btnChuyenCongAdmin.Bottom, w, this.Px(24));
+            _btnMayChu.Click += (_, _) => MoCauHinhMayChu();
+            CapNhatNhanMayChu();
+            Cot.Controls.Add(_btnMayChu);
+
+            Cot.Height = _btnMayChu.Bottom + this.Px(6);
+
+            TcpClientHelper.Shared.EndpointChanged += OnEndpointChanged;
 
             string? daNho = CauHinhCucBo.DocTenDaNho();
             bool chiPhienNay = CauHinhCucBo.DocCheDoChiPhienNay();
@@ -219,13 +231,16 @@ namespace HealthClient.UIToiGian
                 int yHang = _matKhau.Bottom + this.Px(3);
                 _lblPhienAdmin.Top = yHang;
                 _quen.Top = yHang;
-                _loiChung.Bounds = new Rectangle(0, yHang + this.Px(30), Cot.Width, this.Px(42));
+                _loiChung.Bounds = new Rectangle(0, yHang + this.Px(30), Cot.Width, this.Px(46));
                 _nut.BanKinhBo = 10;
                 _nut.Bounds = new Rectangle(0, _loiChung.Bottom + this.Px(4), Cot.Width, this.Px(46));
                 _btnChuyenCongAdmin.Text = "Quay lại Cổng Người dùng";
                 _btnChuyenCongAdmin.LucideIcon = LucideIconKind.ArrowLeft;
-                _btnChuyenCongAdmin.Top = _nut.Bottom + this.Px(10);
-                Cot.Height = _btnChuyenCongAdmin.Bottom + this.Px(10);
+                _btnChuyenCongAdmin.Height = this.Px(26);
+                _btnChuyenCongAdmin.Top = _nut.Bottom + this.Px(8);
+                _btnMayChu.Height = this.Px(24);
+                _btnMayChu.Top = _btnChuyenCongAdmin.Bottom;
+                Cot.Height = _btnMayChu.Bottom + this.Px(8);
                 ApDungTabCongQuanTri(false);
             }
             else
@@ -240,27 +255,31 @@ namespace HealthClient.UIToiGian
                         (LucideIconKind.Search, AppTheme.Chinh, AppTheme.ChipXanh, "Tra cứu thuận tiện")
                     });
                 _lblTd.Text = "Chào mừng trở lại";
-                _lblTd.Top = this.Px(54);
+                _lblTd.Top = this.Px(46);
                 _lblMt.Text = _nhacNhoGoc ?? "Đăng nhập để tiếp tục hành trình chăm sóc sức khỏe của bạn.";
+                _lblMt.Height = this.Px(30);
                 _lblMt.Top = _lblTd.Bottom + this.Px(2);
-                _ten.Top = _lblMt.Bottom + this.Px(8);
-                _matKhau.Top = _ten.Bottom + this.Px(4);
-                int yHang = _matKhau.Bottom + this.Px(4);
+                _ten.Top = _lblMt.Bottom + this.Px(4);
+                _matKhau.Top = _ten.Bottom + this.Px(2);
+                int yHang = _matKhau.Bottom + this.Px(2);
                 _nho.Top = yHang;
                 _nho.Checked = !CauHinhCucBo.DocCheDoChiPhienNay() && !string.IsNullOrEmpty(CauHinhCucBo.DocTenDaNho());
                 _quen.Top = yHang;
-                _loiChung.Bounds = new Rectangle(0, _nho.Bottom + this.Px(4), Cot.Width, this.Px(42));
+                _loiChung.Bounds = new Rectangle(0, _nho.Bottom + this.Px(2), Cot.Width, this.Px(38));
                 _nut.Text = "Đăng nhập";
                 _nut.BanKinhBo = 10;
                 _nut.MauNenTuyChinh = null;
                 _nut.MauNenGradCuoiTuyChinh = null;
                 _nut.MauNenHoverTuyChinh = null;
-                _nut.Bounds = new Rectangle(0, _loiChung.Bottom + this.Px(4), Cot.Width, this.Px(46));
-                _linkDangKy.Top = _nut.Bottom + this.Px(10);
+                _nut.Bounds = new Rectangle(0, _loiChung.Bottom + this.Px(2), Cot.Width, this.Px(44));
+                _linkDangKy.Top = _nut.Bottom + this.Px(6);
                 _btnChuyenCongAdmin.Text = "Cổng Quản trị viên (Admin / Bác sĩ) →";
                 _btnChuyenCongAdmin.LucideIcon = LucideIconKind.UserCog;
-                _btnChuyenCongAdmin.Top = _linkDangKy.Bottom + this.Px(2);
-                Cot.Height = _btnChuyenCongAdmin.Bottom + this.Px(12);
+                _btnChuyenCongAdmin.Height = this.Px(26);
+                _btnChuyenCongAdmin.Top = _linkDangKy.Bottom;
+                _btnMayChu.Height = this.Px(24);
+                _btnMayChu.Top = _btnChuyenCongAdmin.Bottom;
+                Cot.Height = _btnMayChu.Bottom + this.Px(6);
             }
 
             CanGiua();
@@ -370,7 +389,9 @@ namespace HealthClient.UIToiGian
                         }
                         else if (kqSrv.Ma == MaKetQua.LoiKetNoi)
                         {
-                            _loiChung.Text = "Không kết nối được tới máy chủ. Vui lòng bật HealthServer hoặc chạy HealthClient.exe --ui để xem trước giao diện.";
+                            _loiChung.Text = string.IsNullOrWhiteSpace(kqSrv.ThongBao)
+                                ? "Không kết nối được tới máy chủ. Bấm \"Máy chủ\" bên dưới để kiểm tra IP/cổng."
+                                : kqSrv.ThongBao;
                             return;
                         }
                         else if (kqSrv.Ma == MaKetQua.LoiKhac)
@@ -451,7 +472,9 @@ namespace HealthClient.UIToiGian
                         break;
 
                     case MaKetQua.LoiKetNoi:
-                        _loiChung.Text = "Không kết nối được tới máy chủ. Hãy thử lại.";
+                        _loiChung.Text = string.IsNullOrWhiteSpace(kq.ThongBao)
+                            ? "Không kết nối được tới máy chủ. Bấm \"Máy chủ\" bên dưới để kiểm tra IP/cổng."
+                            : kq.ThongBao;
                         break;
 
                     default:
@@ -481,6 +504,51 @@ namespace HealthClient.UIToiGian
             _quen.Enabled = !dangXuLy;
             _tabCongQuanTri.Enabled = !dangXuLy;
             _btnChuyenCongAdmin.Enabled = !dangXuLy;
+            _btnMayChu.Enabled = !dangXuLy;
+        }
+
+        private void CapNhatNhanMayChu()
+        {
+            if (IsDisposed) return;
+            _btnMayChu.Text = $"Máy chủ: {TcpClientHelper.Shared.Host}:{TcpClientHelper.Shared.Port} · Đổi / Kiểm tra";
+        }
+
+        private void OnEndpointChanged()
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired)
+            {
+                try { BeginInvoke(CapNhatNhanMayChu); } catch { }
+                return;
+            }
+            CapNhatNhanMayChu();
+        }
+
+        private void MoCauHinhMayChu()
+        {
+            Form? chu = FindForm();
+            using var nenToi = new Form
+            {
+                FormBorderStyle = FormBorderStyle.None,
+                ShowInTaskbar = false,
+                StartPosition = FormStartPosition.Manual,
+                Bounds = chu?.Bounds ?? Screen.FromControl(this).Bounds,
+                BackColor = Color.Black,
+                Opacity = 0.35
+            };
+            if (chu != null) nenToi.Show(chu);
+
+            try
+            {
+                using var dlg = new HopThoaiKetNoiServer();
+                dlg.ShowDialog(nenToi);
+                CapNhatNhanMayChu();
+            }
+            finally
+            {
+                nenToi.Close();
+                chu?.Activate();
+            }
         }
 
         private void MoQuenMatKhau()
@@ -526,7 +594,10 @@ namespace HealthClient.UIToiGian
         protected override void Dispose(bool disposing)
         {
             if (disposing)
+            {
+                TcpClientHelper.Shared.EndpointChanged -= OnEndpointChanged;
                 _tipNho.Dispose();
+            }
             base.Dispose(disposing);
         }
     }

@@ -1,11 +1,26 @@
 ﻿using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using HealthClient.Services;
 using HealthShared;
 using System.Net.Security;
 using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 
 namespace HealthClient.Network;
+
+public sealed record KetQuaKiemTraKetNoi(
+    bool ThanhCong,
+    string Host,
+    int Port,
+    long DoTreMs,
+    string? GiaoThucTls,
+    string? ThumbprintSha256,
+    string? TangLoi,
+    string ThongBao);
 
 /// <summary>
 /// KẾT NỐI TCP CỦA CLIENT TỚI SERVER (Bước 1.3). Toàn bộ là async nên giao diện không bị treo.
@@ -19,7 +34,7 @@ namespace HealthClient.Network;
 ///   - Mỗi yêu cầu được gắn một RequestId. Một vòng lặp nền đọc phản hồi (mỗi dòng LF một phản hồi)
 ///     rồi ghép đúng phản hồi với đúng yêu cầu theo RequestId, nên nhiều yêu cầu gửi cùng lúc không lẫn nhau.
 ///   - Mọi lỗi mạng (không nối được, rớt giữa chừng, hết giờ chờ) được ném ra thành ngoại lệ
-///     SocketException / IOException / TimeoutException để nơi gọi báo cho người dùng.
+///     SocketException / IOException / TimeoutException / AuthenticationException để nơi gọi báo cho người dùng.
 /// </summary>
 public sealed class TcpClientHelper : IDisposable
 {
@@ -27,14 +42,118 @@ public sealed class TcpClientHelper : IDisposable
     public static TcpClientHelper Shared { get; } = new();
 
     /// <summary>
-    /// Địa chỉ Server. Mặc định 127.0.0.1 (Client và Server cùng máy).
-    /// Chạy 2 máy: đặt biến môi trường HEALTH_SERVER_HOST=IP-máy-server trước khi mở Client.
-    /// (Bước 1.5 sẽ thay bằng UDP Discovery tự dò IP.)
+    /// Địa chỉ Server. Mặc định 127.0.0.1:5000 (Client và Server cùng máy).
+    /// Có thể đặt qua --server host[:port], biến môi trường HEALTH_SERVER_HOST/PORT, cấu hình trên UI hoặc UDP Discovery.
     /// </summary>
-    public string Host { get; set; } =
-        Environment.GetEnvironmentVariable("HEALTH_SERVER_HOST") is { Length: > 0 } h ? h : "127.0.0.1";
+    public string Host { get; set; } = "127.0.0.1";
 
     public int Port { get; set; } = ProtocolConstants.DefaultTcpPort;
+
+    /// <summary>Phát khi địa chỉ/cổng máy chủ thay đổi (qua UI, CLI hoặc UDP Discovery).</summary>
+    public event Action? EndpointChanged;
+
+    private TcpClientHelper()
+    {
+        string? envHost = Environment.GetEnvironmentVariable("HEALTH_SERVER_HOST");
+        string? envPortRaw = Environment.GetEnvironmentVariable("HEALTH_SERVER_PORT");
+        int envPort = int.TryParse(envPortRaw, out int ep) && ep is >= 1 and <= 65535
+            ? ep
+            : ProtocolConstants.DefaultTcpPort;
+
+        if (!string.IsNullOrWhiteSpace(envHost) &&
+            TryParseHostPort(envHost, out string parsedHost, out int parsedPort, envPort))
+        {
+            Host = parsedHost;
+            Port = parsedPort;
+            return;
+        }
+
+        if (CauHinhCucBo.DocDiaChiServer() is { } saved)
+        {
+            Host = saved.Host;
+            Port = saved.Port;
+            return;
+        }
+
+        Host = "127.0.0.1";
+        Port = envPort;
+    }
+
+    public static bool TryParseHostPort(
+        string? raw,
+        out string host,
+        out int port,
+        int defaultPort = ProtocolConstants.DefaultTcpPort)
+    {
+        host = string.Empty;
+        port = defaultPort is >= 1 and <= 65535 ? defaultPort : ProtocolConstants.DefaultTcpPort;
+
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+
+        string s = raw.Trim();
+        if (s.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase))
+            s = s["tcp://".Length..].Trim();
+
+        int slashIdx = s.IndexOf('/');
+        if (slashIdx >= 0)
+            s = s[..slashIdx].Trim();
+
+        if (s.Length == 0)
+            return false;
+
+        if (s.StartsWith('[') && s.IndexOf(']') is int closeIdx && closeIdx > 1)
+        {
+            string h6 = s[1..closeIdx].Trim();
+            string rest = s[(closeIdx + 1)..].Trim();
+            if (rest.StartsWith(':') && int.TryParse(rest[1..], out int p6) && p6 is >= 1 and <= 65535)
+            {
+                host = h6;
+                port = p6;
+                return host.Length > 0;
+            }
+            if (rest.Length == 0)
+            {
+                host = h6;
+                return host.Length > 0;
+            }
+            return false;
+        }
+
+        int colonIdx = s.LastIndexOf(':');
+        if (colonIdx > 0 && s.IndexOf(':') == colonIdx)
+        {
+            string portPart = s[(colonIdx + 1)..].Trim();
+            if (!int.TryParse(portPart, out int parsedPort) || parsedPort is < 1 or > 65535)
+                return false;
+
+            host = s[..colonIdx].Trim();
+            port = parsedPort;
+            return host.Length > 0;
+        }
+
+        host = s;
+        return host.Length > 0;
+    }
+
+    public void DatDiaChiServer(string host, int port, bool luuCucBo = false)
+    {
+        if (!TryParseHostPort(host, out string cleanHost, out int parsedPort, port))
+            throw new ArgumentException("Địa chỉ máy chủ hoặc cổng không hợp lệ.", nameof(host));
+
+        int cleanPort = parsedPort;
+        bool changed = !string.Equals(Host, cleanHost, StringComparison.OrdinalIgnoreCase) || Port != cleanPort;
+        Host = cleanHost;
+        Port = cleanPort;
+
+        if (luuCucBo)
+            CauHinhCucBo.LuuDiaChiServer(cleanHost, cleanPort);
+
+        if (changed)
+            NgatKetNoi();
+
+        EndpointChanged?.Invoke();
+    }
 
     /// <summary>
     /// Báo khi kết nối bị mất ngoài ý muốn (Server tắt, rớt mạng). Tham số = lý do.
@@ -146,9 +265,10 @@ public sealed class TcpClientHelper : IDisposable
         if (Environment.GetEnvironmentVariable("HEALTH_SERVER_HOST") is { Length: > 0 })
             return true;
 
-        if (!string.IsNullOrWhiteSpace(Host)
-            && !string.Equals(Host.Trim(), "127.0.0.1", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(Host.Trim(), "localhost", StringComparison.OrdinalIgnoreCase))
+        if (Port != ProtocolConstants.DefaultTcpPort ||
+            (!string.IsNullOrWhiteSpace(Host) &&
+             !string.Equals(Host.Trim(), "127.0.0.1", StringComparison.OrdinalIgnoreCase) &&
+             !string.Equals(Host.Trim(), "localhost", StringComparison.OrdinalIgnoreCase)))
         {
             return true;
         }
@@ -160,6 +280,7 @@ public sealed class TcpClientHelper : IDisposable
             if (!string.IsNullOrWhiteSpace(ip))
             {
                 Host = ip.Trim();
+                EndpointChanged?.Invoke();
                 return true;
             }
             return false;
@@ -202,6 +323,7 @@ public sealed class TcpClientHelper : IDisposable
             if (_ketNoi is { Client.Connected: true } vuaNoi) return vuaNoi;
 
             var client = new TcpClient { NoDelay = true };
+            CauHinhKeepAlive(client);
             try
             {
                 using var hanNoi = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -211,7 +333,7 @@ public sealed class TcpClientHelper : IDisposable
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {
                 client.Dispose();
-                throw new TimeoutException("Hết thời gian chờ nối tới Server.");
+                throw new TimeoutException($"Hết thời gian chờ kết nối TCP tới {Host}:{Port}.");
             }
             catch
             {
@@ -223,16 +345,19 @@ public sealed class TcpClientHelper : IDisposable
             {
                 // Tạo nguồn hủy liên kết với token gốc của người gọi (để nếu app đóng thì hủy ngay)
                 using var hanTls = CancellationTokenSource.CreateLinkedTokenSource(token);
-                //thiết lập thời gian tối đa cho bắt tay TLS 
+                // thiết lập thời gian tối đa cho bắt tay TLS
                 hanTls.CancelAfter(TimeSpan.FromSeconds(ProtocolConstants.ClientConnectTimeoutSeconds));
+
+                string? expectedThumbprint = LayExpectedThumbprint();
 
                 // Khởi tạo lớp bọc bảo mật SslStream bao bên ngoài luồng TCP thô của client
                 luong = new SslStream(
                     client.GetStream(),
-                    leaveInnerStreamOpen: false,    //khi đóng sslstream thì đóng luôn networkstream bên trong 
-                    userCertificateValidationCallback: (_, _, _, _) => true);    //bỏ qua kiểm tra chữ ký chứng chỉ
+                    leaveInnerStreamOpen: false,    // khi đóng sslstream thì đóng luôn networkstream bên trong
+                    userCertificateValidationCallback: (_, cert, _, _) =>
+                        XacThucChungChiTls(cert, expectedThumbprint, out _, out _));
 
-                //bắt đầu bắt tay TLS để đồng bộ session key 
+                // bắt đầu bắt tay TLS để đồng bộ session key
                 await luong.AuthenticateAsClientAsync(
                     new SslClientAuthenticationOptions
                     {
@@ -331,5 +456,195 @@ public sealed class TcpClientHelper : IDisposable
                 cho.TrySetException(new IOException("Mất kết nối tới Server."));
 
         if (baoMat) ConnectionLost?.Invoke(lyDo);
+    }
+
+    public async Task<KetQuaKiemTraKetNoi> KiemTraKetNoiChiTietAsync(
+        string host, int port, CancellationToken token = default)
+    {
+        if (string.IsNullOrWhiteSpace(host) || port is < 1 or > 65535)
+        {
+            return new KetQuaKiemTraKetNoi(false, host, port, 0, null, null, "Tham số",
+                "Địa chỉ máy chủ hoặc cổng TCP (1-65535) không hợp lệ.");
+        }
+
+        string cleanHost = host.Trim();
+        var sw = Stopwatch.StartNew();
+
+        // 1. Kiểm tra phân giải tên miền nếu không phải địa chỉ IP
+        if (!IPAddress.TryParse(cleanHost, out _))
+        {
+            try
+            {
+                using var hanDns = CancellationTokenSource.CreateLinkedTokenSource(token);
+                hanDns.CancelAfter(TimeSpan.FromSeconds(4));
+                IPAddress[] addrs = await Dns.GetHostAddressesAsync(cleanHost, hanDns.Token);
+                if (addrs.Length == 0)
+                {
+                    return new KetQuaKiemTraKetNoi(false, cleanHost, port, sw.ElapsedMilliseconds, null, null, "DNS",
+                        $"Không tìm thấy địa chỉ IP cho tên máy chủ '{cleanHost}'.");
+                }
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                return new KetQuaKiemTraKetNoi(false, cleanHost, port, sw.ElapsedMilliseconds, null, null, "DNS",
+                    $"Hết thời gian phân giải tên máy chủ '{cleanHost}'.");
+            }
+            catch (SocketException ex)
+            {
+                return new KetQuaKiemTraKetNoi(false, cleanHost, port, sw.ElapsedMilliseconds, null, null, "DNS",
+                    $"Không phân giải được '{cleanHost}' ({ex.SocketErrorCode}).");
+            }
+        }
+
+        // 2. Kết nối TCP
+        using var client = new TcpClient { NoDelay = true };
+        CauHinhKeepAlive(client);
+        try
+        {
+            using var hanTcp = CancellationTokenSource.CreateLinkedTokenSource(token);
+            hanTcp.CancelAfter(TimeSpan.FromSeconds(ProtocolConstants.ClientConnectTimeoutSeconds));
+            await client.ConnectAsync(cleanHost, port, hanTcp.Token);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return new KetQuaKiemTraKetNoi(false, cleanHost, port, sw.ElapsedMilliseconds, null, null, "Timeout",
+                $"Quá thời gian chờ TCP tới {cleanHost}:{port}. Kiểm tra: cùng Wi-Fi/Hotspot hoặc VPN (Tailscale/Radmin), và Firewall máy Server đã mở cổng {port} chưa.");
+        }
+        catch (SocketException ex)
+        {
+            string goiY = ex.SocketErrorCode switch
+            {
+                SocketError.ConnectionRefused =>
+                    $"Kết nối tới {cleanHost}:{port} bị từ chối (ConnectionRefused): HealthServer chưa chạy, sai cổng, hoặc tunnel đã đóng.",
+                SocketError.TimedOut or SocketError.HostUnreachable or SocketError.NetworkUnreachable =>
+                    $"Không tới được {cleanHost}:{port} ({ex.SocketErrorCode}): khác mạng LAN/Wi-Fi, tường lửa Windows chặn cổng {port}, hoặc router bật AP Isolation.",
+                _ => $"Lỗi TCP tới {cleanHost}:{port} ({ex.SocketErrorCode}): {ex.Message}"
+            };
+            return new KetQuaKiemTraKetNoi(false, cleanHost, port, sw.ElapsedMilliseconds, null, null, "TCP", goiY);
+        }
+
+        // 3. Bắt tay TLS
+        string? actualThumbprint = null;
+        string? tlsRejectReason = null;
+        string? expectedThumbprint = LayExpectedThumbprint();
+
+        using var ssl = new SslStream(
+            client.GetStream(),
+            leaveInnerStreamOpen: false,
+            userCertificateValidationCallback: (_, cert, _, _) =>
+                XacThucChungChiTls(cert, expectedThumbprint, out actualThumbprint, out tlsRejectReason));
+
+        try
+        {
+            using var hanTls = CancellationTokenSource.CreateLinkedTokenSource(token);
+            hanTls.CancelAfter(TimeSpan.FromSeconds(ProtocolConstants.ClientConnectTimeoutSeconds));
+            await ssl.AuthenticateAsClientAsync(
+                new SslClientAuthenticationOptions
+                {
+                    TargetHost = "localhost",
+                    EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
+                },
+                hanTls.Token);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return new KetQuaKiemTraKetNoi(false, cleanHost, port, sw.ElapsedMilliseconds, null, actualThumbprint, "TLS",
+                $"Hết thời gian bắt tay TLS với {cleanHost}:{port}. Có thể cổng {port} không phải HealthServer bản TLS.");
+        }
+        catch (Exception ex) when (ex is AuthenticationException or IOException)
+        {
+            string lyDo = !string.IsNullOrWhiteSpace(tlsRejectReason) ? tlsRejectReason : ex.Message;
+            return new KetQuaKiemTraKetNoi(false, cleanHost, port, sw.ElapsedMilliseconds, null, actualThumbprint, "TLS",
+                $"Bắt tay TLS với {cleanHost}:{port} thất bại: {lyDo}");
+        }
+
+        // 4. Gửi PING kiểm tra tầng giao thức ứng dụng
+        try
+        {
+            var req = new BaseRequest
+            {
+                Command = CoreCommands.Ping,
+                RequestId = Guid.NewGuid().ToString("N")[..12],
+                Payload = "probe"
+            };
+            using var hanPing = CancellationTokenSource.CreateLinkedTokenSource(token);
+            hanPing.CancelAfter(TimeSpan.FromSeconds(5));
+
+            await LfFraming.WriteAsync(ssl, ProtocolHelper.SerializeData(req), hanPing.Token);
+            var reader = new LfFrameReader(ssl);
+            string? line = await reader.ReadLineAsync(hanPing.Token);
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                return new KetQuaKiemTraKetNoi(false, cleanHost, port, sw.ElapsedMilliseconds,
+                    ssl.SslProtocol.ToString(), actualThumbprint, "Protocol",
+                    $"Server {cleanHost}:{port} đóng kết nối trước khi trả PONG.");
+            }
+
+            BaseResponse? resp = ProtocolHelper.DeserializeData<BaseResponse>(line);
+            if (resp is null || resp.Status != ErrorCode.Success ||
+                !string.Equals(resp.Message, "PONG", StringComparison.Ordinal))
+            {
+                return new KetQuaKiemTraKetNoi(false, cleanHost, port, sw.ElapsedMilliseconds,
+                    ssl.SslProtocol.ToString(), actualThumbprint, "Protocol",
+                    $"Phản hồi không đúng chuẩn HealthServer (Status={resp?.Status}, Message={resp?.Message}).");
+            }
+
+            sw.Stop();
+            return new KetQuaKiemTraKetNoi(
+                true, cleanHost, port, sw.ElapsedMilliseconds,
+                ssl.SslProtocol.ToString(), actualThumbprint, null,
+                $"Kết nối thông suốt tới {cleanHost}:{port} ({sw.ElapsedMilliseconds} ms, {ssl.SslProtocol}).");
+        }
+        catch (Exception ex)
+        {
+            return new KetQuaKiemTraKetNoi(false, cleanHost, port, sw.ElapsedMilliseconds,
+                ssl.SslProtocol.ToString(), actualThumbprint, "Protocol",
+                $"Lỗi trao đổi PING/PONG với {cleanHost}:{port}: {ex.Message}");
+        }
+    }
+
+    private static string? LayExpectedThumbprint()
+    {
+        string? raw = Environment.GetEnvironmentVariable("HEALTH_SERVER_CERT_THUMBPRINT");
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        string cleaned = raw.Replace(":", string.Empty, StringComparison.Ordinal)
+                            .Replace(" ", string.Empty, StringComparison.Ordinal)
+                            .Trim();
+        return cleaned.Length > 0 ? cleaned : null;
+    }
+
+    internal static bool XacThucChungChiTls(
+        X509Certificate? cert,
+        string? expectedThumbprint,
+        out string? actualThumbprint,
+        out string? lyDo)
+    {
+        actualThumbprint = cert?.GetCertHashString(HashAlgorithmName.SHA256);
+        if (!string.IsNullOrEmpty(expectedThumbprint))
+        {
+            if (string.IsNullOrEmpty(actualThumbprint) ||
+                !string.Equals(actualThumbprint, expectedThumbprint, StringComparison.OrdinalIgnoreCase))
+            {
+                lyDo = $"Chứng chỉ không khớp HEALTH_SERVER_CERT_THUMBPRINT (nhận: {actualThumbprint ?? "không có"}).";
+                return false;
+            }
+        }
+
+        lyDo = null;
+        return true;
+    }
+
+    private static void CauHinhKeepAlive(TcpClient client)
+    {
+        try
+        {
+            client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+            client.Client.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 30);
+            client.Client.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 10);
+            client.Client.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
+        }
+        catch
+        {
+        }
     }
 }

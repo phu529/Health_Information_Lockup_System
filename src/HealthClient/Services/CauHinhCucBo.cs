@@ -64,6 +64,9 @@ namespace HealthClient.Services
         private static readonly string _duongDanBaoMatPin = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "HealthClient", "baomat-pin-cucbo.bin");
+        private static readonly string _duongDanServer = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "HealthClient", "server-endpoint.txt");
         private static readonly object _baoMatPinLock = new();
 
         private static string? _tenDaNho;
@@ -1081,6 +1084,63 @@ namespace HealthClient.Services
                 }
                 entry.TenBacSiHienThi = clean;
             }
+        }
+
+        public static (string Host, int Port)? DocDiaChiServer()
+        {
+            try
+            {
+                if (!File.Exists(_duongDanServer)) return null;
+                string raw = File.ReadAllText(_duongDanServer, Encoding.UTF8).Trim();
+                if (string.IsNullOrWhiteSpace(raw)) return null;
+
+                int defaultPort = HealthShared.ProtocolConstants.DefaultTcpPort;
+                if (raw.StartsWith('[') && raw.IndexOf(']') is int closeIdx && closeIdx > 1)
+                {
+                    string h6 = raw[1..closeIdx].Trim();
+                    string rest = raw[(closeIdx + 1)..].Trim();
+                    if (rest.StartsWith(':') && int.TryParse(rest[1..], out int p6) && p6 is >= 1 and <= 65535)
+                        return (h6, p6);
+                    return string.IsNullOrWhiteSpace(h6) ? null : (h6, defaultPort);
+                }
+
+                int colon = raw.LastIndexOf(':');
+                if (colon > 0 && raw.IndexOf(':') == colon &&
+                    int.TryParse(raw[(colon + 1)..].Trim(), out int p) && p is >= 1 and <= 65535)
+                {
+                    string h = raw[..colon].Trim();
+                    return string.IsNullOrWhiteSpace(h) ? null : (h, p);
+                }
+
+                return (raw, defaultPort);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static void LuuDiaChiServer(string? host, int? port = null)
+        {
+            try
+            {
+                string cleanHost = string.IsNullOrWhiteSpace(host) ? string.Empty : host.Trim();
+                int cleanPort = port is >= 1 and <= 65535
+                    ? port.Value
+                    : HealthShared.ProtocolConstants.DefaultTcpPort;
+
+                if (cleanHost.Length == 0 ||
+                    (string.Equals(cleanHost, "127.0.0.1", StringComparison.OrdinalIgnoreCase) &&
+                     cleanPort == HealthShared.ProtocolConstants.DefaultTcpPort))
+                {
+                    if (File.Exists(_duongDanServer)) File.Delete(_duongDanServer);
+                    return;
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(_duongDanServer)!);
+                File.WriteAllText(_duongDanServer, $"{cleanHost}:{cleanPort}", Encoding.UTF8);
+            }
+            catch { }
         }
     }
 }

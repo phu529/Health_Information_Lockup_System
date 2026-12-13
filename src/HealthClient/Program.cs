@@ -51,9 +51,31 @@ namespace HealthClient
 
             ThanhThongBaoHeThong.CheDoDuLieuMauDemo = false;
             HealthClient.Services.AppServices.Auth = new HealthClient.Services.AuthServiceTcp();
-            _ = HealthClient.Network.TcpClientHelper.Shared.ThuDoServerQuaUdpAsync();
+            bool coChiDinhServer = ApDungThamSoServer(args);
+            if (!coChiDinhServer)
+                _ = HealthClient.Network.TcpClientHelper.Shared.ThuDoServerQuaUdpAsync();
 
             Application.Run(new FrmVo());
+        }
+
+        private static bool ApDungThamSoServer(string[] args)
+        {
+            for (int i = 0; i < args.Length; i++)
+            {
+                string? raw = null;
+                if (string.Equals(args[i], "--server", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                    raw = args[i + 1];
+                else if (args[i].StartsWith("--server=", StringComparison.OrdinalIgnoreCase))
+                    raw = args[i]["--server=".Length..];
+
+                if (!string.IsNullOrWhiteSpace(raw) &&
+                    HealthClient.Network.TcpClientHelper.TryParseHostPort(raw, out string host, out int port))
+                {
+                    HealthClient.Network.TcpClientHelper.Shared.DatDiaChiServer(host, port, luuCucBo: false);
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static void ChupKiemThu(string outDir)

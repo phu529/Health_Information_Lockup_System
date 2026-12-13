@@ -1,35 +1,86 @@
-﻿using System.Net.Sockets;
+﻿using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography;
 using System.Text;
 using HealthShared;
 
 // =====================================================================
-// TCP PROBE - công cụ thử lõi TCP của Server (Bước 1.3)
+// TCP PROBE - công cụ thử lõi TCP/TLS của Server (LAN & Internet)
 //
 // Cách chạy (Server phải đang chạy):
-//   dotnet run --project tools\TcpProbe                 chạy các kịch bản thử, in PASS/FAIL
-//   dotnet run --project tools\TcpProbe -- 127.0.0.1 5000
-//   dotnet run --project tools\TcpProbe -- --giu 2      mở 2 kết nối và GIỮ MỞ (chụp ảnh log Server "đang nối: 2")
-//
-// Các kịch bản dùng lệnh PING (không cần cơ sở dữ liệu). PING trả lại đúng Payload đã gửi.
+//   dotnet run --project tools\TcpProbe
+//   dotnet run --project tools\TcpProbe -- 192.168.1.10 5000
+//   dotnet run --project tools\TcpProbe -- 0.tcp.ap.ngrok.io:14321
+//   dotnet run --project tools\TcpProbe -- 127.0.0.1 5000 --pin <SHA256>
+//   dotnet run --project tools\TcpProbe -- --giu 2
 // =====================================================================
-
-string host = args.FirstOrDefault(a => !a.StartsWith("--") && !int.TryParse(a, out _)) ?? "127.0.0.1";
-int port = args.Select(a => int.TryParse(a, out int p) ? p : 0).FirstOrDefault(p => p > 1024);
-if (port == 0) port = ProtocolConstants.DefaultTcpPort;
 
 Console.OutputEncoding = Encoding.UTF8;
 
-if (args.Contains("--giu"))
+string host = "127.0.0.1";
+int port = ProtocolConstants.DefaultTcpPort;
+bool useTls = !args.Any(a => string.Equals(a, "--raw", StringComparison.OrdinalIgnoreCase));
+string? expectedPin = null;
+int? giuSo = null;
+bool hostAssigned = false;
+
+for (int i = 0; i < args.Length; i++)
 {
-    int soKetNoi = int.TryParse(args.SkipWhile(a => a != "--giu").Skip(1).FirstOrDefault(), out int n) ? n : 2;
-    await GiuKetNoiAsync(host, port, soKetNoi);
+    string a = args[i];
+    if (string.Equals(a, "--raw", StringComparison.OrdinalIgnoreCase))
+        continue;
+
+    if (string.Equals(a, "--pin", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+    {
+        expectedPin = args[++i].Replace(":", "", StringComparison.Ordinal).Replace(" ", "", StringComparison.Ordinal).Trim();
+        continue;
+    }
+
+    if (string.Equals(a, "--giu", StringComparison.OrdinalIgnoreCase))
+    {
+        giuSo = (i + 1 < args.Length && int.TryParse(args[i + 1], out int n)) ? (i++, n).Item2 : 2;
+        continue;
+    }
+
+    if (a.StartsWith("--", StringComparison.Ordinal))
+        continue;
+
+    if (int.TryParse(a, out int standalonePort) && standalonePort is >= 1 and <= 65535 && hostAssigned)
+    {
+        port = standalonePort;
+        continue;
+    }
+
+    string trimmed = a.Trim();
+    if (trimmed.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase))
+        trimmed = trimmed["tcp://".Length..].Trim();
+
+    int colonIdx = trimmed.LastIndexOf(':');
+    if (colonIdx > 0 && trimmed.IndexOf(':') == colonIdx &&
+        int.TryParse(trimmed[(colonIdx + 1)..], out int embeddedPort) && embeddedPort is >= 1 and <= 65535)
+    {
+        host = trimmed[..colonIdx];
+        port = embeddedPort;
+        hostAssigned = true;
+    }
+    else
+    {
+        host = trimmed;
+        hostAssigned = true;
+    }
+}
+
+if (giuSo is { } count)
+{
+    await GiuKetNoiAsync(host, port, count);
     return 0;
 }
 
-Console.WriteLine($"=== TCP PROBE -> {host}:{port} ===\n");
+Console.WriteLine($"=== TCP PROBE -> {host}:{port} ({(useTls ? "TLS 1.2/1.3" : "RAW TCP")}) ===\n");
 var ketQua = new List<(string Ten, bool Dat, string GhiChu)>();
 
-await Chay("T1  PING cơ bản (nhận PONG, đúng RequestId)", T1_Ping);
+await Chay("T1  PING cơ bản + xác nhận bắt tay TLS (nhận PONG, đúng RequestId)", T1_Ping);
 await Chay("T2  #9 Dính gói: 3 yêu cầu trong MỘT lần ghi -> đủ 3 phản hồi, đúng thứ tự", T2_DinhGoi);
 await Chay("T3  #8 Phân mảnh: 1 yêu cầu gửi từng 3 byte (cắt giữa chữ có dấu) -> ghép đúng", T3_PhanManh);
 await Chay("T4  Dòng trống + kết thúc CRLF được chấp nhận", T4_DongTrongVaCrlf);
@@ -61,13 +112,49 @@ async Task Chay(string ten, Func<Task<string>> kichBan)
     }
 }
 
-// ---- Dụng cụ: một kết nối thô, tự đóng khung bằng tay để cố ý gửi "sai cách" ----
-async Task<(TcpClient C, NetworkStream S, LfFrameReader R)> Noi()
+async Task<(TcpClient C, Stream S, LfFrameReader R, string? TlsProto, string? CertSha256)> Noi()
 {
     var c = new TcpClient { NoDelay = true };
-    await c.ConnectAsync(host, port);
-    var s = c.GetStream();
-    return (c, s, new LfFrameReader(s));
+    try
+    {
+        using var hanNoi = new CancellationTokenSource(TimeSpan.FromSeconds(ProtocolConstants.ClientConnectTimeoutSeconds));
+        await c.ConnectAsync(host, port, hanNoi.Token);
+
+        if (!useTls)
+        {
+            NetworkStream net = c.GetStream();
+            return (c, net, new LfFrameReader(net), "NONE", null);
+        }
+
+        string? actualHash = null;
+        var ssl = new SslStream(
+            c.GetStream(),
+            leaveInnerStreamOpen: false,
+            userCertificateValidationCallback: (_, cert, _, _) =>
+            {
+                actualHash = cert?.GetCertHashString(HashAlgorithmName.SHA256);
+                if (!string.IsNullOrEmpty(expectedPin))
+                    return !string.IsNullOrEmpty(actualHash) &&
+                           string.Equals(actualHash, expectedPin, StringComparison.OrdinalIgnoreCase);
+                return true;
+            });
+
+        using var hanTls = new CancellationTokenSource(TimeSpan.FromSeconds(ProtocolConstants.ClientConnectTimeoutSeconds));
+        await ssl.AuthenticateAsClientAsync(
+            new SslClientAuthenticationOptions
+            {
+                TargetHost = "localhost",
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
+            },
+            hanTls.Token);
+
+        return (c, ssl, new LfFrameReader(ssl), ssl.SslProtocol.ToString(), actualHash);
+    }
+    catch
+    {
+        c.Dispose();
+        throw;
+    }
 }
 
 static string TaoPing(string id, string payload) =>
@@ -86,25 +173,28 @@ static void Kiem(bool dung, string loi) { if (!dung) throw new Exception(loi); }
 // ---- Các kịch bản ----
 async Task<string> T1_Ping()
 {
-    var (c, s, r) = await Noi();
+    var (c, s, r, proto, hash) = await Noi();
     using (c)
+    using (s)
     {
         await LfFraming.WriteAsync(s, TaoPing("abc", "xin chao"));
         var kq = await DocPhanHoi(r);
         Kiem(kq.Status == ErrorCode.Success && kq.Message == "PONG", $"Status={kq.Status} Message={kq.Message}");
         Kiem(kq.RequestId == "abc" && kq.Payload == "xin chao", "RequestId/Payload không khớp");
-        return "PONG";
+        string shortHash = string.IsNullOrEmpty(hash) ? "none" : hash[..Math.Min(16, hash.Length)] + "...";
+        return $"PONG ({proto}, CertSHA256={shortHash})";
     }
 }
 
 async Task<string> T2_DinhGoi()
 {
-    var (c, s, r) = await Noi();
+    var (c, s, r, _, _) = await Noi();
     using (c)
+    using (s)
     {
-        // Ghép 3 dòng thành MỘT mảng byte và ghi một lần: bên nhận có thể đọc cả 3 trong một lần.
         byte[] goi = Encoding.UTF8.GetBytes(TaoPing("A", "1") + "\n" + TaoPing("B", "2") + "\n" + TaoPing("C", "3") + "\n");
         await s.WriteAsync(goi);
+        await s.FlushAsync();
         foreach (var (id, nd) in new[] { ("A", "1"), ("B", "2"), ("C", "3") })
         {
             var kq = await DocPhanHoi(r);
@@ -117,17 +207,17 @@ async Task<string> T2_DinhGoi()
 async Task<string> T3_PhanManh()
 {
     const string noiDung = "Đặng Thị Hạnh bị ho, sốt 38,5°C và đau họng ✓";
-    var (c, s, r) = await Noi();
+    var (c, s, r, _, _) = await Noi();
     using (c)
+    using (s)
     {
-        // Dùng JSON có chữ gốc (không escape) để một ký tự tiếng Việt chiếm 2-3 byte, rồi cắt từng 3 byte.
         string json = "{\"Command\":\"PING\",\"RequestId\":\"frag\",\"Payload\":\"" + noiDung + "\"}";
         byte[] byteJson = Encoding.UTF8.GetBytes(json + "\n");
         for (int i = 0; i < byteJson.Length; i += 3)
         {
             await s.WriteAsync(byteJson.AsMemory(i, Math.Min(3, byteJson.Length - i)));
             await s.FlushAsync();
-            await Task.Delay(8);   // để các mảnh tới Server thành nhiều lần đọc riêng
+            await Task.Delay(8);
         }
         var kq = await DocPhanHoi(r);
         Kiem(kq.RequestId == "frag", $"RequestId={kq.RequestId}");
@@ -138,10 +228,12 @@ async Task<string> T3_PhanManh()
 
 async Task<string> T4_DongTrongVaCrlf()
 {
-    var (c, s, r) = await Noi();
+    var (c, s, r, _, _) = await Noi();
     using (c)
+    using (s)
     {
         await s.WriteAsync(Encoding.UTF8.GetBytes("\n\n" + TaoPing("crlf", "ok") + "\r\n"));
+        await s.FlushAsync();
         var kq = await DocPhanHoi(r);
         Kiem(kq.RequestId == "crlf" && kq.Payload == "ok", "không nhận đúng phản hồi");
         return "bỏ qua dòng trống, nhận CRLF";
@@ -152,8 +244,9 @@ async Task<string> T5_HaiClient()
 {
     async Task<int> MotClient(string ten)
     {
-        var (c, s, r) = await Noi();
+        var (c, s, r, _, _) = await Noi();
         using (c)
+        using (s)
         {
             int dung = 0;
             for (int i = 0; i < 50; i++)
@@ -175,8 +268,9 @@ async Task<string> T6_HaiMuoiClient()
 {
     async Task<int> MotClient(int so)
     {
-        var (c, s, r) = await Noi();
+        var (c, s, r, _, _) = await Noi();
         using (c)
+        using (s)
         {
             int dung = 0;
             for (int i = 0; i < 20; i++)
@@ -196,14 +290,16 @@ async Task<string> T6_HaiMuoiClient()
 
 async Task<string> T7_LoiNhe()
 {
-    var (c, s, r) = await Noi();
+    var (c, s, r, _, _) = await Noi();
     using (c)
+    using (s)
     {
         await LfFraming.WriteAsync(s, ProtocolHelper.SerializeData(new BaseRequest { Command = "KHONG_CO_LENH_NAY", RequestId = "x1", Payload = "" }));
         var a = await DocPhanHoi(r);
         Kiem(a.Status == ErrorCode.NotFound && a.RequestId == "x1", $"Lệnh lạ: Status={a.Status}");
 
         await s.WriteAsync(Encoding.UTF8.GetBytes("day khong phai json\n"));
+        await s.FlushAsync();
         var b = await DocPhanHoi(r);
         Kiem(b.Status == ErrorCode.BadRequest, $"JSON hỏng: Status={b.Status}");
 
@@ -216,15 +312,26 @@ async Task<string> T7_LoiNhe()
 
 async Task<string> T8_QuaDai()
 {
-    var (c, s, r) = await Noi();
+    var (c, s, r, _, _) = await Noi();
     using (c)
+    using (s)
     {
-        // 70.000 ký tự 'a' không có LF: vượt 64 KiB.
-        try { await s.WriteAsync(Encoding.UTF8.GetBytes(new string('a', 70_000))); } catch (IOException) { }
+        try
+        {
+            await s.WriteAsync(Encoding.UTF8.GetBytes(new string('a', 70_000)));
+            await s.FlushAsync();
+        }
+        catch (IOException) { }
+
         var kq = await DocPhanHoi(r);
         Kiem(kq.Status == ErrorCode.PayloadTooLarge, $"Mong 413, nhận {kq.Status}");
         string? tiep = null;
-        try { using var han = new CancellationTokenSource(2000); tiep = await r.ReadLineAsync(han.Token); } catch (IOException) { }
+        try
+        {
+            using var han = new CancellationTokenSource(2000);
+            tiep = await r.ReadLineAsync(han.Token);
+        }
+        catch (IOException) { }
         Kiem(tiep is null, "Server chưa đóng kết nối sau 413");
         return "413 rồi đóng";
     }
@@ -232,15 +339,17 @@ async Task<string> T8_QuaDai()
 
 async Task<string> T9_RotDotNgot()
 {
-    var (c1, s1, r1) = await Noi();
+    var (c1, s1, r1, _, _) = await Noi();
     await LfFraming.WriteAsync(s1, TaoPing("truoc", "x"));
     await DocPhanHoi(r1);
-    c1.LingerState = new LingerOption(true, 0);   // đóng kiểu RST: giống rút dây/tắt tiến trình
+    c1.LingerState = new LingerOption(true, 0);   // đóng kiểu RST trước khi TLS kịp gửi close_notify
     c1.Dispose();
+    try { s1.Dispose(); } catch { }
     await Task.Delay(300);
 
-    var (c2, s2, r2) = await Noi();
+    var (c2, s2, r2, _, _) = await Noi();
     using (c2)
+    using (s2)
     {
         await LfFraming.WriteAsync(s2, TaoPing("sau", "y"));
         var kq = await DocPhanHoi(r2);
@@ -251,16 +360,21 @@ async Task<string> T9_RotDotNgot()
 
 async Task GiuKetNoiAsync(string h, int p, int so)
 {
-    var dsKetNoi = new List<TcpClient>();
+    var dsKetNoi = new List<(TcpClient C, Stream S)>();
     for (int i = 0; i < so; i++)
     {
-        var c = new TcpClient { NoDelay = true };
-        await c.ConnectAsync(h, p);
-        dsKetNoi.Add(c);
-        Console.WriteLine($"Đã mở kết nối #{i + 1} từ {c.Client.LocalEndPoint}");
+        var (c, s, r, proto, _) = await Noi();
+        await LfFraming.WriteAsync(s, TaoPing($"giu-{i + 1}", "hold"));
+        await DocPhanHoi(r);
+        dsKetNoi.Add((c, s));
+        Console.WriteLine($"Đã mở kết nối #{i + 1} ({proto}) từ {c.Client.LocalEndPoint}");
     }
     Console.WriteLine($"\nĐang giữ {so} kết nối tới {h}:{p}. Chụp ảnh log Server (phải ghi 'đang nối: {so}').");
     Console.WriteLine("Nhấn Enter để đóng các kết nối...");
     Console.ReadLine();
-    foreach (var c in dsKetNoi) c.Dispose();
+    foreach (var (c, s) in dsKetNoi)
+    {
+        try { s.Dispose(); } catch { }
+        c.Dispose();
+    }
 }
