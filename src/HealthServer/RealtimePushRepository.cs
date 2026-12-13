@@ -95,6 +95,19 @@ internal sealed class RealtimePushRepository
                     );
                 END;
 
+                IF OBJECT_ID(N'dbo.EmergencyAlerts', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE dbo.EmergencyAlerts (
+                        AlertID bigint IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        UserID int NOT NULL,
+                        TrieuChung nvarchar(300) NOT NULL,
+                        Muc tinyint NOT NULL,
+                        TrangThai varchar(20) NOT NULL DEFAULT 'Pending',
+                        ThoiGianBao datetime2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
+                        FOREIGN KEY (UserID) REFERENCES dbo.Users(UserID)
+                    );
+                END;
+
                 IF NOT EXISTS (SELECT 1 FROM dbo.Faqs)
                 BEGIN
                     INSERT INTO dbo.Faqs (DanhMuc, CauHoi, CauTraLoi) VALUES
@@ -150,26 +163,44 @@ internal sealed class RealtimePushRepository
             }
         }
 
-        // Lưu AuditLogs trước khi đẩy EMERGENCY_PUSH
+        // Ghi bản ghi khẩn cấp vào dbo.EmergencyAlerts và ghi nhật ký dbo.AuditLogs theo schema chuẩn
         long alertId = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        try
+        string safeSymptom = trieuChung.Length > 300 ? trieuChung[..300] : trieuChung;
+        byte safeLevel = (byte)Math.Clamp(muc, 1, 255);
+
+        using (var alertCmd = conn.CreateCommand())
         {
-            using var auditCmd = conn.CreateCommand();
+            alertCmd.CommandText = """
+                INSERT INTO dbo.EmergencyAlerts (UserID, TrieuChung, Muc)
+                OUTPUT INSERTED.AlertID
+                VALUES (@UserID, @TrieuChung, @Muc);
+                """;
+            alertCmd.Parameters.AddWithValue("@UserID", userId);
+            alertCmd.Parameters.AddWithValue("@TrieuChung", safeSymptom);
+            alertCmd.Parameters.AddWithValue("@Muc", safeLevel);
+            var alertObj = await alertCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            if (alertObj is not null)
+                alertId = Convert.ToInt64(alertObj);
+        }
+
+        string? safeIp = string.IsNullOrWhiteSpace(clientIp)
+            ? null
+            : (clientIp.Length > 45 ? clientIp[..45] : clientIp);
+        string chiTiet = $"AlertID={alertId}; Muc={safeLevel}; TrieuChung={safeSymptom}";
+        if (chiTiet.Length > 2000)
+            chiTiet = chiTiet[..2000];
+
+        using (var auditCmd = conn.CreateCommand())
+        {
             auditCmd.CommandText = """
-                INSERT INTO dbo.AuditLogs (UserID, HanhDong, TenBang, BanGhiID, ChiTiet, DiaChiIP)
-                OUTPUT INSERTED.AuditID
-                VALUES (@UserID, N'EMERGENCY_ALERT', N'Users', @UserID, @ChiTiet, @IP);
+                INSERT INTO dbo.AuditLogs (UserID, HanhDong, TenBang, DoiTuongID, ThanhCong, ChiTiet, ClientIP)
+                OUTPUT INSERTED.AuditLogID
+                VALUES (@UserID, 'EMERGENCY_ALERT', N'EmergencyAlerts', CAST(@UserID AS nvarchar(128)), 1, @ChiTiet, @IP);
                 """;
             auditCmd.Parameters.AddWithValue("@UserID", userId);
-            auditCmd.Parameters.AddWithValue("@ChiTiet", $"Muc={muc}; TrieuChung={trieuChung}");
-            auditCmd.Parameters.AddWithValue("@IP", (object?)clientIp ?? DBNull.Value);
-            var idObj = await auditCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
-            if (idObj is not null)
-                alertId = Convert.ToInt64(idObj);
-        }
-        catch
-        {
-            // Nếu bảng AuditLogs khác cấu trúc cột, vẫn giữ alertId để không chặn luồng khẩn cấp 115
+            auditCmd.Parameters.AddWithValue("@ChiTiet", chiTiet);
+            auditCmd.Parameters.AddWithValue("@IP", (object?)safeIp ?? DBNull.Value);
+            await auditCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         }
 
         return new EmergencyPushPayload(

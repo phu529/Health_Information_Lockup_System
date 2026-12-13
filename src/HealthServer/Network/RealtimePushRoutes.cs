@@ -130,9 +130,9 @@ internal static class RealtimePushRoutes
         if (session.UserId is not int userId)
             return ChuaDangNhap(request.Command);
 
-        bool isAdmin = string.Equals(session.Role, "ContentAdmin", StringComparison.OrdinalIgnoreCase) ||
-                       string.Equals(session.Role, "SystemAdmin", StringComparison.OrdinalIgnoreCase);
-        if (!isAdmin)
+        bool isSystemAdmin = string.Equals(session.Role, "SystemAdmin", StringComparison.OrdinalIgnoreCase);
+        bool isContentAdmin = string.Equals(session.Role, "ContentAdmin", StringComparison.OrdinalIgnoreCase);
+        if (!isSystemAdmin && !isContentAdmin)
             return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Bạn không có quyền phát thông báo toàn hệ thống.");
 
         if (string.IsNullOrWhiteSpace(request.Payload))
@@ -141,6 +141,9 @@ internal static class RealtimePushRoutes
         var payload = ProtocolHelper.DeserializeData<BroadcastSendPayload>(request.Payload);
         if (payload is null || string.IsNullOrWhiteSpace(payload.TieuDe) || string.IsNullOrWhiteSpace(payload.NoiDung))
             return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Tiêu đề và nội dung thông báo không được để trống.");
+
+        if (isContentAdmin && string.Equals(payload.Loai?.Trim(), "BaoTri", StringComparison.OrdinalIgnoreCase))
+            return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Chỉ Quản trị hệ thống mới được phát thông báo bảo trì.");
 
         var item = await repository.SaveBroadcastAsync(userId, payload, ct).ConfigureAwait(false);
 
@@ -229,10 +232,17 @@ internal static class RealtimePushRoutes
                 return Task.FromResult(RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Số khối phải lớn hơn 0 khi có tệp đính kèm."));
         }
 
-        ActiveUploads[payload.FileId] = new UploadState
+        string fileId = payload.FileId.Trim();
+        if (!IsSafeFileId(fileId))
+            return Task.FromResult(RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "FileId chỉ được gồm chữ cái, số, dấu '-' hoặc '_' (tối đa 64 ký tự)."));
+
+        if (ActiveUploads.TryGetValue(fileId, out var existing) && existing.UserId != userId)
+            return Task.FromResult(RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "FileId đang thuộc về một phiên tải tệp khác."));
+
+        ActiveUploads[fileId] = new UploadState
         {
             UserId = userId,
-            FileId = payload.FileId,
+            FileId = fileId,
             TenFile = string.IsNullOrWhiteSpace(payload.TenFile) ? null : Path.GetFileName(payload.TenFile.Trim()),
             TongByte = payload.TongByte,
             SoKhoi = payload.SoKhoi,
@@ -255,7 +265,8 @@ internal static class RealtimePushRoutes
         if (payload is null || string.IsNullOrWhiteSpace(payload.FileId) || string.IsNullOrWhiteSpace(payload.DuLieuBase64))
             return Task.FromResult(RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Khối dữ liệu không hợp lệ."));
 
-        if (!ActiveUploads.TryGetValue(payload.FileId, out var state) || state.UserId != userId)
+        string fileId = payload.FileId.Trim();
+        if (!ActiveUploads.TryGetValue(fileId, out var state) || state.UserId != userId)
             return Task.FromResult(RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy phiên tải tệp."));
 
         if (payload.ChiSo < 0 || payload.ChiSo >= state.SoKhoi)
@@ -294,7 +305,11 @@ internal static class RealtimePushRoutes
         if (payload is null || string.IsNullOrWhiteSpace(payload.FileId))
             return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "FileId không hợp lệ.");
 
-        if (!ActiveUploads.TryRemove(payload.FileId, out var state) || state.UserId != userId)
+        string fileId = payload.FileId.Trim();
+        if (!ActiveUploads.TryGetValue(fileId, out var state) || state.UserId != userId)
+            return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy phiên tải tệp.");
+
+        if (!ActiveUploads.TryRemove(new KeyValuePair<string, UploadState>(fileId, state)))
             return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy phiên tải tệp.");
 
         string? savedPath = null;
@@ -336,6 +351,23 @@ internal static class RealtimePushRoutes
             ErrorCode.Success,
             "Đã tiếp nhận báo lỗi / góp ý thành công.",
             ProtocolHelper.SerializeData(ticket));
+    }
+
+    private static bool IsSafeFileId(string fileId)
+    {
+        if (string.IsNullOrEmpty(fileId) || fileId.Length > 64)
+            return false;
+
+        foreach (char c in fileId)
+        {
+            bool ok = (c >= '0' && c <= '9') ||
+                      (c >= 'A' && c <= 'Z') ||
+                      (c >= 'a' && c <= 'z') ||
+                      c == '-' || c == '_';
+            if (!ok)
+                return false;
+        }
+        return true;
     }
 
     private static BaseResponse ChuaDangNhap(string command) =>
