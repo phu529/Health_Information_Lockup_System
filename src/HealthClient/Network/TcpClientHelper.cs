@@ -32,7 +32,7 @@ public sealed class TcpClientHelper : IDisposable
     /// (Bước 1.5 sẽ thay bằng UDP Discovery tự dò IP.)
     /// </summary>
     public string Host { get; set; } =
-        Environment.GetEnvironmentVariable("HEALTH_SERVER_HOST") is { Length: > 0 } h ? h : "10.63.115.32";
+        Environment.GetEnvironmentVariable("HEALTH_SERVER_HOST") is { Length: > 0 } h ? h : "127.0.0.1";
 
     public int Port { get; set; } = ProtocolConstants.DefaultTcpPort;
 
