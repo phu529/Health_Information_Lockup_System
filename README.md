@@ -41,7 +41,8 @@
 ```text
 Health_Information_Lockup_System/
 ├── .github/workflows/
-│   └── dotnet-ci.yml             # Tự động build và test khi đẩy code
+│   ├── dotnet-ci.yml             # Tự động build, test và kiểm tra SQL
+│   └── README.md                 # Giải thích công dụng luồng kiểm tra CI
 ├── src/
 │   ├── HealthClient/             # Ứng dụng máy tính (WinForms)
 │   │   ├── Program.cs            # Điểm chạy ứng dụng, --ui và --server
@@ -112,9 +113,3 @@ dotnet run --project tools/TcpProbe -- 127.0.0.1 5000
 - [Tổng hợp tài liệu & giải thích các tệp trong repo](docs/README.md)
 - [Đặc tả trao đổi giữa Client và Server](docs/protocol.md)
 - [Chính sách bảo mật](SECURITY.md) · [Hướng dẫn đóng góp](CONTRIBUTING.md) · [Quy tắc ứng xử](CODE_OF_CONDUCT.md)
-
-## Thành viên đóng góp
-
-| [<img src="https://github.com/phu529.png" width="48" height="48" alt="phu529"/><br/><sub><b>phu529</b></sub>](https://github.com/phu529) | [<img src="https://github.com/NguyenHuynh307.png" width="48" height="48" alt="NguyenHuynh307"/><br/><sub><b>NguyenHuynh307</b></sub>](https://github.com/NguyenHuynh307) | [<img src="https://github.com/letrongphu123.png" width="48" height="48" alt="letrongphu123"/><br/><sub><b>letrongphu123</b></sub>](https://github.com/letrongphu123) | [<img src="https://github.com/hoanganh120507.png" width="48" height="48" alt="hoanganh120507"/><br/><sub><b>hoanganh120507</b></sub>](https://github.com/hoanganh120507) |
-| :---: | :---: | :---: | :---: |
-| Vĩnh Phú | Thanh Nguyên | Trọng Phú | Hoàng Anh |

@@ -71,3 +71,31 @@ jobs:
 
       - name: Build TcpProbe tool
         run: dotnet build tools/TcpProbe/TcpProbe.csproj --nologo
+
+  sql-schema-check:
+    name: SQL Schema Check
+    runs-on: windows-latest
+    environment:
+      name: SQL Schema Check
+      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate SQL files and core tables
+        shell: pwsh
+        run: |
+          $utf8Strict = [System.Text.UTF8Encoding]::new($false, $true)
+          $sqlFiles = Get-ChildItem -Path "database" -Filter "*.sql"
+          if (-not $sqlFiles) { throw "No .sql files found in database/." }
+          foreach ($f in $sqlFiles) {
+            if ($f.Length -eq 0) { throw "Empty SQL file: $($f.Name)" }
+            $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
+            [void]$utf8Strict.GetString($bytes)
+            Write-Host "OK: $($f.Name) ($($f.Length) bytes)"
+          }
+          $mainSql = Get-Content -Path "database/HealthInfoDB.sql" -Raw -Encoding utf8
+          foreach ($req in @("HealthInfoDB", "dbo.Users", "dbo.Symptoms", "dbo.Diseases", "dbo.Medicines", "dbo.HealthProfiles", "dbo.SearchHistory", "dbo.AuditLogs", "dbo.Sessions")) {
+            if ($mainSql -notmatch [regex]::Escape($req)) { throw "Missing required object '$req' in database/HealthInfoDB.sql" }
+          }
+          Write-Host "SQL schema check passed."

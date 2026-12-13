@@ -9,7 +9,7 @@ Tài liệu này giải thích ngắn gọn bằng tiếng Việt công dụng c
 - **`SECURITY.md`**: Nêu rõ các lớp bảo vệ của đồ án và cách báo riêng khi gặp sự cố lộ thông tin thay vì đăng công khai.
 - **`CONTRIBUTING.md`**: Hướng dẫn ngắn cách tạo nhánh, chạy thử trên máy và giữ nề nếp trước khi gộp bài vào nhánh chính.
 - **`.editorconfig` và `.gitattributes`**: Giúp Visual Studio trên máy của các thành viên thống nhất dấu xuống dòng và bảng mã tiếng Việt khi kéo hoặc đẩy code.
-- **`.github/workflows/dotnet-ci.yml`**: Tự động biên dịch và chạy kiểm tra mỗi khi có người đẩy code lên GitHub, đồng thời hiển thị trạng thái kiểm tra xanh/đỏ ở mục Deployments bên phải trang repo.
+- **`.github/workflows/dotnet-ci.yml` và `.github/workflows/README.md`**: Tự động kiểm tra biên dịch, unit test, công cụ mạng và tệp SQL mỗi khi có người đẩy code lên GitHub, đồng thời hiển thị trạng thái xanh/đỏ ở mục Deployments bên phải trang repo (xem giải thích riêng ở `.github/workflows/README.md`).
 
 ## 2. Tài liệu trong thư mục `docs/`
 
