@@ -1,0 +1,40 @@
+name: dotnet-ci
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: dotnet-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build & Unit Tests (.NET 10)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore solution
+        run: dotnet restore Health_Information_Lockup_System.sln
+
+      - name: Build solution
+        run: dotnet build Health_Information_Lockup_System.sln --no-restore --nologo
+
+      - name: Build TcpProbe tool
+        run: dotnet build tools/TcpProbe/TcpProbe.csproj --nologo
+
+      - name: Run unit tests
+        run: dotnet test src/HealthServer.Tests/HealthServer.Tests.csproj --no-build --nologo
