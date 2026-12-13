@@ -468,6 +468,17 @@ namespace HealthClient.UIToiGian
                         _loiChung.Text = "Tên đăng nhập hoặc email đã được sử dụng. Vui lòng kiểm tra lại cả hai ô.";
                         _vungNhap.ScrollControlIntoView(_ten);
                         _ten.Focus();
+                        if (!string.IsNullOrWhiteSpace(kq.ThongBao) &&
+                            kq.ThongBao.Contains("Email", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _email.Loi = kq.ThongBao;
+                            _email.Focus();
+                        }
+                        else
+                        {
+                            _ten.Loi = kq.ThongBao ?? "Tên này đã có người dùng.";
+                            _ten.Focus();
+                        }
                         break;
 
                     case MaKetQua.LoiKetNoi:
