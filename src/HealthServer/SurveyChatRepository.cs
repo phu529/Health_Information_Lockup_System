@@ -71,22 +71,27 @@ internal sealed class SurveyChatRepository
                     CREATE INDEX IX_QuickSurveys_UserID_NgayTao ON dbo.QuickSurveys(UserID, NgayTao DESC);
                 END;
 
-                IF OBJECT_ID(N'dbo.BacSi', N'U') IS NULL
+                IF OBJECT_ID(N'dbo.Doctors', N'U') IS NULL
                 BEGIN
-                    CREATE TABLE dbo.BacSi (
-                        DoctorID int IDENTITY(1,1) PRIMARY KEY,
+                    CREATE TABLE dbo.Doctors (
+                        DoctorID int IDENTITY(1,1) NOT NULL PRIMARY KEY,
                         HoTen nvarchar(150) NOT NULL,
                         ChuyenKhoa nvarchar(150) NOT NULL,
-                        TrangThai varchar(20) NOT NULL DEFAULT 'Ranh',
-                        LaBacSiAoHeThong bit NOT NULL DEFAULT 0,
-                        NgayCapNhat datetime2(3) NOT NULL DEFAULT SYSUTCDATETIME()
+                        ChucVu nvarchar(200) NULL,
+                        NoiCongTac nvarchar(250) NOT NULL,
+                        SDTCongKhai nvarchar(120) NULL,
+                        SoCchn nvarchar(100) NULL,
+                        CoSoCchnCongKhai bit NOT NULL DEFAULT 0,
+                        DangRanh bit NOT NULL DEFAULT 1,
+                        IsPublished bit NOT NULL DEFAULT 1,
+                        LaBacSiAoHeThong bit NOT NULL DEFAULT 0
                     );
                 END;
 
-                IF NOT EXISTS (SELECT 1 FROM dbo.BacSi)
+                IF NOT EXISTS (SELECT 1 FROM dbo.Doctors)
                 BEGIN
-                    INSERT INTO dbo.BacSi (HoTen, ChuyenKhoa, TrangThai, LaBacSiAoHeThong)
-                    VALUES (N'Bác sĩ tư vấn hệ thống', N'Tư vấn chung', 'Ranh', 1);
+                    INSERT INTO dbo.Doctors (HoTen, ChuyenKhoa, NoiCongTac, DangRanh, IsPublished, LaBacSiAoHeThong)
+                    VALUES (N'Bác sĩ tư vấn hệ thống', N'Tư vấn chung', N'Hệ thống trực tuyến', 1, 1, 1);
                 END;
 
                 IF OBJECT_ID(N'dbo.TinNhan', N'U') IS NULL
@@ -433,11 +438,11 @@ internal sealed class SurveyChatRepository
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = """
-                UPDATE dbo.BacSi
-                SET TrangThai = @TrangThai, NgayCapNhat = SYSUTCDATETIME()
+                UPDATE dbo.Doctors
+                SET DangRanh = @DangRanh
                 WHERE DoctorID = @DoctorID;
                 """;
-            cmd.Parameters.AddWithValue("@TrangThai", normalized);
+            cmd.Parameters.AddWithValue("@DangRanh", dangRanh);
             cmd.Parameters.AddWithValue("@DoctorID", doctorId);
             int affected = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             if (affected > 0)
@@ -446,23 +451,23 @@ internal sealed class SurveyChatRepository
 
         using var fallbackCmd = conn.CreateCommand();
         fallbackCmd.CommandText = """
-            UPDATE TOP (1) dbo.BacSi
-            SET TrangThai = @TrangThai, NgayCapNhat = SYSUTCDATETIME()
+            UPDATE TOP (1) dbo.Doctors
+            SET DangRanh = @DangRanh
             OUTPUT INSERTED.DoctorID
             WHERE LaBacSiAoHeThong = 1;
             """;
-        fallbackCmd.Parameters.AddWithValue("@TrangThai", normalized);
+        fallbackCmd.Parameters.AddWithValue("@DangRanh", dangRanh);
         var updatedId = await fallbackCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         if (updatedId is int id)
             return (id, dangRanh);
 
         using var anyCmd = conn.CreateCommand();
         anyCmd.CommandText = """
-            UPDATE TOP (1) dbo.BacSi
-            SET TrangThai = @TrangThai, NgayCapNhat = SYSUTCDATETIME()
+            UPDATE TOP (1) dbo.Doctors
+            SET DangRanh = @DangRanh
             OUTPUT INSERTED.DoctorID;
             """;
-        anyCmd.Parameters.AddWithValue("@TrangThai", normalized);
+        anyCmd.Parameters.AddWithValue("@DangRanh", dangRanh);
         var firstId = await anyCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return (firstId is int fid ? fid : 1, dangRanh);
     }
@@ -646,8 +651,8 @@ internal sealed class SurveyChatRepository
         await conn.OpenAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = doctorId > 0
-            ? "SELECT TOP 1 DoctorID, HoTen, ChuyenKhoa, TrangThai FROM dbo.BacSi WHERE DoctorID = @DoctorID;"
-            : "SELECT TOP 1 DoctorID, HoTen, ChuyenKhoa, TrangThai FROM dbo.BacSi ORDER BY LaBacSiAoHeThong DESC, DoctorID ASC;";
+            ? "SELECT TOP 1 DoctorID, HoTen, ChuyenKhoa, DangRanh FROM dbo.Doctors WHERE DoctorID = @DoctorID;"
+            : "SELECT TOP 1 DoctorID, HoTen, ChuyenKhoa, DangRanh FROM dbo.Doctors ORDER BY LaBacSiAoHeThong DESC, DoctorID ASC;";
         if (doctorId > 0)
             cmd.Parameters.AddWithValue("@DoctorID", doctorId);
 
@@ -658,7 +663,7 @@ internal sealed class SurveyChatRepository
                 reader.GetInt32(0),
                 reader.GetString(1),
                 reader.GetString(2),
-                string.Equals(reader.GetString(3), "Ranh", StringComparison.OrdinalIgnoreCase));
+                reader.GetBoolean(3));
         }
 
         return (doctorId > 0 ? doctorId : 1, "Bác sĩ tư vấn", "Tư vấn chung", true);

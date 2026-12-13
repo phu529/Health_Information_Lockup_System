@@ -110,6 +110,11 @@ internal sealed class ClientSession : IDisposable
     private async Task ChayVongDayTinAsync()
     {
         var token = _pushCts.Token;
+        Task<bool>? waitCritical = null;
+        Task<bool>? waitBroadcast = null;
+        bool criticalOpen = true;
+        bool broadcastOpen = true;
+
         try
         {
             while (!token.IsCancellationRequested)
@@ -126,9 +131,35 @@ internal sealed class ClientSession : IDisposable
                     continue;
                 }
 
-                var waitCritical = _criticalPushChannel.Reader.WaitToReadAsync(token).AsTask();
-                var waitBroadcast = _broadcastPushChannel.Reader.WaitToReadAsync(token).AsTask();
-                await Task.WhenAny(waitCritical, waitBroadcast).ConfigureAwait(false);
+                if (!criticalOpen && !broadcastOpen)
+                    break;
+
+                // Giữ nguyên Task chờ của kênh chưa xong để không gọi trùng WaitToReadAsync trên kênh SingleReader.
+                if (criticalOpen)
+                    waitCritical ??= _criticalPushChannel.Reader.WaitToReadAsync(token).AsTask();
+                if (broadcastOpen)
+                    waitBroadcast ??= _broadcastPushChannel.Reader.WaitToReadAsync(token).AsTask();
+
+                if (waitCritical is not null && waitBroadcast is not null)
+                    await Task.WhenAny(waitCritical, waitBroadcast).ConfigureAwait(false);
+                else if (waitCritical is not null)
+                    await waitCritical.ConfigureAwait(false);
+                else if (waitBroadcast is not null)
+                    await waitBroadcast.ConfigureAwait(false);
+
+                if (waitCritical is { IsCompleted: true })
+                {
+                    if (waitCritical.IsCompletedSuccessfully && !waitCritical.Result)
+                        criticalOpen = false;
+                    waitCritical = null;
+                }
+
+                if (waitBroadcast is { IsCompleted: true })
+                {
+                    if (waitBroadcast.IsCompletedSuccessfully && !waitBroadcast.Result)
+                        broadcastOpen = false;
+                    waitBroadcast = null;
+                }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
