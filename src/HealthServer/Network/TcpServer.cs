@@ -50,6 +50,49 @@ internal sealed class TcpServer
 
     public int SoPhienDangNoi => _phien.Count;
 
+    public bool CoUserDangOnline(int userId) =>
+        _phien.Values.Any(p => p.UserId == userId);
+
+    public bool CoVaiTroDangOnline(params string[] roles) =>
+        _phien.Values.Any(p => p.UserId is not null && roles.Any(r => string.Equals(p.Role, r, StringComparison.OrdinalIgnoreCase)));
+
+    public async Task<int> DayTinChoUserAsync(int userId, string json, bool allowDropOldest = false, CancellationToken token = default)
+    {
+        int count = 0;
+        foreach (var phien in _phien.Values)
+        {
+            if (phien.UserId == userId && await phien.DayTinAsync(json, allowDropOldest, token).ConfigureAwait(false))
+                count++;
+        }
+        return count;
+    }
+
+    public async Task<int> DayTinTheoVaiTroAsync(string json, bool allowDropOldest = false, CancellationToken token = default, params string[] roles)
+    {
+        int count = 0;
+        foreach (var phien in _phien.Values)
+        {
+            if (phien.UserId is not null &&
+                roles.Any(r => string.Equals(phien.Role, r, StringComparison.OrdinalIgnoreCase)) &&
+                await phien.DayTinAsync(json, allowDropOldest, token).ConfigureAwait(false))
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public async Task<int> DayTinTatCaDaDangNhapAsync(string json, bool allowDropOldest = false, CancellationToken token = default)
+    {
+        int count = 0;
+        foreach (var phien in _phien.Values)
+        {
+            if (phien.UserId is not null && await phien.DayTinAsync(json, allowDropOldest, token).ConfigureAwait(false))
+                count++;
+        }
+        return count;
+    }
+
     public void ThuHoiPhienTheoUser(int userId)
     {
         foreach (var phien in _phien.Values)

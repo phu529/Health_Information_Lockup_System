@@ -189,11 +189,16 @@ namespace HealthServer
                 Environment.ExitCode = 1;
                 return;
             }
-            AuthRoutes.Register(router, new AuthRequestHandler(
-                serverRepository,
-                tcpServer.ThuHoiPhienTheoUser,
-                passwordResetService));
+            var surveyChatRepo = new SurveyChatRepository(dbHelper);
+            AuthRoutes.Register(
+                router,
+                new AuthRequestHandler(
+                    serverRepository,
+                    tcpServer.ThuHoiPhienTheoUser,
+                    passwordResetService),
+                (session, ct) => SurveyChatRoutes.DeliverPendingMessagesAsync(session, surveyChatRepo, ct));
             UserProfileHistoryRoutes.Register(router, serverRepository);
+            SurveyChatRoutes.Register(router, surveyChatRepo, tcpServer);
 
             var adminContentRepo = new AdminContentRepository(dbHelper);
             AdminContentRoutes.Register(router, adminContentRepo);

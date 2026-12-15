@@ -1,0 +1,202 @@
+using HealthShared;
+
+namespace HealthServer.Network;
+
+internal static class SurveyChatRoutes
+{
+    public static void Register(
+        RequestRouter router,
+        SurveyChatRepository repository,
+        TcpServer tcpServer)
+    {
+        router.Register(LookupCommands.SurveySubmit, (s, r, t) => SubmitSurveyAsync(s, r, repository, t));
+        router.Register(LookupCommands.SurveyGetLatest, (s, r, t) => GetLatestSurveyAsync(s, r, repository, t));
+        router.Register(LookupCommands.ChatSend, (s, r, t) => ChatSendAsync(s, r, repository, tcpServer, t));
+        router.Register(SurveyChatCommands.DoctorStatus, (s, r, t) => UpdateDoctorStatusAsync(s, r, repository, tcpServer, t));
+    }
+
+    public static async Task DeliverPendingMessagesAsync(
+        ClientSession session,
+        SurveyChatRepository repository,
+        CancellationToken ct = default)
+    {
+        if (session.UserId is not int userId)
+            return;
+
+        try
+        {
+            var pending = await repository.GetPendingMessagesAsync(userId, session.Role, ct).ConfigureAwait(false);
+            foreach (var msg in pending)
+            {
+                var pushFrame = RequestRouter.Reply(
+                    LookupCommands.ChatRecv,
+                    ErrorCode.Success,
+                    "Tin nhắn tư vấn chờ.",
+                    ProtocolHelper.SerializeData(msg),
+                    requestId: string.Empty);
+
+                string json = ProtocolHelper.SerializeData(pushFrame);
+                if (await session.DayTinAsync(json, allowDropOldest: false, ct).ConfigureAwait(false))
+                    await repository.MarkMessageDeliveredAsync(msg.TinNhanId, ct).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"{TcpServer.Gio()} [CHAT] Lỗi gửi bù tin chờ: {ex.GetType().Name}");
+        }
+    }
+
+    private static async Task<BaseResponse> SubmitSurveyAsync(
+        ClientSession session,
+        BaseRequest request,
+        SurveyChatRepository repository,
+        CancellationToken ct)
+    {
+        if (session.UserId is not int userId)
+            return ChuaDangNhap(request.Command);
+
+        if (string.IsNullOrWhiteSpace(request.Payload))
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Thiếu dữ liệu khảo sát nhanh.");
+
+        var payload = ProtocolHelper.DeserializeData<SurveySubmitPayload>(request.Payload);
+        if (payload is null)
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Dữ liệu khảo sát không hợp lệ.");
+
+        if (string.IsNullOrWhiteSpace(payload.GioiTinh) ||
+            payload.NamSinh is < 1900 or > 2100 ||
+            string.IsNullOrWhiteSpace(payload.MaNhomCoQuan) ||
+            string.IsNullOrWhiteSpace(payload.TenNhomCoQuan) ||
+            payload.TrieuChungIds is null || payload.TrieuChungIds.Length == 0 ||
+            string.IsNullOrWhiteSpace(payload.ThoiGianKeoDai) ||
+            string.IsNullOrWhiteSpace(payload.MucDoKhoChiu))
+        {
+            return RequestRouter.Reply(
+                request.Command,
+                ErrorCode.BadRequest,
+                "Vui lòng điền đủ 6 trường bắt buộc (giới tính, năm sinh, nhóm cơ quan, triệu chứng, thời gian, mức độ).");
+        }
+
+        var result = await repository.SubmitSurveyAsync(userId, payload, ct).ConfigureAwait(false);
+        return RequestRouter.Reply(
+            request.Command,
+            ErrorCode.Success,
+            "Đã lưu phiếu khảo sát nhanh thành công.",
+            ProtocolHelper.SerializeData(result));
+    }
+
+    private static async Task<BaseResponse> GetLatestSurveyAsync(
+        ClientSession session,
+        BaseRequest request,
+        SurveyChatRepository repository,
+        CancellationToken ct)
+    {
+        if (session.UserId is not int userId)
+            return ChuaDangNhap(request.Command);
+
+        var latest = await repository.GetLatestSurveyAsync(userId, ct).ConfigureAwait(false);
+        if (latest is null)
+            return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Người dùng chưa có phiếu khảo sát nào.");
+
+        return RequestRouter.Reply(
+            request.Command,
+            ErrorCode.Success,
+            "Lấy phiếu khảo sát mới nhất thành công.",
+            ProtocolHelper.SerializeData(latest));
+    }
+
+    private static async Task<BaseResponse> ChatSendAsync(
+        ClientSession session,
+        BaseRequest request,
+        SurveyChatRepository repository,
+        TcpServer tcpServer,
+        CancellationToken ct)
+    {
+        if (session.UserId is not int userId)
+            return ChuaDangNhap(request.Command);
+
+        if (string.IsNullOrWhiteSpace(request.Payload))
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Thiếu nội dung tin nhắn.");
+
+        var payload = ProtocolHelper.DeserializeData<ChatSendPayload>(request.Payload);
+        if (payload is null || string.IsNullOrWhiteSpace(payload.NoiDung))
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Nội dung tin nhắn không được để trống.");
+
+        var (sendResp, pushPayload, targetUserId) = await repository
+            .SaveChatMessageAsync(userId, session.Role, payload, ct)
+            .ConfigureAwait(false);
+
+        var pushFrame = RequestRouter.Reply(
+            LookupCommands.ChatRecv,
+            ErrorCode.Success,
+            "Tin nhắn tư vấn mới.",
+            ProtocolHelper.SerializeData(pushPayload),
+            requestId: string.Empty);
+
+        string pushJson = ProtocolHelper.SerializeData(pushFrame);
+
+        int pushedCount = pushPayload.LaBenhNhan
+            ? await tcpServer.DayTinTheoVaiTroAsync(pushJson, allowDropOldest: false, ct, "ContentAdmin").ConfigureAwait(false)
+            : (targetUserId is int pid
+                ? await tcpServer.DayTinChoUserAsync(pid, pushJson, allowDropOldest: false, ct).ConfigureAwait(false)
+                : 0);
+
+        if (pushedCount > 0)
+            await repository.MarkMessageDeliveredAsync(pushPayload.TinNhanId, ct).ConfigureAwait(false);
+
+        return RequestRouter.Reply(
+            request.Command,
+            ErrorCode.Success,
+            pushedCount > 0 ? "Đã gửi tin nhắn tư vấn." : "Đã lưu tin nhắn chờ (người nhận hiện ngoại tuyến).",
+            ProtocolHelper.SerializeData(sendResp));
+    }
+
+    private static async Task<BaseResponse> UpdateDoctorStatusAsync(
+        ClientSession session,
+        BaseRequest request,
+        SurveyChatRepository repository,
+        TcpServer tcpServer,
+        CancellationToken ct)
+    {
+        if (session.UserId is null)
+            return ChuaDangNhap(request.Command);
+
+        if (!string.Equals(session.Role, "ContentAdmin", StringComparison.OrdinalIgnoreCase))
+            return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Chỉ bác sĩ (ContentAdmin) mới được đổi trạng thái Rảnh/Bận.");
+
+        if (string.IsNullOrWhiteSpace(request.Payload))
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Thiếu trạng thái bác sĩ.");
+
+        var payload = ProtocolHelper.DeserializeData<DoctorStatusRequestPayload>(request.Payload);
+        if (payload is null ||
+            (!string.Equals(payload.TrangThai, "Ranh", StringComparison.OrdinalIgnoreCase) &&
+             !string.Equals(payload.TrangThai, "Ban", StringComparison.OrdinalIgnoreCase)))
+        {
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Trạng thái chỉ nhận: Ranh hoặc Ban.");
+        }
+
+        var (doctorId, dangRanh) = await repository
+            .UpdateDoctorStatusAsync(payload.DoctorId, payload.TrangThai, ct)
+            .ConfigureAwait(false);
+
+        var pushPayload = new DoctorStatusPushPayload(doctorId, dangRanh);
+        var pushFrame = RequestRouter.Reply(
+            SurveyChatCommands.DoctorStatusPush,
+            ErrorCode.Success,
+            "Cập nhật trạng thái bác sĩ.",
+            ProtocolHelper.SerializeData(pushPayload),
+            requestId: string.Empty);
+
+        await tcpServer
+            .DayTinTatCaDaDangNhapAsync(ProtocolHelper.SerializeData(pushFrame), allowDropOldest: false, ct)
+            .ConfigureAwait(false);
+
+        return RequestRouter.Reply(
+            request.Command,
+            ErrorCode.Success,
+            dangRanh ? "Đã chuyển trạng thái bác sĩ sang Rảnh." : "Đã chuyển trạng thái bác sĩ sang Bận.",
+            ProtocolHelper.SerializeData(pushPayload));
+    }
+
+    private static BaseResponse ChuaDangNhap(string command) =>
+        RequestRouter.Reply(command, ErrorCode.Unauthorized, "Bạn cần đăng nhập trước khi sử dụng chức năng này.");
+}
