@@ -50,6 +50,13 @@ internal sealed class TcpServer
 
     public int SoPhienDangNoi => _phien.Count;
 
+    public List<int> LayDanhSachUserDangOnline() =>
+        _phien.Values
+            .Where(p => p.UserId is int)
+            .Select(p => p.UserId!.Value)
+            .Distinct()
+            .ToList();
+
     public bool CoUserDangOnline(int userId) =>
         _phien.Values.Any(p => p.UserId == userId);
 

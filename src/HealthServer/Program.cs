@@ -190,15 +190,21 @@ namespace HealthServer
                 return;
             }
             var surveyChatRepo = new SurveyChatRepository(dbHelper);
+            var realtimePushRepo = new RealtimePushRepository(dbHelper);
             AuthRoutes.Register(
                 router,
                 new AuthRequestHandler(
                     serverRepository,
                     tcpServer.ThuHoiPhienTheoUser,
                     passwordResetService),
-                (session, ct) => SurveyChatRoutes.DeliverPendingMessagesAsync(session, surveyChatRepo, ct));
+                async (session, ct) =>
+                {
+                    await SurveyChatRoutes.DeliverPendingMessagesAsync(session, surveyChatRepo, ct).ConfigureAwait(false);
+                    await RealtimePushRoutes.DeliverUnreadBroadcastsAsync(session, realtimePushRepo, ct).ConfigureAwait(false);
+                });
             UserProfileHistoryRoutes.Register(router, serverRepository);
             SurveyChatRoutes.Register(router, surveyChatRepo, tcpServer);
+            RealtimePushRoutes.Register(router, realtimePushRepo, tcpServer);
 
             var adminContentRepo = new AdminContentRepository(dbHelper);
             AdminContentRoutes.Register(router, adminContentRepo);
