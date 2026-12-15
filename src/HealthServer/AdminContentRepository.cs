@@ -23,8 +23,8 @@ internal sealed class AdminContentRepository
             "BENH" => "SELECT DiseaseID, TenBenh, MoTa, DieuTriThamKhao FROM dbo.Diseases ORDER BY DiseaseID DESC;",
             "TRIEUCHUNG" => "SELECT SymptomID, TenTrieuChung, MoTa, MucDoPhoBien FROM dbo.Symptoms ORDER BY SymptomID DESC;",
             "THUOC" => "SELECT MedicineID, TenThuoc, CongDung, LieuDungThamKhao FROM dbo.Medicines ORDER BY MedicineID DESC;",
-            "BACSI" => "SELECT DoctorID, HoTen, ChuyenKhoa, DonViCongTac FROM dbo.Doctors ORDER BY DoctorID DESC;",
-            "FAQ" => "SELECT FaqID, CauHoi, CauTraLoi, DanhMuc FROM dbo.Faqs ORDER BY FaqID DESC;",
+            "BACSI" => "SELECT BacSiID, HoTen, ChuyenKhoa, BenhVien FROM dbo.BacSi WHERE IsActive = 1 ORDER BY BacSiID DESC;",
+            "FAQ" => "SELECT FaqID, CauHoi, CauTraLoi, DanhMuc FROM dbo.FAQ WHERE IsActive = 1 ORDER BY FaqID DESC;",
             _ => throw new ArgumentException("Đối tượng quản trị không hợp lệ.")
         };
 
@@ -74,13 +74,13 @@ internal sealed class AdminContentRepository
                 OUTPUT INSERTED.MedicineID
                 VALUES (@Ten, @MoTa, @BoSung);
                 """),
-            "BACSI" => ("Doctors", """
-                INSERT INTO dbo.Doctors (HoTen, ChuyenKhoa, DonViCongTac)
-                OUTPUT INSERTED.DoctorID
+            "BACSI" => ("BacSi", """
+                INSERT INTO dbo.BacSi (HoTen, ChuyenKhoa, BenhVien)
+                OUTPUT INSERTED.BacSiID
                 VALUES (@Ten, @MoTa, @BoSung);
                 """),
-            "FAQ" => ("Faqs", """
-                INSERT INTO dbo.Faqs (CauHoi, CauTraLoi, DanhMuc)
+            "FAQ" => ("FAQ", """
+                INSERT INTO dbo.FAQ (CauHoi, CauTraLoi, DanhMuc)
                 OUTPUT INSERTED.FaqID
                 VALUES (@Ten, @MoTa, @BoSung);
                 """),
@@ -129,8 +129,8 @@ internal sealed class AdminContentRepository
             "BENH" => ("Diseases", "UPDATE dbo.Diseases SET TenBenh = @Ten, MoTa = @MoTa, DieuTriThamKhao = @BoSung WHERE DiseaseID = @Id;"),
             "TRIEUCHUNG" => ("Symptoms", "UPDATE dbo.Symptoms SET TenTrieuChung = @Ten, MoTa = @MoTa, MucDoPhoBien = @BoSung WHERE SymptomID = @Id;"),
             "THUOC" => ("Medicines", "UPDATE dbo.Medicines SET TenThuoc = @Ten, CongDung = @MoTa, LieuDungThamKhao = @BoSung WHERE MedicineID = @Id;"),
-            "BACSI" => ("Doctors", "UPDATE dbo.Doctors SET HoTen = @Ten, ChuyenKhoa = @MoTa, DonViCongTac = @BoSung WHERE DoctorID = @Id;"),
-            "FAQ" => ("Faqs", "UPDATE dbo.Faqs SET CauHoi = @Ten, CauTraLoi = @MoTa, DanhMuc = @BoSung WHERE FaqID = @Id;"),
+            "BACSI" => ("BacSi", "UPDATE dbo.BacSi SET HoTen = @Ten, ChuyenKhoa = @MoTa, BenhVien = @BoSung WHERE BacSiID = @Id;"),
+            "FAQ" => ("FAQ", "UPDATE dbo.FAQ SET CauHoi = @Ten, CauTraLoi = @MoTa, DanhMuc = @BoSung WHERE FaqID = @Id;"),
             _ => throw new ArgumentException("Đối tượng quản trị không hợp lệ.")
         };
 
@@ -184,8 +184,8 @@ internal sealed class AdminContentRepository
             "BENH" => ("Diseases", "DELETE FROM dbo.Diseases WHERE DiseaseID = @Id;"),
             "TRIEUCHUNG" => ("Symptoms", "DELETE FROM dbo.Symptoms WHERE SymptomID = @Id;"),
             "THUOC" => ("Medicines", "DELETE FROM dbo.Medicines WHERE MedicineID = @Id;"),
-            "BACSI" => ("Doctors", "DELETE FROM dbo.Doctors WHERE DoctorID = @Id;"),
-            "FAQ" => ("Faqs", "DELETE FROM dbo.Faqs WHERE FaqID = @Id;"),
+            "BACSI" => ("BacSi", "DELETE FROM dbo.BacSi WHERE BacSiID = @Id;"),
+            "FAQ" => ("FAQ", "DELETE FROM dbo.FAQ WHERE FaqID = @Id;"),
             _ => throw new ArgumentException("Đối tượng quản trị không hợp lệ.")
         };
 

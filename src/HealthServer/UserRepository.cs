@@ -344,7 +344,7 @@ public sealed class UserRepository
                 p.GhiChu,
                 u.IsActive
             FROM dbo.Users u
-            LEFT JOIN dbo.UserProfiles p ON p.UserID = u.UserID
+            LEFT JOIN dbo.HealthProfiles p ON p.UserID = u.UserID
             WHERE u.UserID = @UserID;
             """;
 
@@ -446,9 +446,9 @@ public sealed class UserRepository
             }
 
             const string upsertProfileSql = """
-                IF EXISTS (SELECT 1 FROM dbo.UserProfiles WHERE UserID = @UserID)
+                IF EXISTS (SELECT 1 FROM dbo.HealthProfiles WHERE UserID = @UserID)
                 BEGIN
-                    UPDATE dbo.UserProfiles
+                    UPDATE dbo.HealthProfiles
                     SET NgaySinh = @NgaySinh,
                         GioiTinh = @GioiTinh,
                         ChieuCaoCm = @ChieuCaoCm,
@@ -456,13 +456,13 @@ public sealed class UserRepository
                         DiUng = @DiUng,
                         BenhNen = @BenhNen,
                         GhiChu = @GhiChu,
-                        UpdatedAt = SYSUTCDATETIME()
+                        NgayCapNhat = SYSUTCDATETIME()
                     WHERE UserID = @UserID;
                 END
                 ELSE
                 BEGIN
-                    INSERT INTO dbo.UserProfiles
-                        (UserID, NgaySinh, GioiTinh, ChieuCaoCm, CanNangKg, DiUng, BenhNen, GhiChu, UpdatedAt)
+                    INSERT INTO dbo.HealthProfiles
+                        (UserID, NgaySinh, GioiTinh, ChieuCaoCm, CanNangKg, DiUng, BenhNen, GhiChu, NgayCapNhat)
                     VALUES
                         (@UserID, @NgaySinh, @GioiTinh, @ChieuCaoCm, @CanNangKg, @DiUng, @BenhNen, @GhiChu, SYSUTCDATETIME());
                 END
@@ -521,11 +521,11 @@ public sealed class UserRepository
                 h.DiseaseID,
                 b.TenBenh,
                 h.SoKetQua,
-                h.ThoiGianTraCuu
+                h.ThoiGianTim
             FROM dbo.SearchHistory h
-            LEFT JOIN dbo.Benh b ON b.MaBenh = h.DiseaseID
+            LEFT JOIN dbo.Diseases b ON b.DiseaseID = h.DiseaseID
             WHERE h.UserID = @UserID
-            ORDER BY h.ThoiGianTraCuu DESC;
+            ORDER BY h.ThoiGianTim DESC;
             """;
 
         var items = new List<SearchHistoryItem>();
@@ -563,7 +563,7 @@ public sealed class UserRepository
     {
         const string sql = """
             INSERT INTO dbo.SearchHistory
-                (UserID, TuKhoa, DiseaseID, SoKetQua, ClientIP, ThoiGianTraCuu)
+                (UserID, TuKhoa, DiseaseID, SoKetQua, ClientIP, ThoiGianTim)
             OUTPUT INSERTED.SearchHistoryID
             VALUES
                 (@UserID, @TuKhoa, @DiseaseID, @SoKetQua, @ClientIP, SYSUTCDATETIME());

@@ -9,8 +9,8 @@ namespace HealthServer;
 internal sealed class SurveyChatRepository
 {
     private readonly DatabaseHelper _database;
-    private readonly SemaphoreSlim _schemaLock = new(1, 1);
-    private volatile bool _schemaEnsured;
+    private readonly SemaphoreSlim _seedLock = new(1, 1);
+    private volatile bool _defaultDoctorEnsured;
 
     // Nhóm từ đồng nghĩa y khoa phổ biến (ví dụ: ói / nôn / mửa) để gom khi đối chiếu triệu chứng
     private static readonly string[][] SynonymGroups =
@@ -25,91 +25,51 @@ internal sealed class SurveyChatRepository
         ["dau hong", "rat hong", "viem hong"]
     ];
 
+    private sealed record SurveyPartAData(
+        string GioiTinh,
+        int NamSinh,
+        decimal? ChieuCaoCm,
+        decimal? CanNangKg,
+        bool? DangMangThaiChoConBu,
+        string MaNhomCoQuan,
+        string TenNhomCoQuan,
+        int[] TrieuChungIds,
+        string[] TenTrieuChungChon,
+        decimal? NhietDoC,
+        string ThoiGianKeoDai,
+        string MucDoKhoChiu);
+
+    private sealed record SurveyPartBData(
+        string[] BenhNenChon,
+        string? TienSuPhauThuat,
+        string? ThuocDangDung,
+        string? DiUngThuoc,
+        string? DiUngKhac);
+
+    private sealed record SurveyPartCData(
+        string? HutThuocLa,
+        string? RuouBia);
+
     public SurveyChatRepository(DatabaseHelper database)
     {
         _database = database;
     }
 
-    public async Task EnsureSchemaAsync(CancellationToken ct = default)
+    private async Task EnsureDefaultDoctorSeedAsync(CancellationToken ct = default)
     {
-        if (_schemaEnsured) return;
+        if (_defaultDoctorEnsured) return;
 
-        await _schemaLock.WaitAsync(ct).ConfigureAwait(false);
+        await _seedLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_schemaEnsured) return;
+            if (_defaultDoctorEnsured) return;
 
             const string sql = """
-                IF OBJECT_ID(N'dbo.QuickSurveys', N'U') IS NULL
+                IF OBJECT_ID(N'dbo.BacSi', N'U') IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM dbo.BacSi)
                 BEGIN
-                    CREATE TABLE dbo.QuickSurveys (
-                        SurveyID bigint IDENTITY(1,1) PRIMARY KEY,
-                        UserID int NOT NULL,
-                        GioiTinh nvarchar(20) NOT NULL,
-                        NamSinh int NOT NULL,
-                        ChieuCaoCm decimal(5,2) NULL,
-                        CanNangKg decimal(5,2) NULL,
-                        DangMangThaiChoConBu bit NULL,
-                        MaNhomCoQuan nvarchar(50) NOT NULL,
-                        TenNhomCoQuan nvarchar(150) NOT NULL,
-                        TrieuChungIdsJson nvarchar(max) NOT NULL,
-                        TenTrieuChungJson nvarchar(max) NOT NULL,
-                        NhietDoC decimal(4,1) NULL,
-                        ThoiGianKeoDai nvarchar(100) NOT NULL,
-                        MucDoKhoChiu nvarchar(100) NOT NULL,
-                        BenhNenJson nvarchar(max) NULL,
-                        TienSuPhauThuat nvarchar(500) NULL,
-                        ThuocDangDung nvarchar(500) NULL,
-                        DiUngThuoc nvarchar(500) NULL,
-                        DiUngKhac nvarchar(500) NULL,
-                        HutThuocLa nvarchar(100) NULL,
-                        RuouBia nvarchar(100) NULL,
-                        GhiChuThem nvarchar(1000) NULL,
-                        GoiYThamKhao nvarchar(max) NULL,
-                        NgayTao datetime2(3) NOT NULL DEFAULT SYSUTCDATETIME()
-                    );
-                    CREATE INDEX IX_QuickSurveys_UserID_NgayTao ON dbo.QuickSurveys(UserID, NgayTao DESC);
-                END;
-
-                IF OBJECT_ID(N'dbo.Doctors', N'U') IS NULL
-                BEGIN
-                    CREATE TABLE dbo.Doctors (
-                        DoctorID int IDENTITY(1,1) NOT NULL PRIMARY KEY,
-                        HoTen nvarchar(150) NOT NULL,
-                        ChuyenKhoa nvarchar(150) NOT NULL,
-                        ChucVu nvarchar(200) NULL,
-                        NoiCongTac nvarchar(250) NOT NULL,
-                        SDTCongKhai nvarchar(120) NULL,
-                        SoCchn nvarchar(100) NULL,
-                        CoSoCchnCongKhai bit NOT NULL DEFAULT 0,
-                        DangRanh bit NOT NULL DEFAULT 1,
-                        IsPublished bit NOT NULL DEFAULT 1,
-                        LaBacSiAoHeThong bit NOT NULL DEFAULT 0
-                    );
-                END;
-
-                IF NOT EXISTS (SELECT 1 FROM dbo.Doctors)
-                BEGIN
-                    INSERT INTO dbo.Doctors (HoTen, ChuyenKhoa, NoiCongTac, DangRanh, IsPublished, LaBacSiAoHeThong)
-                    VALUES (N'Bác sĩ tư vấn hệ thống', N'Tư vấn chung', N'Hệ thống trực tuyến', 1, 1, 1);
-                END;
-
-                IF OBJECT_ID(N'dbo.TinNhan', N'U') IS NULL
-                BEGIN
-                    CREATE TABLE dbo.TinNhan (
-                        TinNhanID bigint IDENTITY(1,1) PRIMARY KEY,
-                        TuUserID int NOT NULL,
-                        DenUserID int NULL,
-                        DoctorID int NOT NULL,
-                        ChuyenKhoa nvarchar(150) NOT NULL,
-                        NguoiGui nvarchar(150) NOT NULL,
-                        LaBenhNhan bit NOT NULL,
-                        NoiDung nvarchar(2000) NOT NULL,
-                        SurveyID bigint NULL,
-                        DaGui bit NOT NULL DEFAULT 0,
-                        ThoiGian datetime2(3) NOT NULL DEFAULT SYSUTCDATETIME()
-                    );
-                    CREATE INDEX IX_TinNhan_Pending ON dbo.TinNhan(DenUserID, LaBenhNhan, DaGui, ThoiGian);
+                    INSERT INTO dbo.BacSi (HoTen, ChuyenKhoa, BenhVien, TrangThai, IsActive)
+                    VALUES (N'Bác sĩ tư vấn hệ thống', N'Tư vấn chung', N'Hệ thống trực tuyến', N'Sẵn sàng', 1);
                 END;
                 """;
 
@@ -119,19 +79,17 @@ internal sealed class SurveyChatRepository
             cmd.CommandText = sql;
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
-            _schemaEnsured = true;
+            _defaultDoctorEnsured = true;
         }
         finally
         {
-            _schemaLock.Release();
+            _seedLock.Release();
         }
     }
 
     public async Task<SurveySubmitResponsePayload> SubmitSurveyAsync(
         int userId, SurveySubmitPayload payload, CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
-
         var symptomNames = await GetSymptomNamesByIdsAsync(payload.TrieuChungIds, ct).ConfigureAwait(false);
         var suggestedDiseases = await MatchDiseasesAsync(payload.TrieuChungIds, symptomNames, ct).ConfigureAwait(false);
 
@@ -139,21 +97,45 @@ internal sealed class SurveyChatRepository
             ? string.Join("; ", suggestedDiseases.Take(3).Select(d => $"{d.TenBenh} ({d.SoTrieuChungDu}/{d.TongTrieuChungBenh} - {d.NhanMucDu})"))
             : "Chưa có bệnh trùng khớp rõ ràng trong dữ liệu hiện có (chỉ mang tính tham khảo).";
 
+        string phanAJson = JsonSerializer.Serialize(new SurveyPartAData(
+            payload.GioiTinh.Trim(),
+            payload.NamSinh,
+            payload.ChieuCaoCm,
+            payload.CanNangKg,
+            payload.DangMangThaiChoConBu,
+            payload.MaNhomCoQuan.Trim(),
+            payload.TenNhomCoQuan.Trim(),
+            payload.TrieuChungIds,
+            symptomNames.ToArray(),
+            payload.NhietDoC,
+            payload.ThoiGianKeoDai.Trim(),
+            payload.MucDoKhoChiu.Trim()));
+
+        string? phanBJson = JsonSerializer.Serialize(new SurveyPartBData(
+            payload.BenhNenChon ?? Array.Empty<string>(),
+            NullToNull(payload.TienSuPhauThuat),
+            NullToNull(payload.ThuocDangDung),
+            NullToNull(payload.DiUngThuoc),
+            NullToNull(payload.DiUngKhac)));
+
+        string? phanCJson = (!string.IsNullOrWhiteSpace(payload.HutThuocLa) || !string.IsNullOrWhiteSpace(payload.RuouBia))
+            ? JsonSerializer.Serialize(new SurveyPartCData(NullToNull(payload.HutThuocLa), NullToNull(payload.RuouBia)))
+            : null;
+
+        string mucDoRuiRo = TinhMucDoRuiRo(payload.MucDoKhoChiu, suggestedDiseases);
+        string ketQuaTomTat = goiYThamKhao.Length > 2000 ? goiYThamKhao[..2000] : goiYThamKhao;
+
         const string insertSql = """
             INSERT INTO dbo.QuickSurveys (
-                UserID, GioiTinh, NamSinh, ChieuCaoCm, CanNangKg, DangMangThaiChoConBu,
-                MaNhomCoQuan, TenNhomCoQuan, TrieuChungIdsJson, TenTrieuChungJson,
-                NhietDoC, ThoiGianKeoDai, MucDoKhoChiu, BenhNenJson,
-                TienSuPhauThuat, ThuocDangDung, DiUngThuoc, DiUngKhac,
-                HutThuocLa, RuouBia, GhiChuThem, GoiYThamKhao
+                UserID, PhanA_TrieuChung, PhanB_TienSu, PhanC_SinhHoat,
+                PhanD_DinhDuong, PhanE_TamLy, PhanF_MucTieu,
+                MucDoRuiRo, KetQuaTomTat
             )
             OUTPUT INSERTED.SurveyID
             VALUES (
-                @UserID, @GioiTinh, @NamSinh, @ChieuCaoCm, @CanNangKg, @DangMangThaiChoConBu,
-                @MaNhomCoQuan, @TenNhomCoQuan, @TrieuChungIdsJson, @TenTrieuChungJson,
-                @NhietDoC, @ThoiGianKeoDai, @MucDoKhoChiu, @BenhNenJson,
-                @TienSuPhauThuat, @ThuocDangDung, @DiUngThuoc, @DiUngKhac,
-                @HutThuocLa, @RuouBia, @GhiChuThem, @GoiYThamKhao
+                @UserID, @PhanA, @PhanB, @PhanC,
+                NULL, NULL, @PhanF,
+                @MucDoRuiRo, @KetQuaTomTat
             );
             """;
 
@@ -163,27 +145,12 @@ internal sealed class SurveyChatRepository
         cmd.CommandText = insertSql;
 
         cmd.Parameters.AddWithValue("@UserID", userId);
-        cmd.Parameters.AddWithValue("@GioiTinh", payload.GioiTinh.Trim());
-        cmd.Parameters.AddWithValue("@NamSinh", payload.NamSinh);
-        cmd.Parameters.AddWithValue("@ChieuCaoCm", (object?)payload.ChieuCaoCm ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("@CanNangKg", (object?)payload.CanNangKg ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("@DangMangThaiChoConBu", (object?)payload.DangMangThaiChoConBu ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("@MaNhomCoQuan", payload.MaNhomCoQuan.Trim());
-        cmd.Parameters.AddWithValue("@TenNhomCoQuan", payload.TenNhomCoQuan.Trim());
-        cmd.Parameters.AddWithValue("@TrieuChungIdsJson", JsonSerializer.Serialize(payload.TrieuChungIds));
-        cmd.Parameters.AddWithValue("@TenTrieuChungJson", JsonSerializer.Serialize(symptomNames));
-        cmd.Parameters.AddWithValue("@NhietDoC", (object?)payload.NhietDoC ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("@ThoiGianKeoDai", payload.ThoiGianKeoDai.Trim());
-        cmd.Parameters.AddWithValue("@MucDoKhoChiu", payload.MucDoKhoChiu.Trim());
-        cmd.Parameters.AddWithValue("@BenhNenJson", payload.BenhNenChon is { Length: > 0 } ? JsonSerializer.Serialize(payload.BenhNenChon) : DBNull.Value);
-        cmd.Parameters.AddWithValue("@TienSuPhauThuat", NullIfWhiteSpace(payload.TienSuPhauThuat));
-        cmd.Parameters.AddWithValue("@ThuocDangDung", NullIfWhiteSpace(payload.ThuocDangDung));
-        cmd.Parameters.AddWithValue("@DiUngThuoc", NullIfWhiteSpace(payload.DiUngThuoc));
-        cmd.Parameters.AddWithValue("@DiUngKhac", NullIfWhiteSpace(payload.DiUngKhac));
-        cmd.Parameters.AddWithValue("@HutThuocLa", NullIfWhiteSpace(payload.HutThuocLa));
-        cmd.Parameters.AddWithValue("@RuouBia", NullIfWhiteSpace(payload.RuouBia));
-        cmd.Parameters.AddWithValue("@GhiChuThem", NullIfWhiteSpace(payload.GhiChuThem));
-        cmd.Parameters.AddWithValue("@GoiYThamKhao", goiYThamKhao);
+        cmd.Parameters.Add("@PhanA", SqlDbType.NVarChar, -1).Value = phanAJson;
+        cmd.Parameters.Add("@PhanB", SqlDbType.NVarChar, -1).Value = (object?)phanBJson ?? DBNull.Value;
+        cmd.Parameters.Add("@PhanC", SqlDbType.NVarChar, -1).Value = (object?)phanCJson ?? DBNull.Value;
+        cmd.Parameters.Add("@PhanF", SqlDbType.NVarChar, -1).Value = NullIfWhiteSpace(payload.GhiChuThem);
+        cmd.Parameters.Add("@MucDoRuiRo", SqlDbType.NVarChar, 30).Value = mucDoRuiRo;
+        cmd.Parameters.Add("@KetQuaTomTat", SqlDbType.NVarChar, 2000).Value = ketQuaTomTat;
 
         long surveyId = Convert.ToInt64(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false));
         return new SurveySubmitResponsePayload(surveyId, goiYThamKhao, suggestedDiseases);
@@ -191,18 +158,13 @@ internal sealed class SurveyChatRepository
 
     public async Task<QuickSurveyDto?> GetLatestSurveyAsync(int userId, CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
-
         const string sql = """
             SELECT TOP 1
-                SurveyID, GioiTinh, NamSinh, ChieuCaoCm, CanNangKg, DangMangThaiChoConBu,
-                MaNhomCoQuan, TenNhomCoQuan, TrieuChungIdsJson, TenTrieuChungJson,
-                NhietDoC, ThoiGianKeoDai, MucDoKhoChiu, BenhNenJson,
-                TienSuPhauThuat, ThuocDangDung, DiUngThuoc, DiUngKhac,
-                HutThuocLa, RuouBia, GhiChuThem, ISNULL(GoiYThamKhao, N''), NgayTao
+                SurveyID, PhanA_TrieuChung, PhanB_TienSu, PhanC_SinhHoat,
+                PhanF_MucTieu, ISNULL(KetQuaTomTat, N''), NgayThucHien
             FROM dbo.QuickSurveys
             WHERE UserID = @UserID
-            ORDER BY NgayTao DESC, SurveyID DESC;
+            ORDER BY NgayThucHien DESC, SurveyID DESC;
             """;
 
         await using var conn = _database.CreateConnection();
@@ -220,15 +182,10 @@ internal sealed class SurveyChatRepository
 
     public async Task<QuickSurveyDto?> GetSurveyByIdAsync(long surveyId, int userId, CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
-
         const string sql = """
             SELECT TOP 1
-                SurveyID, GioiTinh, NamSinh, ChieuCaoCm, CanNangKg, DangMangThaiChoConBu,
-                MaNhomCoQuan, TenNhomCoQuan, TrieuChungIdsJson, TenTrieuChungJson,
-                NhietDoC, ThoiGianKeoDai, MucDoKhoChiu, BenhNenJson,
-                TienSuPhauThuat, ThuocDangDung, DiUngThuoc, DiUngKhac,
-                HutThuocLa, RuouBia, GhiChuThem, ISNULL(GoiYThamKhao, N''), NgayTao
+                SurveyID, PhanA_TrieuChung, PhanB_TienSu, PhanC_SinhHoat,
+                PhanF_MucTieu, ISNULL(KetQuaTomTat, N''), NgayThucHien
             FROM dbo.QuickSurveys
             WHERE SurveyID = @SurveyID AND UserID = @UserID;
             """;
@@ -237,17 +194,17 @@ internal sealed class SurveyChatRepository
         await conn.OpenAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
-        cmd.Parameters.AddWithValue("@SurveyID", surveyId);
+        cmd.Parameters.AddWithValue("@SurveyID", (int)surveyId);
         cmd.Parameters.AddWithValue("@UserID", userId);
 
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadQuickSurveyDto(reader) : null;
     }
 
-    public async Task<(ChatSendResponsePayload Response, ChatRecvPayload PushPayload, int? TargetUserId)> SaveChatMessageAsync(
+    public async Task<(ChatSendResponsePayload? Response, ChatRecvPayload? PushPayload, int? TargetUserId, string? ErrorMessage)> SaveChatMessageAsync(
         int senderUserId, string senderRole, ChatSendPayload payload, CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
+        await EnsureDefaultDoctorSeedAsync(ct).ConfigureAwait(false);
 
         bool isDoctorSender = string.Equals(senderRole, "ContentAdmin", StringComparison.OrdinalIgnoreCase);
         bool laBenhNhan = !isDoctorSender;
@@ -255,10 +212,24 @@ internal sealed class SurveyChatRepository
         var senderInfo = await GetUserBasicInfoAsync(senderUserId, ct).ConfigureAwait(false);
         var doctorInfo = await GetDoctorInfoAsync(payload.DoctorId, ct).ConfigureAwait(false);
 
-        int? targetUserId = null;
+        int nguoiNhanId;
+        int? pushTargetUserId = null;
+
         if (isDoctorSender)
         {
-            targetUserId = await ResolveLatestPatientForDoctorAsync(payload.DoctorId, ct).ConfigureAwait(false);
+            int? patientUid = await ResolveLatestPatientForDoctorAsync(senderUserId, doctorInfo.BacSiId, ct).ConfigureAwait(false);
+            if (patientUid is not int pid || pid <= 0)
+            {
+                return (null, null, null, "Chưa có bệnh nhân nào gửi tin tới bác sĩ để phản hồi.");
+            }
+            nguoiNhanId = pid;
+            pushTargetUserId = pid;
+        }
+        else
+        {
+            int? doctorAccountUid = doctorInfo.DoctorUserId ?? await ResolveFallbackDoctorUserIdAsync(ct).ConfigureAwait(false);
+            nguoiNhanId = doctorAccountUid ?? senderUserId;
+            pushTargetUserId = doctorInfo.DoctorUserId;
         }
 
         QuickSurveyDto? attachedSurvey = null;
@@ -276,11 +247,11 @@ internal sealed class SurveyChatRepository
 
         const string insertSql = """
             INSERT INTO dbo.TinNhan (
-                TuUserID, DenUserID, DoctorID, ChuyenKhoa, NguoiGui, LaBenhNhan, NoiDung, SurveyID, DaGui
+                NguoiGuiID, NguoiNhanID, BacSiID, NoiDung, DaDoc
             )
-            OUTPUT INSERTED.TinNhanID, INSERTED.ThoiGian
+            OUTPUT INSERTED.TinNhanID, INSERTED.ThoiGianGui
             VALUES (
-                @TuUserID, @DenUserID, @DoctorID, @ChuyenKhoa, @NguoiGui, @LaBenhNhan, @NoiDung, @SurveyID, 0
+                @NguoiGuiID, @NguoiNhanID, @BacSiID, @NoiDung, 0
             );
             """;
 
@@ -291,14 +262,10 @@ internal sealed class SurveyChatRepository
             await conn.OpenAsync(ct).ConfigureAwait(false);
             using var cmd = conn.CreateCommand();
             cmd.CommandText = insertSql;
-            cmd.Parameters.AddWithValue("@TuUserID", senderUserId);
-            cmd.Parameters.AddWithValue("@DenUserID", (object?)targetUserId ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("@DoctorID", doctorInfo.DoctorId);
-            cmd.Parameters.AddWithValue("@ChuyenKhoa", string.IsNullOrWhiteSpace(payload.ChuyenKhoa) ? doctorInfo.ChuyenKhoa : payload.ChuyenKhoa.Trim());
-            cmd.Parameters.AddWithValue("@NguoiGui", nguoiGui);
-            cmd.Parameters.AddWithValue("@LaBenhNhan", laBenhNhan);
+            cmd.Parameters.AddWithValue("@NguoiGuiID", senderUserId);
+            cmd.Parameters.AddWithValue("@NguoiNhanID", nguoiNhanId);
+            cmd.Parameters.AddWithValue("@BacSiID", doctorInfo.BacSiId > 0 ? doctorInfo.BacSiId : DBNull.Value);
             cmd.Parameters.AddWithValue("@NoiDung", payload.NoiDung.Trim());
-            cmd.Parameters.AddWithValue("@SurveyID", (object?)attachedSurveyId ?? DBNull.Value);
 
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             await reader.ReadAsync(ct).ConfigureAwait(false);
@@ -307,12 +274,12 @@ internal sealed class SurveyChatRepository
         }
 
         string chuyenKhoa = string.IsNullOrWhiteSpace(payload.ChuyenKhoa) ? doctorInfo.ChuyenKhoa : payload.ChuyenKhoa.Trim();
-        int patientUserId = laBenhNhan ? senderUserId : (targetUserId ?? 0);
+        int patientUserId = laBenhNhan ? senderUserId : nguoiNhanId;
         var patientInfo = laBenhNhan ? senderInfo : await GetUserBasicInfoAsync(patientUserId, ct).ConfigureAwait(false);
 
         var pushPayload = new ChatRecvPayload(
             tinNhanId,
-            doctorInfo.DoctorId,
+            doctorInfo.BacSiId,
             chuyenKhoa,
             patientUserId,
             patientInfo.TenDangNhap,
@@ -330,44 +297,62 @@ internal sealed class SurveyChatRepository
             attachedSurveyId,
             "Đã lưu tin nhắn");
 
-        return (sendResponse, pushPayload, targetUserId);
+        return (sendResponse, pushPayload, pushTargetUserId, null);
     }
 
     public async Task<List<ChatRecvPayload>> GetPendingMessagesAsync(
         int userId, string role, CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
-
         bool isDoctor = string.Equals(role, "ContentAdmin", StringComparison.OrdinalIgnoreCase);
         string sql = isDoctor
             ? """
-              SELECT m.TinNhanID, m.DoctorID, m.ChuyenKhoa, m.TuUserID,
-                     ISNULL(u.TenDangNhap, N''), ISNULL(u.HoTen, m.NguoiGui),
-                     m.NguoiGui, m.LaBenhNhan, m.NoiDung, m.ThoiGian, m.SurveyID
+              SELECT m.TinNhanID,
+                     ISNULL(m.BacSiID, 0),
+                     ISNULL(b.ChuyenKhoa, N'Tư vấn chung'),
+                     m.NguoiGuiID,
+                     ISNULL(ug.TenDangNhap, N''),
+                     ISNULL(ug.HoTen, ug.TenDangNhap),
+                     ISNULL(ug.HoTen, ug.TenDangNhap),
+                     CAST(1 AS bit),
+                     m.NoiDung,
+                     m.ThoiGianGui
               FROM dbo.TinNhan m
-              LEFT JOIN dbo.Users u ON u.UserID = m.TuUserID
-              WHERE m.LaBenhNhan = 1 AND m.DaGui = 0
-              ORDER BY m.ThoiGian ASC, m.TinNhanID ASC;
+              INNER JOIN dbo.Users ug ON ug.UserID = m.NguoiGuiID
+              LEFT JOIN dbo.BacSi b ON b.BacSiID = m.BacSiID
+              WHERE m.DaDoc = 0
+                AND ug.VaiTro = 'User'
+                AND (m.NguoiNhanID = @UserID OR b.UserID IS NULL OR b.UserID = @UserID)
+              ORDER BY m.ThoiGianGui ASC, m.TinNhanID ASC;
               """
             : """
-              SELECT m.TinNhanID, m.DoctorID, m.ChuyenKhoa, ISNULL(m.DenUserID, @UserID),
-                     ISNULL(u.TenDangNhap, N''), ISNULL(u.HoTen, N''),
-                     m.NguoiGui, m.LaBenhNhan, m.NoiDung, m.ThoiGian, m.SurveyID
+              SELECT m.TinNhanID,
+                     ISNULL(m.BacSiID, 0),
+                     ISNULL(b.ChuyenKhoa, N'Tư vấn chung'),
+                     m.NguoiNhanID,
+                     ISNULL(un.TenDangNhap, N''),
+                     ISNULL(un.HoTen, N''),
+                     ISNULL(b.HoTen, ISNULL(ug.HoTen, N'Bác sĩ tư vấn')),
+                     CAST(0 AS bit),
+                     m.NoiDung,
+                     m.ThoiGianGui
               FROM dbo.TinNhan m
-              LEFT JOIN dbo.Users u ON u.UserID = m.DenUserID
-              WHERE m.LaBenhNhan = 0 AND m.DenUserID = @UserID AND m.DaGui = 0
-              ORDER BY m.ThoiGian ASC, m.TinNhanID ASC;
+              INNER JOIN dbo.Users ug ON ug.UserID = m.NguoiGuiID
+              LEFT JOIN dbo.Users un ON un.UserID = m.NguoiNhanID
+              LEFT JOIN dbo.BacSi b ON b.BacSiID = m.BacSiID
+              WHERE m.DaDoc = 0
+                AND ug.VaiTro <> 'User'
+                AND m.NguoiNhanID = @UserID
+              ORDER BY m.ThoiGianGui ASC, m.TinNhanID ASC;
               """;
 
-        var rawItems = new List<(long TinNhanId, int DoctorId, string ChuyenKhoa, int PatientUserId, string Username, string HoTen, string NguoiGui, bool LaBenhNhan, string NoiDung, DateTime ThoiGian, long? SurveyId)>();
+        var rawItems = new List<(long TinNhanId, int BacSiId, string ChuyenKhoa, int PatientUserId, string Username, string HoTen, string NguoiGui, bool LaBenhNhan, string NoiDung, DateTime ThoiGian)>();
 
         await using (var conn = _database.CreateConnection())
         {
             await conn.OpenAsync(ct).ConfigureAwait(false);
             using var cmd = conn.CreateCommand();
             cmd.CommandText = sql;
-            if (!isDoctor)
-                cmd.Parameters.AddWithValue("@UserID", userId);
+            cmd.Parameters.AddWithValue("@UserID", userId);
 
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -382,21 +367,20 @@ internal sealed class SurveyChatRepository
                     reader.GetString(6),
                     reader.GetBoolean(7),
                     reader.GetString(8),
-                    reader.GetDateTime(9),
-                    reader.IsDBNull(10) ? null : reader.GetInt64(10)));
+                    reader.GetDateTime(9)));
             }
         }
 
         var result = new List<ChatRecvPayload>(rawItems.Count);
         foreach (var item in rawItems)
         {
-            QuickSurveyDto? phieu = item.SurveyId is long sid
-                ? await GetSurveyByIdAsync(sid, item.PatientUserId, ct).ConfigureAwait(false)
+            QuickSurveyDto? phieu = item.LaBenhNhan
+                ? await GetLatestSurveyAsync(item.PatientUserId, ct).ConfigureAwait(false)
                 : null;
 
             result.Add(new ChatRecvPayload(
                 item.TinNhanId,
-                item.DoctorId,
+                item.BacSiId,
                 item.ChuyenKhoa,
                 item.PatientUserId,
                 item.Username,
@@ -413,23 +397,21 @@ internal sealed class SurveyChatRepository
 
     public async Task MarkMessageDeliveredAsync(long tinNhanId, CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
-
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE dbo.TinNhan SET DaGui = 1 WHERE TinNhanID = @Id;";
+        cmd.CommandText = "UPDATE dbo.TinNhan SET DaDoc = 1, ThoiGianDoc = SYSUTCDATETIME() WHERE TinNhanID = @Id;";
         cmd.Parameters.AddWithValue("@Id", tinNhanId);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<(int DoctorId, bool DangRanh)> UpdateDoctorStatusAsync(
-        int doctorId, string trangThai, CancellationToken ct = default)
+        int actorUserId, int doctorId, string trangThai, CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
+        await EnsureDefaultDoctorSeedAsync(ct).ConfigureAwait(false);
 
-        string normalized = string.Equals(trangThai, "Ranh", StringComparison.OrdinalIgnoreCase) ? "Ranh" : "Ban";
-        bool dangRanh = normalized == "Ranh";
+        bool dangRanh = string.Equals(trangThai, "Ranh", StringComparison.OrdinalIgnoreCase);
+        string dbTrangThai = dangRanh ? "Sẵn sàng" : "Bận";
 
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
@@ -438,36 +420,40 @@ internal sealed class SurveyChatRepository
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = """
-                UPDATE dbo.Doctors
-                SET DangRanh = @DangRanh
-                WHERE DoctorID = @DoctorID;
+                UPDATE dbo.BacSi
+                SET TrangThai = @TrangThai
+                WHERE BacSiID = @BacSiID;
                 """;
-            cmd.Parameters.AddWithValue("@DangRanh", dangRanh);
-            cmd.Parameters.AddWithValue("@DoctorID", doctorId);
+            cmd.Parameters.AddWithValue("@TrangThai", dbTrangThai);
+            cmd.Parameters.AddWithValue("@BacSiID", doctorId);
             int affected = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             if (affected > 0)
                 return (doctorId, dangRanh);
         }
 
-        using var fallbackCmd = conn.CreateCommand();
-        fallbackCmd.CommandText = """
-            UPDATE TOP (1) dbo.Doctors
-            SET DangRanh = @DangRanh
-            OUTPUT INSERTED.DoctorID
-            WHERE LaBacSiAoHeThong = 1;
-            """;
-        fallbackCmd.Parameters.AddWithValue("@DangRanh", dangRanh);
-        var updatedId = await fallbackCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
-        if (updatedId is int id)
-            return (id, dangRanh);
+        using (var byUserCmd = conn.CreateCommand())
+        {
+            byUserCmd.CommandText = """
+                UPDATE TOP (1) dbo.BacSi
+                SET TrangThai = @TrangThai
+                OUTPUT INSERTED.BacSiID
+                WHERE UserID = @UserID AND IsActive = 1;
+                """;
+            byUserCmd.Parameters.AddWithValue("@TrangThai", dbTrangThai);
+            byUserCmd.Parameters.AddWithValue("@UserID", actorUserId);
+            var matchedId = await byUserCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            if (matchedId is int uidDocId)
+                return (uidDocId, dangRanh);
+        }
 
         using var anyCmd = conn.CreateCommand();
         anyCmd.CommandText = """
-            UPDATE TOP (1) dbo.Doctors
-            SET DangRanh = @DangRanh
-            OUTPUT INSERTED.DoctorID;
+            UPDATE TOP (1) dbo.BacSi
+            SET TrangThai = @TrangThai
+            OUTPUT INSERTED.BacSiID
+            WHERE IsActive = 1;
             """;
-        anyCmd.Parameters.AddWithValue("@DangRanh", dangRanh);
+        anyCmd.Parameters.AddWithValue("@TrangThai", dbTrangThai);
         var firstId = await anyCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return (firstId is int fid ? fid : 1, dangRanh);
     }
@@ -485,7 +471,6 @@ internal sealed class SurveyChatRepository
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
 
-        // 1) Nạp toàn bộ triệu chứng để mở rộng từ đồng nghĩa (ví dụ: ói / nôn / mửa)
         var expandedIds = new HashSet<int>(selectedSymptomIds);
         var normalizedTerms = new HashSet<string>(
             selectedNames.Select(TextNormalizer.RemoveDiacritics).Where(s => s.Length > 0));
@@ -515,14 +500,13 @@ internal sealed class SurveyChatRepository
             }
         }
 
-        // 2) Lấy danh sách bệnh kèm tổng số triệu chứng (y) và số triệu chứng khớp (x)
         const string diseaseSql = """
             SELECT d.DiseaseID,
                    d.TenBenh,
                    ISNULL(d.MaICD, N''),
                    ISNULL(d.MucDoPhoBien, N'Chưa xác định'),
-                   ISNULL(d.MoTa, N''),
-                   ISNULL(d.KhuyenNghiDiKham, N'Theo dõi và khám bác sĩ khi triệu chứng kéo dài.'),
+                   ISNULL(d.TongQuan, N''),
+                   ISNULL(d.CanhBao, N'Theo dõi và khám bác sĩ khi triệu chứng kéo dài.'),
                    ISNULL(d.Nguon, N''),
                    ISNULL(CONVERT(varchar(10), d.NgayTruyCap, 23), ''),
                    ds.SymptomID
@@ -530,7 +514,7 @@ internal sealed class SurveyChatRepository
             INNER JOIN dbo.DiseaseSymptoms ds ON ds.DiseaseID = d.DiseaseID;
             """;
 
-        var map = new Dictionary<int, (string TenBenh, string MaIcd, string MucDoPhoBien, string MoTa, string KhiNaoDiKham, string Nguon, string NgayTruyCap, HashSet<int> AllSymptoms)>();
+        var map = new Dictionary<int, (string TenBenh, string MaIcd, string MucDoPhoBien, string TongQuan, string KhiNaoDiKham, string Nguon, string NgayTruyCap, HashSet<int> AllSymptoms)>();
         using (var dCmd = conn.CreateCommand())
         {
             dCmd.CommandText = diseaseSql;
@@ -577,7 +561,7 @@ internal sealed class SurveyChatRepository
                 info.MucDoPhoBien,
                 0,
                 DateTime.UtcNow,
-                info.MoTa,
+                info.TongQuan,
                 info.KhiNaoDiKham,
                 x,
                 y,
@@ -644,80 +628,164 @@ internal sealed class SurveyChatRepository
             : (string.Empty, string.Empty);
     }
 
-    private async Task<(int DoctorId, string HoTen, string ChuyenKhoa, bool DangRanh)> GetDoctorInfoAsync(
+    private async Task<(int BacSiId, int? DoctorUserId, string HoTen, string ChuyenKhoa, bool DangRanh)> GetDoctorInfoAsync(
         int doctorId, CancellationToken ct)
     {
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = doctorId > 0
-            ? "SELECT TOP 1 DoctorID, HoTen, ChuyenKhoa, DangRanh FROM dbo.Doctors WHERE DoctorID = @DoctorID;"
-            : "SELECT TOP 1 DoctorID, HoTen, ChuyenKhoa, DangRanh FROM dbo.Doctors ORDER BY LaBacSiAoHeThong DESC, DoctorID ASC;";
+            ? "SELECT TOP 1 BacSiID, UserID, HoTen, ChuyenKhoa, TrangThai FROM dbo.BacSi WHERE BacSiID = @BacSiID AND IsActive = 1;"
+            : "SELECT TOP 1 BacSiID, UserID, HoTen, ChuyenKhoa, TrangThai FROM dbo.BacSi WHERE IsActive = 1 ORDER BY CASE WHEN TrangThai = N'Sẵn sàng' THEN 0 ELSE 1 END, BacSiID ASC;";
         if (doctorId > 0)
-            cmd.Parameters.AddWithValue("@DoctorID", doctorId);
+            cmd.Parameters.AddWithValue("@BacSiID", doctorId);
 
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
+            string trangThai = reader.IsDBNull(4) ? "Sẵn sàng" : reader.GetString(4);
             return (
                 reader.GetInt32(0),
-                reader.GetString(1),
+                reader.IsDBNull(1) ? null : reader.GetInt32(1),
                 reader.GetString(2),
-                reader.GetBoolean(3));
+                reader.GetString(3),
+                string.Equals(trangThai, "Sẵn sàng", StringComparison.OrdinalIgnoreCase));
         }
 
-        return (doctorId > 0 ? doctorId : 1, "Bác sĩ tư vấn", "Tư vấn chung", true);
+        return (doctorId > 0 ? doctorId : 1, null, "Bác sĩ tư vấn", "Tư vấn chung", true);
     }
 
-    private async Task<int?> ResolveLatestPatientForDoctorAsync(int doctorId, CancellationToken ct)
+    private async Task<int?> ResolveFallbackDoctorUserIdAsync(CancellationToken ct)
     {
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT TOP 1 TuUserID
-            FROM dbo.TinNhan
-            WHERE LaBenhNhan = 1 AND (@DoctorID <= 0 OR DoctorID = @DoctorID)
-            ORDER BY ThoiGian DESC, TinNhanID DESC;
+            SELECT TOP 1 UserID
+            FROM dbo.Users
+            WHERE IsActive = 1
+            ORDER BY CASE WHEN VaiTro = 'ContentAdmin' THEN 0 WHEN VaiTro = 'SystemAdmin' THEN 1 ELSE 2 END, UserID ASC;
             """;
-        cmd.Parameters.AddWithValue("@DoctorID", doctorId);
+        var val = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return val is int uid ? uid : null;
+    }
+
+    private async Task<int?> ResolveLatestPatientForDoctorAsync(int doctorSenderUserId, int bacSiId, CancellationToken ct)
+    {
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT TOP 1 m.NguoiGuiID
+            FROM dbo.TinNhan m
+            INNER JOIN dbo.Users u ON u.UserID = m.NguoiGuiID
+            WHERE u.VaiTro = 'User'
+              AND (m.NguoiNhanID = @DoctorUserID OR (@BacSiID > 0 AND m.BacSiID = @BacSiID))
+            ORDER BY m.ThoiGianGui DESC, m.TinNhanID DESC;
+            """;
+        cmd.Parameters.AddWithValue("@DoctorUserID", doctorSenderUserId);
+        cmd.Parameters.AddWithValue("@BacSiID", bacSiId);
         var val = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return val is int uid ? uid : null;
     }
 
     private static QuickSurveyDto ReadQuickSurveyDto(SqlDataReader reader)
     {
-        int[] ids = JsonSerializer.Deserialize<int[]>(reader.GetString(8)) ?? Array.Empty<int>();
-        string[] names = JsonSerializer.Deserialize<string[]>(reader.GetString(9)) ?? Array.Empty<string>();
-        string[] benhNen = reader.IsDBNull(13)
-            ? Array.Empty<string>()
-            : (JsonSerializer.Deserialize<string[]>(reader.GetString(13)) ?? Array.Empty<string>());
+        long surveyId = Convert.ToInt64(reader.GetValue(0));
+        string phanARaw = reader.GetString(1);
+        string? phanBRaw = reader.IsDBNull(2) ? null : reader.GetString(2);
+        string? phanCRaw = reader.IsDBNull(3) ? null : reader.GetString(3);
+        string? phanFRaw = reader.IsDBNull(4) ? null : reader.GetString(4);
+        string tomTat = reader.GetString(5);
+        DateTime ngayThucHien = reader.GetDateTime(6);
+
+        var partA = TryDeserialize<SurveyPartAData>(phanARaw);
+        var partB = TryDeserialize<SurveyPartBData>(phanBRaw);
+        var partC = TryDeserialize<SurveyPartCData>(phanCRaw);
+
+        if (partA is not null)
+        {
+            return new QuickSurveyDto(
+                surveyId,
+                partA.GioiTinh,
+                partA.NamSinh,
+                partA.ChieuCaoCm,
+                partA.CanNangKg,
+                partA.DangMangThaiChoConBu,
+                partA.MaNhomCoQuan,
+                partA.TenNhomCoQuan,
+                partA.TrieuChungIds,
+                partA.TenTrieuChungChon,
+                partA.NhietDoC,
+                partA.ThoiGianKeoDai,
+                partA.MucDoKhoChiu,
+                partB?.BenhNenChon ?? Array.Empty<string>(),
+                partB?.TienSuPhauThuat,
+                partB?.ThuocDangDung,
+                partB?.DiUngThuoc,
+                partB?.DiUngKhac,
+                partC?.HutThuocLa,
+                partC?.RuouBia,
+                phanFRaw,
+                tomTat,
+                ngayThucHien);
+        }
 
         return new QuickSurveyDto(
-            reader.GetInt64(0),
-            reader.GetString(1),
-            reader.GetInt32(2),
-            reader.IsDBNull(3) ? null : reader.GetDecimal(3),
-            reader.IsDBNull(4) ? null : reader.GetDecimal(4),
-            reader.IsDBNull(5) ? null : reader.GetBoolean(5),
-            reader.GetString(6),
-            reader.GetString(7),
-            ids,
-            names,
-            reader.IsDBNull(10) ? null : reader.GetDecimal(10),
-            reader.GetString(11),
-            reader.GetString(12),
-            benhNen,
-            reader.IsDBNull(14) ? null : reader.GetString(14),
-            reader.IsDBNull(15) ? null : reader.GetString(15),
-            reader.IsDBNull(16) ? null : reader.GetString(16),
-            reader.IsDBNull(17) ? null : reader.GetString(17),
-            reader.IsDBNull(18) ? null : reader.GetString(18),
-            reader.IsDBNull(19) ? null : reader.GetString(19),
-            reader.IsDBNull(20) ? null : reader.GetString(20),
-            reader.GetString(21),
-            reader.GetDateTime(22));
+            surveyId,
+            "Khac",
+            2000,
+            null,
+            null,
+            null,
+            string.Empty,
+            string.Empty,
+            Array.Empty<int>(),
+            new[] { phanARaw },
+            null,
+            string.Empty,
+            string.Empty,
+            string.IsNullOrWhiteSpace(phanBRaw) ? Array.Empty<string>() : new[] { phanBRaw },
+            null,
+            null,
+            null,
+            null,
+            phanCRaw,
+            null,
+            phanFRaw,
+            tomTat,
+            ngayThucHien);
     }
+
+    private static string TinhMucDoRuiRo(string? mucDoKhoChiu, SearchDiseaseItemDto[] suggestedDiseases)
+    {
+        string text = TextNormalizer.RemoveDiacritics(mucDoKhoChiu ?? string.Empty);
+        if (text.Contains("nang", StringComparison.Ordinal) || text.Contains("khan", StringComparison.Ordinal) || text.Contains("nguy", StringComparison.Ordinal))
+            return "Cao";
+
+        if (suggestedDiseases.Any(d => d.TyLe >= 0.5))
+            return "Trung bình";
+
+        return "Thấp";
+    }
+
+    private static T? TryDeserialize<T>(string? json) where T : class
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        string trimmed = json.TrimStart();
+        if (!trimmed.StartsWith('{')) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? NullToNull(string? s) =>
+        string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     private static object NullIfWhiteSpace(string? s) =>
         string.IsNullOrWhiteSpace(s) ? DBNull.Value : s.Trim();

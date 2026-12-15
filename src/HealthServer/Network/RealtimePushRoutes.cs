@@ -21,9 +21,12 @@ internal static class RealtimePushRoutes
         public int SoKhoi { get; init; }
         public required string PhanLoai { get; init; }
         public required string MoTa { get; init; }
+        public DateTime CreatedUtc { get; init; } = DateTime.UtcNow;
         public ConcurrentDictionary<int, byte[]> Chunks { get; } = new();
     }
 
+    private const int MaxConcurrentUploadsPerUser = 3;
+    private static readonly TimeSpan UploadSessionTtl = TimeSpan.FromMinutes(15);
     private static readonly ConcurrentDictionary<string, UploadState> ActiveUploads = new(StringComparer.Ordinal);
 
     public static void Register(
@@ -156,10 +159,12 @@ internal static class RealtimePushRoutes
 
         string pushJson = ProtocolHelper.SerializeData(pushFrame);
         var onlineUserIds = tcpServer.LayDanhSachUserDangOnline();
-        await tcpServer.DayTinTatCaDaDangNhapAsync(pushJson, allowDropOldest: true, ct).ConfigureAwait(false);
-
         foreach (int onlineUid in onlineUserIds)
-            await repository.MarkBroadcastDeliveredAsync(item.ThongBaoId, onlineUid, ct).ConfigureAwait(false);
+        {
+            int pushed = await tcpServer.DayTinChoUserAsync(onlineUid, pushJson, allowDropOldest: true, ct).ConfigureAwait(false);
+            if (pushed > 0)
+                await repository.MarkBroadcastDeliveredAsync(item.ThongBaoId, onlineUid, ct).ConfigureAwait(false);
+        }
 
         return RequestRouter.Reply(
             request.Command,
@@ -232,12 +237,18 @@ internal static class RealtimePushRoutes
                 return Task.FromResult(RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Số khối phải lớn hơn 0 khi có tệp đính kèm."));
         }
 
+        SweepExpiredUploads();
+
         string fileId = payload.FileId.Trim();
         if (!IsSafeFileId(fileId))
             return Task.FromResult(RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "FileId chỉ được gồm chữ cái, số, dấu '-' hoặc '_' (tối đa 64 ký tự)."));
 
         if (ActiveUploads.TryGetValue(fileId, out var existing) && existing.UserId != userId)
             return Task.FromResult(RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "FileId đang thuộc về một phiên tải tệp khác."));
+
+        int userActiveCount = ActiveUploads.Values.Count(u => u.UserId == userId && !string.Equals(u.FileId, fileId, StringComparison.Ordinal));
+        if (userActiveCount >= MaxConcurrentUploadsPerUser)
+            return Task.FromResult(RequestRouter.Reply(request.Command, ErrorCode.TooManyRequests, "Đang có quá nhiều phiên tải tệp chưa hoàn tất. Vui lòng thử lại sau."));
 
         ActiveUploads[fileId] = new UploadState
         {
@@ -312,7 +323,7 @@ internal static class RealtimePushRoutes
         if (!ActiveUploads.TryRemove(new KeyValuePair<string, UploadState>(fileId, state)))
             return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy phiên tải tệp.");
 
-        string? savedPath = null;
+        string? storedFileKey = null;
         if (state.TongByte > 0)
         {
             if (state.Chunks.Count != state.SoKhoi)
@@ -332,7 +343,8 @@ internal static class RealtimePushRoutes
             string reportsDir = Path.Combine(AppContext.BaseDirectory, "Uploads", "Reports");
             Directory.CreateDirectory(reportsDir);
             string safeFileName = $"{DateTime.UtcNow:yyyyMMddHHmmss}_{state.FileId}_{state.TenFile}";
-            savedPath = Path.Combine(reportsDir, safeFileName);
+            string savedPath = Path.Combine(reportsDir, safeFileName);
+            storedFileKey = safeFileName;
 
             await using var fs = new FileStream(savedPath, FileMode.Create, FileAccess.Write, FileShare.None);
             for (int i = 0; i < state.SoKhoi; i++)
@@ -343,7 +355,7 @@ internal static class RealtimePushRoutes
         }
 
         var ticket = await repository
-            .SaveBaoLoiAsync(userId, state.PhanLoai, state.MoTa, state.TenFile, state.TongByte, savedPath, ct)
+            .SaveBaoLoiAsync(userId, state.PhanLoai, state.MoTa, state.TenFile, state.TongByte, storedFileKey, ct)
             .ConfigureAwait(false);
 
         return RequestRouter.Reply(
@@ -351,6 +363,16 @@ internal static class RealtimePushRoutes
             ErrorCode.Success,
             "Đã tiếp nhận báo lỗi / góp ý thành công.",
             ProtocolHelper.SerializeData(ticket));
+    }
+
+    private static void SweepExpiredUploads()
+    {
+        DateTime cutoff = DateTime.UtcNow - UploadSessionTtl;
+        foreach (var pair in ActiveUploads)
+        {
+            if (pair.Value.CreatedUtc < cutoff)
+                ActiveUploads.TryRemove(pair.Key, out _);
+        }
     }
 
     private static bool IsSafeFileId(string fileId)

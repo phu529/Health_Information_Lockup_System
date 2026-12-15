@@ -121,9 +121,17 @@ internal static class SurveyChatRoutes
         if (payload is null || string.IsNullOrWhiteSpace(payload.NoiDung))
             return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Nội dung tin nhắn không được để trống.");
 
-        var (sendResp, pushPayload, targetUserId) = await repository
+        var (sendResp, pushPayload, targetUserId, errMsg) = await repository
             .SaveChatMessageAsync(userId, session.Role, payload, ct)
             .ConfigureAwait(false);
+
+        if (sendResp is null || pushPayload is null)
+        {
+            return RequestRouter.Reply(
+                request.Command,
+                ErrorCode.BadRequest,
+                errMsg ?? "Không thể gửi tin nhắn.");
+        }
 
         var pushFrame = RequestRouter.Reply(
             LookupCommands.ChatRecv,
@@ -135,7 +143,9 @@ internal static class SurveyChatRoutes
         string pushJson = ProtocolHelper.SerializeData(pushFrame);
 
         int pushedCount = pushPayload.LaBenhNhan
-            ? await tcpServer.DayTinTheoVaiTroAsync(pushJson, allowDropOldest: false, ct, "ContentAdmin").ConfigureAwait(false)
+            ? (targetUserId is int docUid
+                ? await tcpServer.DayTinChoUserAsync(docUid, pushJson, allowDropOldest: false, ct).ConfigureAwait(false)
+                : await tcpServer.DayTinTheoVaiTroAsync(pushJson, allowDropOldest: false, ct, "ContentAdmin").ConfigureAwait(false))
             : (targetUserId is int pid
                 ? await tcpServer.DayTinChoUserAsync(pid, pushJson, allowDropOldest: false, ct).ConfigureAwait(false)
                 : 0);
@@ -157,7 +167,7 @@ internal static class SurveyChatRoutes
         TcpServer tcpServer,
         CancellationToken ct)
     {
-        if (session.UserId is null)
+        if (session.UserId is not int actorUserId)
             return ChuaDangNhap(request.Command);
 
         if (!string.Equals(session.Role, "ContentAdmin", StringComparison.OrdinalIgnoreCase))
@@ -175,7 +185,7 @@ internal static class SurveyChatRoutes
         }
 
         var (doctorId, dangRanh) = await repository
-            .UpdateDoctorStatusAsync(payload.DoctorId, payload.TrangThai, ct)
+            .UpdateDoctorStatusAsync(actorUserId, payload.DoctorId, payload.TrangThai, ct)
             .ConfigureAwait(false);
 
         var pushPayload = new DoctorStatusPushPayload(doctorId, dangRanh);

@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Data;
+using HealthServer.Helpers;
 using HealthShared;
 using Microsoft.Data.SqlClient;
 
@@ -7,8 +9,6 @@ namespace HealthServer;
 internal sealed class RealtimePushRepository
 {
     private readonly DatabaseHelper _database;
-    private readonly SemaphoreSlim _schemaLock = new(1, 1);
-    private volatile bool _schemaEnsured;
 
     // Giới hạn cảnh báo khẩn cấp 115: tối đa 1 lần / 60 giây / mỗi user
     private readonly ConcurrentDictionary<int, DateTime> _emergencyLastSentUtc = new();
@@ -36,106 +36,9 @@ internal sealed class RealtimePushRepository
         return true;
     }
 
-    public async Task EnsureSchemaAsync(CancellationToken ct = default)
-    {
-        if (_schemaEnsured) return;
-
-        await _schemaLock.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_schemaEnsured) return;
-
-            const string sql = """
-                IF OBJECT_ID(N'dbo.ThongBao', N'U') IS NULL
-                BEGIN
-                    CREATE TABLE dbo.ThongBao (
-                        ThongBaoID bigint IDENTITY(1,1) PRIMARY KEY,
-                        Loai nvarchar(50) NOT NULL,
-                        TieuDe nvarchar(200) NOT NULL,
-                        NoiDung nvarchar(2000) NOT NULL,
-                        UuTienCao bit NOT NULL DEFAULT 1,
-                        NguoiTaoUserID int NULL,
-                        ThoiGianPhat datetime2(3) NOT NULL DEFAULT SYSUTCDATETIME()
-                    );
-                END;
-
-                IF OBJECT_ID(N'dbo.ThongBao_DaDoc', N'U') IS NULL
-                BEGIN
-                    CREATE TABLE dbo.ThongBao_DaDoc (
-                        ThongBaoID bigint NOT NULL,
-                        UserID int NOT NULL,
-                        ThoiGianNhan datetime2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
-                        CONSTRAINT PK_ThongBao_DaDoc PRIMARY KEY (ThongBaoID, UserID)
-                    );
-                END;
-
-                IF OBJECT_ID(N'dbo.BaoLoi', N'U') IS NULL
-                BEGIN
-                    CREATE TABLE dbo.BaoLoi (
-                        BaoLoiID bigint IDENTITY(1,1) PRIMARY KEY,
-                        UserID int NOT NULL,
-                        NguoiGui nvarchar(150) NOT NULL,
-                        PhanLoai nvarchar(100) NOT NULL,
-                        MoTa nvarchar(2000) NOT NULL,
-                        TenTep nvarchar(260) NULL,
-                        TongByte bigint NOT NULL DEFAULT 0,
-                        DuongDanTep nvarchar(500) NULL,
-                        TrangThai nvarchar(50) NOT NULL DEFAULT N'Đã tiếp nhận',
-                        NgayTao datetime2(3) NOT NULL DEFAULT SYSUTCDATETIME()
-                    );
-                END;
-
-                IF OBJECT_ID(N'dbo.Faqs', N'U') IS NULL
-                BEGIN
-                    CREATE TABLE dbo.Faqs (
-                        FaqID int IDENTITY(1,1) PRIMARY KEY,
-                        DanhMuc nvarchar(100) NOT NULL,
-                        CauHoi nvarchar(500) NOT NULL,
-                        CauTraLoi nvarchar(2000) NOT NULL
-                    );
-                END;
-
-                IF OBJECT_ID(N'dbo.EmergencyAlerts', N'U') IS NULL
-                BEGIN
-                    CREATE TABLE dbo.EmergencyAlerts (
-                        AlertID bigint IDENTITY(1,1) NOT NULL PRIMARY KEY,
-                        UserID int NOT NULL,
-                        TrieuChung nvarchar(300) NOT NULL,
-                        Muc tinyint NOT NULL,
-                        TrangThai varchar(20) NOT NULL DEFAULT 'Pending',
-                        ThoiGianBao datetime2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
-                        FOREIGN KEY (UserID) REFERENCES dbo.Users(UserID)
-                    );
-                END;
-
-                IF NOT EXISTS (SELECT 1 FROM dbo.Faqs)
-                BEGIN
-                    INSERT INTO dbo.Faqs (DanhMuc, CauHoi, CauTraLoi) VALUES
-                    (N'Tra cứu', N'Kết quả tra cứu trên ứng dụng có thay thế chẩn đoán bác sĩ không?', N'Không. Thông tin chỉ mang tính tham khảo; nếu triệu chứng nặng hoặc kéo dài, bạn hãy đến cơ sở y tế gần nhất.'),
-                    (N'Tài khoản', N'Làm sao để khôi phục mật khẩu khi quên?', N'Chọn Quên mật khẩu ở màn hình Đăng nhập, nhập Tên đăng nhập và Email đã đăng ký để nhận mã OTP 6 chữ số.'),
-                    (N'Bảo mật', N'Dữ liệu cá nhân và kết nối mạng được bảo vệ như thế nào?', N'Kết nối Client–Server được mã hóa TLS và mật khẩu được băm PBKDF2 600.000 vòng kèm salt riêng.');
-                END;
-                """;
-
-            await using var conn = _database.CreateConnection();
-            await conn.OpenAsync(ct).ConfigureAwait(false);
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = sql;
-            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-
-            _schemaEnsured = true;
-        }
-        finally
-        {
-            _schemaLock.Release();
-        }
-    }
-
     public async Task<EmergencyPushPayload> RecordEmergencyAlertAsync(
         int userId, string trieuChung, int muc, string? clientIp, CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
-
         string tenDangNhap = string.Empty;
         string hoTen = string.Empty;
         string? diUng = null;
@@ -223,33 +126,36 @@ internal sealed class RealtimePushRepository
     public async Task<BroadcastItemDto> SaveBroadcastAsync(
         int creatorUserId, BroadcastSendPayload payload, CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
+        string uiLoai = string.IsNullOrWhiteSpace(payload.Loai) ? "DichBenh" : payload.Loai.Trim();
+        string dbLoai = MapUiLoaiToDbThongBao(uiLoai);
+        string tieuDe = payload.TieuDe.Trim();
+        if (tieuDe.Length > 200)
+            tieuDe = tieuDe[..200];
 
         const string sql = """
-            INSERT INTO dbo.ThongBao (Loai, TieuDe, NoiDung, UuTienCao, NguoiTaoUserID)
-            OUTPUT INSERTED.ThongBaoID, INSERTED.ThoiGianPhat
-            VALUES (@Loai, @TieuDe, @NoiDung, @UuTienCao, @UserID);
+            INSERT INTO dbo.ThongBao (TieuDe, NoiDung, LoaiThongBao, NguoiTaoID, DoiTuongNhan, IsActive)
+            OUTPUT INSERTED.ThongBaoID, INSERTED.NgayTao
+            VALUES (@TieuDe, @NoiDung, @LoaiThongBao, @UserID, 'All', 1);
             """;
 
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
-        cmd.Parameters.AddWithValue("@Loai", string.IsNullOrWhiteSpace(payload.Loai) ? "HeThong" : payload.Loai.Trim());
-        cmd.Parameters.AddWithValue("@TieuDe", payload.TieuDe.Trim());
-        cmd.Parameters.AddWithValue("@NoiDung", payload.NoiDung.Trim());
-        cmd.Parameters.AddWithValue("@UuTienCao", payload.UuTienCao);
-        cmd.Parameters.AddWithValue("@UserID", creatorUserId);
+        cmd.Parameters.Add("@TieuDe", SqlDbType.NVarChar, 200).Value = tieuDe;
+        cmd.Parameters.Add("@NoiDung", SqlDbType.NVarChar, -1).Value = payload.NoiDung.Trim();
+        cmd.Parameters.Add("@LoaiThongBao", SqlDbType.VarChar, 30).Value = dbLoai;
+        cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = creatorUserId;
 
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         await r.ReadAsync(ct).ConfigureAwait(false);
-        long id = r.GetInt64(0);
+        long id = Convert.ToInt64(r.GetValue(0));
         DateTime thoiGian = r.GetDateTime(1);
 
         return new BroadcastItemDto(
             id,
-            string.IsNullOrWhiteSpace(payload.Loai) ? "HeThong" : payload.Loai.Trim(),
-            payload.TieuDe.Trim(),
+            uiLoai,
+            tieuDe,
             payload.NoiDung.Trim(),
             payload.UuTienCao,
             thoiGian);
@@ -257,85 +163,84 @@ internal sealed class RealtimePushRepository
 
     public async Task<List<BroadcastItemDto>> GetBroadcastListAsync(CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
-
         var list = new List<BroadcastItemDto>();
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT TOP 50 ThongBaoID, Loai, TieuDe, NoiDung, UuTienCao, ThoiGianPhat
+            SELECT TOP 50 ThongBaoID, LoaiThongBao, TieuDe, NoiDung, NgayTao
             FROM dbo.ThongBao
-            ORDER BY ThoiGianPhat DESC, ThongBaoID DESC;
+            WHERE IsActive = 1 AND DoiTuongNhan = 'All'
+            ORDER BY NgayTao DESC, ThongBaoID DESC;
             """;
 
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false))
         {
+            string dbLoai = r.GetString(1);
+            string uiLoai = MapDbThongBaoToUiLoai(dbLoai);
             list.Add(new BroadcastItemDto(
-                r.GetInt64(0),
-                r.GetString(1),
+                Convert.ToInt64(r.GetValue(0)),
+                uiLoai,
                 r.GetString(2),
                 r.GetString(3),
-                r.GetBoolean(4),
-                r.GetDateTime(5)));
+                IsHighPriorityLoai(uiLoai),
+                r.GetDateTime(4)));
         }
         return list;
     }
 
     public async Task<List<BroadcastItemDto>> GetUnreadBroadcastsForUserAsync(int userId, CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
-
         var list = new List<BroadcastItemDto>();
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT TOP 20 tb.ThongBaoID, tb.Loai, tb.TieuDe, tb.NoiDung, tb.UuTienCao, tb.ThoiGianPhat
+            SELECT TOP 20 tb.ThongBaoID, tb.LoaiThongBao, tb.TieuDe, tb.NoiDung, tb.NgayTao
             FROM dbo.ThongBao tb
-            WHERE NOT EXISTS (
-                SELECT 1 FROM dbo.ThongBao_DaDoc dd
-                WHERE dd.ThongBaoID = tb.ThongBaoID AND dd.UserID = @UserID
-            )
-            ORDER BY tb.ThoiGianPhat ASC, tb.ThongBaoID ASC;
+            WHERE tb.IsActive = 1
+              AND (tb.DoiTuongNhan = 'All' OR tb.TargetUserID = @UserID)
+              AND NOT EXISTS (
+                  SELECT 1 FROM dbo.ThongBao_DaDoc dd
+                  WHERE dd.ThongBaoID = tb.ThongBaoID AND dd.UserID = @UserID
+              )
+            ORDER BY tb.NgayTao ASC, tb.ThongBaoID ASC;
             """;
         cmd.Parameters.AddWithValue("@UserID", userId);
 
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false))
         {
+            string dbLoai = r.GetString(1);
+            string uiLoai = MapDbThongBaoToUiLoai(dbLoai);
             list.Add(new BroadcastItemDto(
-                r.GetInt64(0),
-                r.GetString(1),
+                Convert.ToInt64(r.GetValue(0)),
+                uiLoai,
                 r.GetString(2),
                 r.GetString(3),
-                r.GetBoolean(4),
-                r.GetDateTime(5)));
+                IsHighPriorityLoai(uiLoai),
+                r.GetDateTime(4)));
         }
         return list;
     }
 
     public async Task MarkBroadcastDeliveredAsync(long thongBaoId, int userId, CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
-
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             IF NOT EXISTS (SELECT 1 FROM dbo.ThongBao_DaDoc WHERE ThongBaoID = @ThongBaoID AND UserID = @UserID)
-                INSERT INTO dbo.ThongBao_DaDoc (ThongBaoID, UserID) VALUES (@ThongBaoID, @UserID);
+                INSERT INTO dbo.ThongBao_DaDoc (ThongBaoID, UserID, DaDoc, DaAn) VALUES (@ThongBaoID, @UserID, 1, 0);
             """;
-        cmd.Parameters.AddWithValue("@ThongBaoID", thongBaoId);
+        cmd.Parameters.AddWithValue("@ThongBaoID", (int)thongBaoId);
         cmd.Parameters.AddWithValue("@UserID", userId);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<List<FaqItemDto>> GetFaqsAsync(string? tuKhoa, CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
-
         var list = new List<FaqItemDto>();
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
@@ -343,15 +248,21 @@ internal sealed class RealtimePushRepository
 
         if (string.IsNullOrWhiteSpace(tuKhoa))
         {
-            cmd.CommandText = "SELECT FaqID, DanhMuc, CauHoi, CauTraLoi FROM dbo.Faqs ORDER BY FaqID ASC;";
+            cmd.CommandText = """
+                SELECT FaqID, DanhMuc, CauHoi, CauTraLoi
+                FROM dbo.FAQ
+                WHERE IsActive = 1
+                ORDER BY ThuTu ASC, FaqID ASC;
+                """;
         }
         else
         {
             cmd.CommandText = """
                 SELECT FaqID, DanhMuc, CauHoi, CauTraLoi
-                FROM dbo.Faqs
-                WHERE DanhMuc LIKE @Kw OR CauHoi LIKE @Kw OR CauTraLoi LIKE @Kw
-                ORDER BY FaqID ASC;
+                FROM dbo.FAQ
+                WHERE IsActive = 1
+                  AND (DanhMuc LIKE @Kw OR CauHoi LIKE @Kw OR CauTraLoi LIKE @Kw)
+                ORDER BY ThuTu ASC, FaqID ASC;
                 """;
             cmd.Parameters.AddWithValue("@Kw", $"%{tuKhoa.Trim()}%");
         }
@@ -372,8 +283,6 @@ internal sealed class RealtimePushRepository
     public async Task<BaoLoiTicketDto> SaveBaoLoiAsync(
         int userId, string phanLoai, string moTa, string? tenTep, long tongByte, string? duongDanTep, CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
-
         string nguoiGui = $"user#{userId}";
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
@@ -387,23 +296,31 @@ internal sealed class RealtimePushRepository
                 nguoiGui = uname;
         }
 
+        string safePhanLoai = string.IsNullOrWhiteSpace(phanLoai) ? "Báo lỗi" : phanLoai.Trim();
+        if (safePhanLoai.Length > 200)
+            safePhanLoai = safePhanLoai[..200];
+
+        string dbLoaiLoi = MapPhanLoaiToDbBaoLoi(safePhanLoai);
+        string tieuDe = safePhanLoai;
+
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO dbo.BaoLoi (UserID, NguoiGui, PhanLoai, MoTa, TenTep, TongByte, DuongDanTep)
+            INSERT INTO dbo.BaoLoi (UserID, TieuDe, MoTa, LoaiLoi, DoiTuongLienQuan, TenTep, TongByte, DuongDanTep)
             OUTPUT INSERTED.BaoLoiID, INSERTED.NgayTao
-            VALUES (@UserID, @NguoiGui, @PhanLoai, @MoTa, @TenTep, @TongByte, @DuongDanTep);
+            VALUES (@UserID, @TieuDe, @MoTa, @LoaiLoi, @DoiTuong, @TenTep, @TongByte, @DuongDanTep);
             """;
         cmd.Parameters.AddWithValue("@UserID", userId);
-        cmd.Parameters.AddWithValue("@NguoiGui", nguoiGui);
-        cmd.Parameters.AddWithValue("@PhanLoai", phanLoai);
-        cmd.Parameters.AddWithValue("@MoTa", moTa);
-        cmd.Parameters.AddWithValue("@TenTep", (object?)tenTep ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("@TongByte", tongByte);
-        cmd.Parameters.AddWithValue("@DuongDanTep", (object?)duongDanTep ?? DBNull.Value);
+        cmd.Parameters.Add("@TieuDe", SqlDbType.NVarChar, 200).Value = tieuDe;
+        cmd.Parameters.Add("@MoTa", SqlDbType.NVarChar, -1).Value = moTa;
+        cmd.Parameters.Add("@LoaiLoi", SqlDbType.VarChar, 30).Value = dbLoaiLoi;
+        cmd.Parameters.Add("@DoiTuong", SqlDbType.NVarChar, 200).Value = safePhanLoai;
+        cmd.Parameters.Add("@TenTep", SqlDbType.NVarChar, 260).Value = (object?)tenTep ?? DBNull.Value;
+        cmd.Parameters.Add("@TongByte", SqlDbType.BigInt).Value = tongByte;
+        cmd.Parameters.Add("@DuongDanTep", SqlDbType.NVarChar, 500).Value = (object?)duongDanTep ?? DBNull.Value;
 
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         await r.ReadAsync(ct).ConfigureAwait(false);
-        long id = r.GetInt64(0);
+        long id = Convert.ToInt64(r.GetValue(0));
         DateTime ngayTao = r.GetDateTime(1);
 
         string kichThuoc = tongByte <= 0
@@ -415,12 +332,48 @@ internal sealed class RealtimePushRepository
         return new BaoLoiTicketDto(
             id,
             nguoiGui,
-            phanLoai,
+            safePhanLoai,
             moTa,
             tenTep,
             kichThuoc,
             duongDanTep,
-            "Đã tiếp nhận",
+            "Mới",
             ngayTao);
+    }
+
+    private static string MapUiLoaiToDbThongBao(string uiLoai) => uiLoai.Trim().ToLowerInvariant() switch
+    {
+        "dichbenh" or "canhbao" => "CanhBao",
+        "baotri" or "hethong" => "HeThong",
+        "bacsi" or "baiviet" => "BaiViet",
+        "thuoc" or "nhacnho" => "NhacNho",
+        _ => "Khac"
+    };
+
+    private static string MapDbThongBaoToUiLoai(string dbLoai) => dbLoai.Trim() switch
+    {
+        "CanhBao" => "DichBenh",
+        "HeThong" => "BaoTri",
+        "BaiViet" => "BacSi",
+        "NhacNho" => "Thuoc",
+        _ => "DichBenh"
+    };
+
+    private static bool IsHighPriorityLoai(string uiLoai) =>
+        string.Equals(uiLoai, "DichBenh", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(uiLoai, "BaoTri", StringComparison.OrdinalIgnoreCase);
+
+    private static string MapPhanLoaiToDbBaoLoi(string phanLoai)
+    {
+        string norm = TextNormalizer.RemoveDiacritics(phanLoai);
+        if (norm.Contains("thuoc", StringComparison.Ordinal))
+            return "DuLieuThuoc";
+        if (norm.Contains("noi dung", StringComparison.Ordinal) || norm.Contains("benh", StringComparison.Ordinal))
+            return "DuLieuBenh";
+        if (norm.Contains("giao dien", StringComparison.Ordinal))
+            return "GiaoDien";
+        if (norm.Contains("bao loi", StringComparison.Ordinal) || norm.Contains("ky thuat", StringComparison.Ordinal))
+            return "KyThuat";
+        return "Khac";
     }
 }
