@@ -8,18 +8,26 @@ namespace HealthServer;
 
 internal sealed class AuthRequestHandler
 {
+    private const int MaxSessionsUser = 5;
+    private const int MaxSessionsAdmin = 2;
     private readonly UserRepository _users;
     private readonly Action<int>? _thuHoiPhien;
     private readonly PasswordResetService? _passwordReset;
+    private readonly Func<int, List<ClientSession>>? _layPhienTheoUser;
+    private readonly Func<ClientSession, string, object, Task>? _guiThongBaoDay;
 
     public AuthRequestHandler(
         UserRepository users,
         Action<int>? thuHoiPhien = null,
-        PasswordResetService? passwordReset = null)
+        PasswordResetService? passwordReset = null,
+        Func<int, List<ClientSession>>? layPhienTheoUser = null,
+        Func<ClientSession, string, object, Task>? guiThongBaoDay = null)
     {
         _users = users;
         _thuHoiPhien = thuHoiPhien;
         _passwordReset = passwordReset;
+        _layPhienTheoUser = layPhienTheoUser;
+        _guiThongBaoDay = guiThongBaoDay;
     }
 
     public async Task<BaseResponse> LoginAsync(LoginPayload? payload, ClientSession? session = null)
@@ -51,7 +59,29 @@ internal sealed class AuthRequestHandler
         }
 
         // Thu hồi toàn bộ phiên cũ đang đăng nhập bằng tài khoản này trên các máy khác
-        _thuHoiPhien?.Invoke(user.UserId);
+        bool isAdmin = UserRoles.CanManageContent(user.Role);
+        int gioiHan = isAdmin ? MaxSessionsAdmin : MaxSessionsUser;
+
+        var cacPhienCu = _layPhienTheoUser?.Invoke(user.UserId)
+            .Where(p => session is null || p.Id != session.Id)
+            .ToList() ?? new List<ClientSession>();
+
+        if (cacPhienCu.Count >= gioiHan)
+        {
+            return LoginResponse(
+                ErrorCode.Conflict,
+                $"Tài khoản đã đạt giới hạn tối đa {gioiHan} thiết bị đăng nhập cùng lúc. Vui lòng đăng xuất bớt thiết bị cũ trước khi đăng nhập thêm.");
+        }
+
+        session?.GanNguoiDung(user.UserId, user.Role);
+
+        if (cacPhienCu.Count > 0 && _guiThongBaoDay is not null && session is not null)
+        {
+            string ipMoi = (session.DiaChiClient as System.Net.IPEndPoint)?.Address.ToString() ?? "không rõ";
+            var alert = new NewLoginAlertPayload(session.TenMay, ipMoi, DateTime.UtcNow);
+            foreach (var phienCu in cacPhienCu)
+                _ = _guiThongBaoDay(phienCu, SessionCommands.NewLoginAlert, alert);
+        }
 
         // Gắn UserId vào phiên hiện tại để sau này có thể thu hồi nếu đổi mật khẩu
         session?.GanNguoiDung(user.UserId, user.Role);

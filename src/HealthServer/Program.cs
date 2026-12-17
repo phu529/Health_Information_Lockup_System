@@ -196,7 +196,9 @@ namespace HealthServer
                 new AuthRequestHandler(
                     serverRepository,
                     tcpServer.ThuHoiPhienTheoUser,
-                    passwordResetService),
+                    passwordResetService,
+                    tcpServer.LayPhienTheoUser,
+                    tcpServer.GuiThongBaoDayAsync),
                 async (session, ct) =>
                 {
                     await SurveyChatRoutes.DeliverPendingMessagesAsync(session, surveyChatRepo, ct).ConfigureAwait(false);
@@ -208,6 +210,9 @@ namespace HealthServer
 
             var adminContentRepo = new AdminContentRepository(dbHelper);
             AdminContentRoutes.Register(router, adminContentRepo);
+
+            SessionRoutes.Register(router, tcpServer);
+
             // 2) Server TCP cổng 5000: mỗi client một tác vụ riêng, giữ kết nối mở.
             var tcpTask = tcpServer.StartAsync(shutdown.Token);
 

@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Sockets;
 using System.Threading.Channels;
 using HealthShared;
@@ -48,6 +48,8 @@ internal sealed class ClientSession : IDisposable
     // ID người dùng đã đăng nhập trên phiên này (null nếu chưa đăng nhập)
     public int? UserId { get; private set; }
     public string Role { get; private set; } = "User";
+    public string TenMay { get; private set; } = "Không rõ";
+    public string HeDieuHanh { get; private set; } = "Không rõ";
 
     public ClientSession(TcpClient client, Stream? customStream = null)
     {
@@ -62,6 +64,12 @@ internal sealed class ClientSession : IDisposable
     {
         UserId = userId;
         Role = string.IsNullOrWhiteSpace(role) ? "User" : role.Trim();
+    }
+
+    public void GanThietBi(string? tenMay, string? heDieuHanh)
+    {
+        TenMay = string.IsNullOrWhiteSpace(tenMay) ? "Thiết bị không xác định" : tenMay.Trim();
+        HeDieuHanh = string.IsNullOrWhiteSpace(heDieuHanh) ? "Không rõ" : heDieuHanh.Trim();
     }
 
     public void DangXuatPhien() => UserId = null;

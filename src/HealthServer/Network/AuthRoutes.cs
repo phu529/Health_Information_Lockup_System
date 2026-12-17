@@ -28,12 +28,6 @@ internal static class AuthRoutes
                 ? Task.FromResult(Thieu(request.Command))
                 : handler.RegisterAsync(ProtocolHelper.DeserializeData<RegisterPayload>(request.Payload)));
 
-        router.Register(AuthCommands.ForgotPassword, (session, request, token) =>
-            string.IsNullOrWhiteSpace(request.Payload)
-                ? Task.FromResult(Thieu(request.Command))
-                : handler.ForgotPasswordAsync(
-                    ProtocolHelper.DeserializeData<ForgotPasswordPayload>(request.Payload)));
-
         router.Register(AuthCommands.RequestPasswordResetOtp, (session, request, token) =>
             string.IsNullOrWhiteSpace(request.Payload)
                 ? Task.FromResult(Thieu(request.Command))
