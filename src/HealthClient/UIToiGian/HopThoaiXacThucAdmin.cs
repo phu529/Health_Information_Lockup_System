@@ -1080,7 +1080,10 @@ namespace HealthClient.UIToiGian
                                 : _maskedEmail;
                             _otpInput.Xoa();
                             _lblLoiOtp.Text = string.Empty;
-                            _lblThongBaoGuiLai.Text = string.Empty;
+                            bool laCanhBaoSmtp = !string.IsNullOrWhiteSpace(kq.ThongBao) &&
+                                kq.ThongBao.Contains("chưa sẵn sàng", StringComparison.OrdinalIgnoreCase);
+                            _lblThongBaoGuiLai.ForeColor = AppTheme.Loi;
+                            _lblThongBaoGuiLai.Text = laCanhBaoSmtp ? kq.ThongBao! : string.Empty;
                             BatDemNguocGuiLai();
                             ChuyenBuocOtp(2);
                             return;
@@ -1169,8 +1172,12 @@ namespace HealthClient.UIToiGian
                 {
                     _otpInput.Xoa();
                     BatDemNguocGuiLai();
-                    _lblThongBaoGuiLai.ForeColor = AppTheme.PhuDam;
-                    _lblThongBaoGuiLai.Text = "Đã gửi lại mã OTP 6 chữ số tới email của bạn.";
+                    bool laCanhBaoSmtp = !string.IsNullOrWhiteSpace(kq.ThongBao) &&
+                        kq.ThongBao.Contains("chưa sẵn sàng", StringComparison.OrdinalIgnoreCase);
+                    _lblThongBaoGuiLai.ForeColor = laCanhBaoSmtp ? AppTheme.Loi : AppTheme.PhuDam;
+                    _lblThongBaoGuiLai.Text = laCanhBaoSmtp
+                        ? kq.ThongBao!
+                        : "Đã gửi lại mã OTP 6 chữ số tới email của bạn.";
                     _otpInput.Focus();
                     return;
                 }
