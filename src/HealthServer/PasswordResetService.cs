@@ -5,7 +5,8 @@ namespace HealthServer;
 
 internal interface IEmailSender
 {
-    Task SendPasswordResetOtpAsync(string toEmail, string fullName, string otpCode);
+    bool IsConfigured => true;
+    Task SendPasswordResetOtpAsync(string toEmail, string fullName, string otpCode, string role = "User", string username = "");
 }
 
 internal sealed record OtpRequestResult(bool Success, string Message, bool RateLimited = false);
@@ -83,11 +84,14 @@ internal sealed class PasswordResetService
             await _resetRepo.CreateOrReplaceRequestAsync(profileByUser.UserId, otpHash, otpExpiresAtUtc);
 
             if (_mailQueue is not null)
-                await _mailQueue.EnqueueAsync(new MailJob(profileByUser.Email, profileByUser.FullName, otpCode));
+                await _mailQueue.EnqueueAsync(new MailJob(profileByUser.Email, profileByUser.FullName, otpCode, loginUser.Role, profileByUser.Username));
             else
-                await _emailSender.SendPasswordResetOtpAsync(profileByUser.Email, profileByUser.FullName, otpCode);
+                await _emailSender.SendPasswordResetOtpAsync(profileByUser.Email, profileByUser.FullName, otpCode, loginUser.Role, profileByUser.Username);
 
-            return new OtpRequestResult(true, "Đã gửi mã xác nhận OTP 6 chữ số đến email của bạn.");
+            string thongBao = _emailSender.IsConfigured
+                ? "Đã gửi mã xác nhận OTP 6 chữ số đến email của bạn."
+                : "Dịch vụ gửi email trên máy chủ hiện chưa sẵn sàng. Vui lòng thử lại sau hoặc liên hệ quản trị viên.";
+            return new OtpRequestResult(true, thongBao);
         }
 
         return new OtpRequestResult(false, "Tên đăng nhập không khớp với email đã đăng ký. Vui lòng kiểm tra lại tên đăng nhập.");
