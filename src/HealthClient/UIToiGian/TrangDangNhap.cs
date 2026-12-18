@@ -180,11 +180,6 @@ namespace HealthClient.UIToiGian
                 DatCheDoCongQuanTri(!_cheDoCongQuanTri);
                 return true;
             }
-            if (keyData == (Keys.Control | Keys.Shift | Keys.S) && !_nut.DangXuLy)
-            {
-                MoCauHinhMayChu();
-                return true;
-            }
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
@@ -493,32 +488,6 @@ namespace HealthClient.UIToiGian
             _quen.Enabled = !dangXuLy;
             _tabCongQuanTri.Enabled = !dangXuLy;
             _btnChuyenCongAdmin.Enabled = !dangXuLy;
-        }
-
-        private void MoCauHinhMayChu()
-        {
-            Form? chu = FindForm();
-            using var nenToi = new Form
-            {
-                FormBorderStyle = FormBorderStyle.None,
-                ShowInTaskbar = false,
-                StartPosition = FormStartPosition.Manual,
-                Bounds = chu?.Bounds ?? Screen.FromControl(this).Bounds,
-                BackColor = Color.Black,
-                Opacity = 0.35
-            };
-            if (chu != null) nenToi.Show(chu);
-
-            try
-            {
-                using var dlg = new HopThoaiKetNoiServer();
-                dlg.ShowDialog(nenToi);
-            }
-            finally
-            {
-                nenToi.Close();
-                chu?.Activate();
-            }
         }
 
         private void MoQuenMatKhau()
