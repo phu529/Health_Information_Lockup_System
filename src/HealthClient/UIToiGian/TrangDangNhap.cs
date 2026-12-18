@@ -24,7 +24,6 @@ namespace HealthClient.UIToiGian
         private readonly FlatButton _nut = new();
         private readonly Control _linkDangKy;
         private readonly FlatButton _btnChuyenCongAdmin = new();
-        private readonly FlatButton _btnMayChu = new();
 
         private readonly string? _nhacNhoGoc;
         private readonly ToolTip _tipNho = new() { AutoPopDelay = 6000, InitialDelay = 250, ReshowDelay = 120 };
@@ -143,18 +142,7 @@ namespace HealthClient.UIToiGian
             _btnChuyenCongAdmin.Click += (_, _) => DatCheDoCongQuanTri(!_cheDoCongQuanTri);
             Cot.Controls.Add(_btnChuyenCongAdmin);
 
-            _btnMayChu.Kieu = KieuNut.Chu;
-            _btnMayChu.LucideIcon = LucideIconKind.Monitor;
-            _btnMayChu.MauChuTuyChinh = AppTheme.ChuPhu;
-            _btnMayChu.Font = AppTheme.ChuNho;
-            _btnMayChu.Bounds = new Rectangle(0, _btnChuyenCongAdmin.Bottom, w, this.Px(24));
-            _btnMayChu.Click += (_, _) => MoCauHinhMayChu();
-            CapNhatNhanMayChu();
-            Cot.Controls.Add(_btnMayChu);
-
-            Cot.Height = _btnMayChu.Bottom + this.Px(6);
-
-            TcpClientHelper.Shared.EndpointChanged += OnEndpointChanged;
+            Cot.Height = _btnChuyenCongAdmin.Bottom + this.Px(6);
 
             string? daNho = CauHinhCucBo.DocTenDaNho();
             bool chiPhienNay = CauHinhCucBo.DocCheDoChiPhienNay();
@@ -190,6 +178,11 @@ namespace HealthClient.UIToiGian
             if (keyData == (Keys.Control | Keys.Shift | Keys.A))
             {
                 DatCheDoCongQuanTri(!_cheDoCongQuanTri);
+                return true;
+            }
+            if (keyData == (Keys.Control | Keys.Shift | Keys.S) && !_nut.DangXuLy)
+            {
+                MoCauHinhMayChu();
                 return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);
@@ -238,9 +231,7 @@ namespace HealthClient.UIToiGian
                 _btnChuyenCongAdmin.LucideIcon = LucideIconKind.ArrowLeft;
                 _btnChuyenCongAdmin.Height = this.Px(26);
                 _btnChuyenCongAdmin.Top = _nut.Bottom + this.Px(8);
-                _btnMayChu.Height = this.Px(24);
-                _btnMayChu.Top = _btnChuyenCongAdmin.Bottom;
-                Cot.Height = _btnMayChu.Bottom + this.Px(8);
+                Cot.Height = _btnChuyenCongAdmin.Bottom + this.Px(8);
                 ApDungTabCongQuanTri(false);
             }
             else
@@ -277,9 +268,7 @@ namespace HealthClient.UIToiGian
                 _btnChuyenCongAdmin.LucideIcon = LucideIconKind.UserCog;
                 _btnChuyenCongAdmin.Height = this.Px(26);
                 _btnChuyenCongAdmin.Top = _linkDangKy.Bottom;
-                _btnMayChu.Height = this.Px(24);
-                _btnMayChu.Top = _btnChuyenCongAdmin.Bottom;
-                Cot.Height = _btnMayChu.Bottom + this.Px(6);
+                Cot.Height = _btnChuyenCongAdmin.Bottom + this.Px(6);
             }
 
             CanGiua();
@@ -504,24 +493,6 @@ namespace HealthClient.UIToiGian
             _quen.Enabled = !dangXuLy;
             _tabCongQuanTri.Enabled = !dangXuLy;
             _btnChuyenCongAdmin.Enabled = !dangXuLy;
-            _btnMayChu.Enabled = !dangXuLy;
-        }
-
-        private void CapNhatNhanMayChu()
-        {
-            if (IsDisposed) return;
-            _btnMayChu.Text = $"Máy chủ: {TcpClientHelper.Shared.Host}:{TcpClientHelper.Shared.Port} · Đổi / Kiểm tra";
-        }
-
-        private void OnEndpointChanged()
-        {
-            if (IsDisposed) return;
-            if (InvokeRequired)
-            {
-                try { BeginInvoke(CapNhatNhanMayChu); } catch { }
-                return;
-            }
-            CapNhatNhanMayChu();
         }
 
         private void MoCauHinhMayChu()
@@ -542,7 +513,6 @@ namespace HealthClient.UIToiGian
             {
                 using var dlg = new HopThoaiKetNoiServer();
                 dlg.ShowDialog(nenToi);
-                CapNhatNhanMayChu();
             }
             finally
             {
@@ -595,7 +565,6 @@ namespace HealthClient.UIToiGian
         {
             if (disposing)
             {
-                TcpClientHelper.Shared.EndpointChanged -= OnEndpointChanged;
                 _tipNho.Dispose();
             }
             base.Dispose(disposing);
