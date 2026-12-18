@@ -382,6 +382,31 @@ BEGIN TRY
         ');
     END;
 
+    -- Bổ sung 3 cột tệp đính kèm cho phép NULL để tương thích chức năng upload báo lỗi
+    IF COL_LENGTH(N'dbo.BaoLoi', N'TenTep') IS NULL
+        EXEC(N'ALTER TABLE dbo.BaoLoi ADD TenTep nvarchar(260) NULL;');
+    IF COL_LENGTH(N'dbo.BaoLoi', N'TongByte') IS NULL
+        EXEC(N'ALTER TABLE dbo.BaoLoi ADD TongByte bigint NULL CONSTRAINT DF_BaoLoi_TongByte DEFAULT (0);');
+    IF COL_LENGTH(N'dbo.BaoLoi', N'DuongDanTep') IS NULL
+        EXEC(N'ALTER TABLE dbo.BaoLoi ADD DuongDanTep nvarchar(500) NULL;');
+
+    /* =========================================================================
+       9b. dbo.EmergencyAlerts (Tín hiệu khẩn cấp 115)
+       ========================================================================= */
+    IF OBJECT_ID(N'dbo.EmergencyAlerts', N'U') IS NULL
+    BEGIN
+        CREATE TABLE dbo.EmergencyAlerts (
+            AlertID     bigint IDENTITY(1,1) NOT NULL PRIMARY KEY,
+            UserID      int NOT NULL,
+            TrieuChung  nvarchar(300) NOT NULL,
+            Muc         tinyint NOT NULL,
+            TrangThai   varchar(20) NOT NULL CONSTRAINT DF_EmergencyAlerts_TrangThai DEFAULT 'Pending',
+            ThoiGianBao datetime2(3) NOT NULL CONSTRAINT DF_EmergencyAlerts_ThoiGianBao DEFAULT (SYSUTCDATETIME()),
+
+            CONSTRAINT FK_EmergencyAlerts_Users FOREIGN KEY (UserID) REFERENCES dbo.Users(UserID)
+        );
+    END;
+
     /* =========================================================================
        10. dbo.FAQ (Câu hỏi thường gặp)
        ========================================================================= */
