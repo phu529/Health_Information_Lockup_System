@@ -20,11 +20,10 @@ internal sealed class AuthRequestHandler
     private readonly Func<ClientSession, string, object, Task>? _guiThongBaoDay;
     private sealed record PendingAdmin2FaState(
         int UserId,
+        string Username,
         string Role,
         string FullName,
-        string? BoundEmail,
-        bool IsInitialEmailBind,
-        string? PendingEmail = null,
+        string BoundEmail,
         byte[]? OtpHash = null,
         DateTime ExpiresAtUtc = default,
         int FailedAttempts = 0);
@@ -86,28 +85,40 @@ internal sealed class AuthRequestHandler
         bool require2Fa = UserRoles.CanManageContent(user.Role) ||
                           string.Equals(user.Role, "Doctor", StringComparison.OrdinalIgnoreCase);
 
-        if (require2Fa && session is not null)
+        if (require2Fa)
         {
+            if (session is null)
+                return LoginResponse(ErrorCode.Unauthorized, "Phiên kết nối không hợp lệ cho tài khoản quản trị.");
+
             bool hasRealEmail = !string.IsNullOrWhiteSpace(profile.Email) &&
-                                !profile.Email.EndsWith(".invalid", StringComparison.OrdinalIgnoreCase);
+                                !profile.Email.EndsWith(".invalid", StringComparison.OrdinalIgnoreCase) &&
+                                !profile.Email.EndsWith(".local", StringComparison.OrdinalIgnoreCase) &&
+                                !profile.Email.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase);
+
+            if (!hasRealEmail)
+            {
+                return LoginResponse(
+                    ErrorCode.Forbidden,
+                    "Tài khoản chưa có email xác thực hợp lệ. Vui lòng liên hệ Quản trị viên hệ thống để cập nhật email.");
+            }
+
+            string boundEmail = profile.Email!.Trim();
 
             // Chưa gọi session.GanNguoiDung(...) => chưa cấp quyền vào hệ thống
             _pending2Fa[session.Id] = new PendingAdmin2FaState(
                 UserId: user.UserId,
+                Username: profile.Username,
                 Role: user.Role,
                 FullName: profile.FullName,
-                BoundEmail: hasRealEmail ? profile.Email!.Trim() : null,
-                IsInitialEmailBind: !hasRealEmail);
+                BoundEmail: boundEmail);
 
             return LoginResponse(
                 ErrorCode.Success,
-                hasRealEmail
-                    ? "Yêu cầu xác thực 2 bước qua email."
-                    : "Tài khoản chưa có email thật. Vui lòng nhập email thật để nhận mã OTP.",
+                "Yêu cầu xác thực 2 bước qua email.",
                 ProtocolHelper.SerializeData(new AdminOtpRequiredPayload(
                     Requires2Fa: true,
-                    NeedsInitialEmail: !hasRealEmail,
-                    MaskedEmail: hasRealEmail ? MaskEmail(profile.Email!) : null)));
+                    MaskedEmail: MaskEmail(boundEmail),
+                    VaiTro: user.Role)));
         }
 
         // Thu hồi toàn bộ phiên cũ đang đăng nhập bằng tài khoản này trên các máy khác
@@ -141,22 +152,14 @@ internal sealed class AuthRequestHandler
             ProtocolHelper.SerializeData(new AuthSuccessPayload(profile.FullName, user.Role, user.UserId)));
     }
 
-    public async Task<BaseResponse> SendAdminOtpAsync(AdminOtpSendPayload? payload, ClientSession session)
+    public async Task<BaseResponse> SendAdminOtpAsync(AdminOtpSendPayload? _, ClientSession session)
     {
         if (!_pending2Fa.TryGetValue(session.Id, out var state))
             return Response(AuthCommands.AdminOtpSend, ErrorCode.Unauthorized, "Không tìm thấy phiên đăng nhập chờ 2FA.");
 
-        string targetEmail;
-        if (!state.IsInitialEmailBind && !string.IsNullOrWhiteSpace(state.BoundEmail))
-        {
-            targetEmail = state.BoundEmail;
-        }
-        else
-        {
-            if (InputValidator.KiemTraEmail(payload?.Email).Count > 0)
-                return Response(AuthCommands.AdminOtpSend, ErrorCode.BadRequest, "Email không hợp lệ.");
-            targetEmail = payload!.Email!.Trim();
-        }
+        string targetEmail = state.BoundEmail;
+        if (string.IsNullOrWhiteSpace(targetEmail))
+            return Response(AuthCommands.AdminOtpSend, ErrorCode.Forbidden, "Tài khoản chưa có email xác thực hợp lệ. Vui lòng liên hệ Quản trị viên hệ thống để cập nhật email.");
 
         string clientIp = session.DiaChiClient?.ToString() ?? "unknown";
         if (_rateLimiter is not null)
@@ -171,18 +174,20 @@ internal sealed class AuthRequestHandler
 
         _pending2Fa[session.Id] = state with
         {
-            PendingEmail = targetEmail,
             OtpHash = otpHash,
             ExpiresAtUtc = DateTime.UtcNow.AddMinutes(5),
             FailedAttempts = 0
         };
 
         if (_mailQueue is not null)
-            await _mailQueue.EnqueueAsync(new MailJob(targetEmail, state.FullName, otpCode));
+            await _mailQueue.EnqueueAsync(new MailJob(targetEmail, state.FullName, otpCode, state.Role, state.Username));
         else if (_emailSender is not null)
-            await _emailSender.SendPasswordResetOtpAsync(targetEmail, state.FullName, otpCode);
+            await _emailSender.SendPasswordResetOtpAsync(targetEmail, state.FullName, otpCode, state.Role, state.Username);
 
-        return Response(AuthCommands.AdminOtpSend, ErrorCode.Success, "Đã gửi mã OTP về email.");
+        string thongBao = _emailSender is not null && !_emailSender.IsConfigured
+            ? "Dịch vụ gửi email trên máy chủ hiện chưa sẵn sàng. Vui lòng thử lại sau hoặc liên hệ quản trị viên."
+            : "Đã gửi mã OTP về email.";
+        return Response(AuthCommands.AdminOtpSend, ErrorCode.Success, thongBao);
     }
 
     public async Task<BaseResponse> VerifyAdminOtpAsync(AdminOtpVerifyPayload? payload, ClientSession session)
@@ -212,16 +217,13 @@ internal sealed class AuthRequestHandler
             _pending2Fa[session.Id] = state with { FailedAttempts = nextFailed };
             if (nextFailed >= 5)
             {
-                if (!string.IsNullOrWhiteSpace(state.PendingEmail))
-                    _rateLimiter?.KhoaEmailTamThoi(state.PendingEmail);
+                if (!string.IsNullOrWhiteSpace(state.BoundEmail))
+                    _rateLimiter?.KhoaEmailTamThoi(state.BoundEmail);
                 _pending2Fa.TryRemove(session.Id, out _);
                 return Response(AuthCommands.AdminOtpVerify, ErrorCode.Locked, "Bạn đã nhập sai OTP quá 5 lần.");
             }
             return Response(AuthCommands.AdminOtpVerify, ErrorCode.Unauthorized, $"Mã OTP không đúng. Còn {5 - nextFailed} lần thử.");
         }
-
-        if (state.IsInitialEmailBind && !string.IsNullOrWhiteSpace(state.PendingEmail))
-            await _users.BindInitialEmailIfUnsetAsync(state.UserId, state.PendingEmail);
 
         _pending2Fa.TryRemove(session.Id, out _);
 

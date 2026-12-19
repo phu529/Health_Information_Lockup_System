@@ -47,16 +47,15 @@ public sealed record ResetPasswordWithTokenPayload(
     string ResetToken,
     string MatKhauMoi);
 
-public sealed record AdminOtpSendPayload(
-    string? Email = null);
+public sealed record AdminOtpSendPayload();
 
 public sealed record AdminOtpVerifyPayload(
     string OtpCode);
 
 public sealed record AdminOtpRequiredPayload(
     bool Requires2Fa = true,
-    bool NeedsInitialEmail = false,
-    string? MaskedEmail = null);
+    string? MaskedEmail = null,
+    string? VaiTro = null);
 
 public sealed record AuthSuccessPayload(
     string HoTen,

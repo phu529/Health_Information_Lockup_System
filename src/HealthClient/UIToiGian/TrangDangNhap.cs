@@ -180,12 +180,13 @@ namespace HealthClient.UIToiGian
                                 ketQua: out var ketQuaOtp,
                                 cheDoCapture: false,
                                 laAdminServer: true,
-                                needBindEmail: kq.NeedBindEmail,
-                                maskedEmail: kq.MaskedEmail,
-                                pendingAuthToken: kq.PendingAuthToken);
+                                maskedEmail: kq.MaskedEmail);
 
                             if (!daXacThuc)
+                            {
+                                _loiChung.Text = "Đã hủy bước xác thực Email OTP.";
                                 return;
+                            }
 
                             string hoTenThuc = ketQuaOtp?.HoTen ?? kq.HoTen ?? ten;
                             string vaiTroThuc = ketQuaOtp?.VaiTro ?? kq.VaiTro ?? string.Empty;
@@ -193,6 +194,7 @@ namespace HealthClient.UIToiGian
 
                             Shell.ChiPhienNay = true;
                             Shell.GhiNhanMatKhauPhien(matKhau);
+                            Shell.SessionService.ThemAuditLogLocal(ten, "Đăng nhập hệ thống", $"Vai trò: {vaiTroThuc}");
                             Shell.MoTrangChu(hoTenThuc, ten, vaiTroThuc, userIdThuc, tuCongQuanTri: true);
                             return;
                         }
@@ -208,7 +210,7 @@ namespace HealthClient.UIToiGian
                             {
                                 if (!HopThoaiXacThuc2LopAdmin.HienXacThucDangNhap(
                                         FindForm(), ten, vaiTro, out _, Shell.LaCheDoGiaoDienThuan, laAdminServer: true,
-                                        kq.NeedBindEmail, kq.MaskedEmail, kq.PendingAuthToken))
+                                        kq.MaskedEmail))
                                 {
                                     _ = AppServices.Auth.DangXuatAsync();
                                     _loiChung.Text = "Đã hủy bước xác thực Email OTP.";

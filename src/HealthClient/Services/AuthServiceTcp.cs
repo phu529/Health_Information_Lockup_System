@@ -67,12 +67,11 @@ public sealed class AuthServiceTcp : IAuthService
             token);
     }
 
-    public Task<KetQuaXacThuc> GuiOtpAdminAsync(
-    string? email = null, CancellationToken token = default)
+    public Task<KetQuaXacThuc> GuiOtpAdminAsync(CancellationToken token = default)
     {
         return GuiAsync(
             AuthCommands.AdminOtpSend,
-            string.IsNullOrWhiteSpace(email) ? null : new AdminOtpSendPayload(email.Trim()),
+            new AdminOtpSendPayload(),
             token);
     }
 
@@ -198,65 +197,58 @@ public sealed class AuthServiceTcp : IAuthService
             }
 
             if (command == AuthCommands.Login)
-{
-    bool requires2Fa = false;
-    bool? needBindEmail2Fa = null;
-    string? maskedEmail2Fa = null;
-    string? vaiTro2Fa = null;
-    string? hoTen2Fa = null;
-    int userId2Fa = 0;
+            {
+                bool requires2Fa = false;
+                string? maskedEmail2Fa = null;
+                string? vaiTro2Fa = null;
+                string? hoTen2Fa = null;
+                int userId2Fa = 0;
 
-    try
-    {
-        using JsonDocument doc = JsonDocument.Parse(response.Payload);
-        JsonElement root = doc.RootElement;
-        if (ThuLayThuocTinhJson(root, "Requires2Fa", out JsonElement pReq) &&
-            pReq.ValueKind == JsonValueKind.True)
-        {
-            requires2Fa = true;
-            if (ThuLayThuocTinhJson(root, "NeedsInitialEmail", out JsonElement pBind) &&
-                pBind.ValueKind is JsonValueKind.True or JsonValueKind.False)
-            {
-                needBindEmail2Fa = pBind.GetBoolean();
-            }
-            if (ThuLayThuocTinhJson(root, "MaskedEmail", out JsonElement pMask) &&
-                pMask.ValueKind == JsonValueKind.String)
-            {
-                maskedEmail2Fa = pMask.GetString();
-            }
-            if (ThuLayThuocTinhJson(root, "VaiTro", out JsonElement pRole) &&
-                pRole.ValueKind == JsonValueKind.String)
-            {
-                vaiTro2Fa = pRole.GetString();
-            }
-            if (ThuLayThuocTinhJson(root, "HoTen", out JsonElement pName) &&
-                pName.ValueKind == JsonValueKind.String)
-            {
-                hoTen2Fa = pName.GetString();
-            }
-            if (ThuLayThuocTinhJson(root, "UserId", out JsonElement pId) &&
-                pId.ValueKind == JsonValueKind.Number)
-            {
-                userId2Fa = pId.GetInt32();
-            }
-        }
-    }
-    catch
-    {
-    }
+                try
+                {
+                    using JsonDocument doc = JsonDocument.Parse(response.Payload);
+                    JsonElement root = doc.RootElement;
+                    if (ThuLayThuocTinhJson(root, "Requires2Fa", out JsonElement pReq) &&
+                        pReq.ValueKind == JsonValueKind.True)
+                    {
+                        requires2Fa = true;
+                        if (ThuLayThuocTinhJson(root, "MaskedEmail", out JsonElement pMask) &&
+                            pMask.ValueKind == JsonValueKind.String)
+                        {
+                            maskedEmail2Fa = pMask.GetString();
+                        }
+                        if (ThuLayThuocTinhJson(root, "VaiTro", out JsonElement pRole) &&
+                            pRole.ValueKind == JsonValueKind.String)
+                        {
+                            vaiTro2Fa = pRole.GetString();
+                        }
+                        if (ThuLayThuocTinhJson(root, "HoTen", out JsonElement pName) &&
+                            pName.ValueKind == JsonValueKind.String)
+                        {
+                            hoTen2Fa = pName.GetString();
+                        }
+                        if (ThuLayThuocTinhJson(root, "UserId", out JsonElement pId) &&
+                            pId.ValueKind == JsonValueKind.Number)
+                        {
+                            userId2Fa = pId.GetInt32();
+                        }
+                    }
+                }
+                catch
+                {
+                }
 
-    if (requires2Fa)
-    {
-        return new KetQuaXacThuc(
-            MaKetQua.CanXacThuc2FaAdmin,
-            ThongBao: "Vui lòng xác thực 2 bước qua email.",
-            HoTen: hoTen2Fa,
-            VaiTro: vaiTro2Fa,
-            UserId: userId2Fa,
-            NeedBindEmail: needBindEmail2Fa,
-            MaskedEmail: maskedEmail2Fa);
-    }
-}
+                if (requires2Fa)
+                {
+                    return new KetQuaXacThuc(
+                        MaKetQua.CanXacThuc2FaAdmin,
+                        ThongBao: "Vui lòng xác thực 2 bước qua email.",
+                        HoTen: hoTen2Fa,
+                        VaiTro: vaiTro2Fa,
+                        UserId: userId2Fa,
+                        MaskedEmail: maskedEmail2Fa);
+                }
+            }
 
             var result = ProtocolHelper.DeserializeData<AuthSuccessPayload>(response.Payload);
             if (result is null)
@@ -265,27 +257,15 @@ public sealed class AuthServiceTcp : IAuthService
                     ThongBao: "Phản hồi thiếu thông tin tài khoản.");
             }
 
-            bool? needBindEmail = null;
             string? maskedEmail = null;
-            string? pendingAuthToken = null;
             try
             {
                 using JsonDocument doc = JsonDocument.Parse(response.Payload);
                 JsonElement root = doc.RootElement;
-                if (ThuLayThuocTinhJson(root, "NeedBindEmail", out JsonElement pBind) &&
-                    pBind.ValueKind is JsonValueKind.True or JsonValueKind.False)
-                {
-                    needBindEmail = pBind.GetBoolean();
-                }
                 if (ThuLayThuocTinhJson(root, "MaskedEmail", out JsonElement pMask) &&
                     pMask.ValueKind == JsonValueKind.String)
                 {
                     maskedEmail = pMask.GetString();
-                }
-                if (ThuLayThuocTinhJson(root, "PendingAuthToken", out JsonElement pTok) &&
-                    pTok.ValueKind == JsonValueKind.String)
-                {
-                    pendingAuthToken = pTok.GetString();
                 }
             }
             catch
@@ -297,9 +277,7 @@ public sealed class AuthServiceTcp : IAuthService
                 HoTen: result.HoTen,
                 VaiTro: result.VaiTro,
                 UserId: result.UserId,
-                NeedBindEmail: needBindEmail,
-                MaskedEmail: maskedEmail,
-                PendingAuthToken: pendingAuthToken);
+                MaskedEmail: maskedEmail);
         }
         catch (TimeoutException)
         {

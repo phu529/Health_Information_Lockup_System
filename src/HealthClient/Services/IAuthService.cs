@@ -19,9 +19,7 @@ namespace HealthClient.Services
         string? ResetToken = null,
         string? VaiTro = null,
         int UserId = 0,
-        bool? NeedBindEmail = null,
-        string? MaskedEmail = null,
-        string? PendingAuthToken = null);
+        string? MaskedEmail = null);
 
     /// <summary>
     /// Cua ngo giua giao dien va tang mang. Form chi biet interface nay.
@@ -54,7 +52,6 @@ namespace HealthClient.Services
             CancellationToken token = default);
 
         Task<KetQuaXacThuc> GuiOtpAdminAsync(
-            string? email = null,
             CancellationToken token = default)
             => Task.FromResult(new KetQuaXacThuc(MaKetQua.ThanhCong, ThongBao: "Đã gửi OTP (giả lập: 123456)."));
 

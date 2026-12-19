@@ -322,28 +322,6 @@ public sealed class UserRepository
         return await cmd.ExecuteNonQueryAsync() > 0;
     }
 
-    public async Task<bool> BindInitialEmailIfUnsetAsync(int userId, string email)
-    {
-        if (string.IsNullOrWhiteSpace(email)) return false;
-
-        const string sql = """
-            UPDATE dbo.Users
-            SET Email = @Email
-            WHERE UserID = @UserID
-              AND IsActive = 1
-              AND (Email IS NULL OR LTRIM(RTRIM(Email)) = N'');
-            """;
-
-        await using var conn = _connectionFactory();
-        await using var cmd = new SqlCommand(sql, conn);
-
-        cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
-        cmd.Parameters.Add("@Email", SqlDbType.NVarChar, 254).Value = NormalizeNfc(email);
-
-        await conn.OpenAsync();
-        return await cmd.ExecuteNonQueryAsync() == 1;
-    }
-
     #endregion
 
     #region Hồ sơ y tế đầy đủ (UserProfileHistoryRoutes)

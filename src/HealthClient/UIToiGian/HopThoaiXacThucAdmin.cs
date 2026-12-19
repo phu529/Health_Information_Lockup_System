@@ -216,7 +216,6 @@ namespace HealthClient.UIToiGian
         private readonly bool _xoaPin;
         private readonly Func<string, bool>? _kiemTraMatKhau;
         private readonly bool _laAdminServer;
-        private readonly string? _pendingAuthToken;
         private readonly UserProfileHistoryService _profileService = new();
         private readonly System.Windows.Forms.Timer _demNguocOtp = new() { Interval = 1000 };
         private readonly System.Windows.Forms.Timer _timerKeepAlive = new() { Interval = 25_000 };
@@ -268,9 +267,7 @@ namespace HealthClient.UIToiGian
             bool xoaPin = false,
             Func<string, bool>? kiemTraMatKhau = null,
             bool laAdminServer = false,
-            bool? needBindEmail = null,
-            string? maskedEmail = null,
-            string? pendingAuthToken = null)
+            string? maskedEmail = null)
         {
             _username = username;
             _vaiTro = vaiTro;
@@ -278,8 +275,6 @@ namespace HealthClient.UIToiGian
             _xoaPin = xoaPin;
             _kiemTraMatKhau = kiemTraMatKhau;
             _laAdminServer = laAdminServer;
-            _ = needBindEmail;
-            _pendingAuthToken = string.IsNullOrWhiteSpace(pendingAuthToken) ? null : pendingAuthToken.Trim();
 
             if (!string.IsNullOrWhiteSpace(maskedEmail))
             {
@@ -511,7 +506,7 @@ namespace HealthClient.UIToiGian
             int y = _pnlHeader.Bottom + this.Px(16);
             int hBody = yFoot - y - this.Px(12);
 
-            // Buoc 1: Lien ket email lan dau (NeedBindEmail = true) hoac Xac nhan gui OTP toi email co dinh (NeedBindEmail = false)
+            // Buoc 1: Xac nhan gui OTP toi email da gan co dinh khi cap tai khoan
             _pnlOtpBuoc1.Bounds = new Rectangle(pad, y, w, hBody);
             _pnlOtpBuoc1.BackColor = AppTheme.NenTrang;
 
@@ -973,16 +968,8 @@ namespace HealthClient.UIToiGian
                     return;
                 }
 
-                string sendPayload = JsonSerializer.Serialize(new
-                {
-                    TenDangNhap = _username,
-                    NeedBindEmail = false,
-                    NewEmail = (string?)null,
-                    PendingAuthToken = _pendingAuthToken
-                });
-
                 BaseResponse resp = await TcpClientHelper.Shared.SendAsync(
-                    LenhAdminOtpSend, sendPayload, CancellationToken.None, TimeSpan.FromSeconds(8));
+                    LenhAdminOtpSend, "{}", CancellationToken.None, TimeSpan.FromSeconds(8));
 
                 if (resp.Status == ErrorCode.Success)
                 {
@@ -1014,7 +1001,10 @@ namespace HealthClient.UIToiGian
                         : _maskedEmail;
                     _otpInput.Xoa();
                     _lblLoiOtp.Text = string.Empty;
-                    _lblThongBaoGuiLai.Text = string.Empty;
+                    bool laCanhBaoSmtp = !string.IsNullOrWhiteSpace(resp.Message) &&
+                        resp.Message.Contains("chưa sẵn sàng", StringComparison.OrdinalIgnoreCase);
+                    _lblThongBaoGuiLai.ForeColor = AppTheme.Loi;
+                    _lblThongBaoGuiLai.Text = laCanhBaoSmtp ? resp.Message : string.Empty;
                     BatDemNguocGuiLai();
                     ChuyenBuocOtp(2);
                     return;
@@ -1093,23 +1083,19 @@ namespace HealthClient.UIToiGian
             {
                 if (_dungLenhAdminOtp)
                 {
-                    string sendPayload = JsonSerializer.Serialize(new
-                    {
-                        TenDangNhap = _username,
-                        NeedBindEmail = false,
-                        NewEmail = (string?)null,
-                        PendingAuthToken = _pendingAuthToken
-                    });
-
                     BaseResponse resp = await TcpClientHelper.Shared.SendAsync(
-                        LenhAdminOtpSend, sendPayload, CancellationToken.None, TimeSpan.FromSeconds(8));
+                        LenhAdminOtpSend, "{}", CancellationToken.None, TimeSpan.FromSeconds(8));
 
                     if (resp.Status == ErrorCode.Success)
                     {
                         _otpInput.Xoa();
                         BatDemNguocGuiLai();
-                        _lblThongBaoGuiLai.ForeColor = AppTheme.PhuDam;
-                        _lblThongBaoGuiLai.Text = "Đã gửi lại mã OTP 6 chữ số tới email của bạn.";
+                        bool laCanhBaoSmtp = !string.IsNullOrWhiteSpace(resp.Message) &&
+                            resp.Message.Contains("chưa sẵn sàng", StringComparison.OrdinalIgnoreCase);
+                        _lblThongBaoGuiLai.ForeColor = laCanhBaoSmtp ? AppTheme.Loi : AppTheme.PhuDam;
+                        _lblThongBaoGuiLai.Text = laCanhBaoSmtp
+                            ? resp.Message
+                            : "Đã gửi lại mã OTP 6 chữ số tới email của bạn.";
                         _otpInput.Focus();
                         return;
                     }
@@ -1189,10 +1175,7 @@ namespace HealthClient.UIToiGian
                         string verifyPayload = JsonSerializer.Serialize(new
                         {
                             TenDangNhap = _username,
-                            OtpCode = otp,
-                            NeedBindEmail = false,
-                            NewEmail = (string?)null,
-                            PendingAuthToken = _pendingAuthToken
+                            OtpCode = otp
                         });
 
                         BaseResponse resp = await TcpClientHelper.Shared.SendAsync(
@@ -1322,16 +1305,13 @@ namespace HealthClient.UIToiGian
             out AuthSuccessPayload? ketQua,
             bool cheDoCapture = false,
             bool laAdminServer = false,
-            bool? needBindEmail = null,
-            string? maskedEmail = null,
-            string? pendingAuthToken = null)
+            string? maskedEmail = null)
         {
             ketQua = null;
             if (cheDoCapture) return true;
             using var dlg = new HopThoaiXacThuc2LopAdmin(
                 username, vaiTro, chiTaoHoacDoiPin: false, xoaPin: false, kiemTraMatKhau: null,
-                laAdminServer: laAdminServer, needBindEmail: needBindEmail,
-                maskedEmail: maskedEmail, pendingAuthToken: pendingAuthToken);
+                laAdminServer: laAdminServer, maskedEmail: maskedEmail);
             if (dlg.ShowDialog(owner) == DialogResult.OK)
             {
                 ketQua = dlg.KetQuaDangNhap;
