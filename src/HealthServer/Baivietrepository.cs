@@ -23,6 +23,9 @@ namespace HealthServer.Data
         public DateTime NgayTao { get; set; }
         public DateTime NgayCapNhat { get; set; }
         public bool DaDoc { get; set; }
+        public string? AuthorUsername { get; set; }
+        public string? AuthorName { get; set; }
+        public string? AuthorRole { get; set; }
     }
 
     public sealed class PagedBaiVietResult
@@ -242,6 +245,139 @@ namespace HealthServer.Data
 
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             return await reader.ReadAsync(ct) ? MapBaiViet(reader, includeDaDoc: true) : null;
+        }
+
+        /// <summary>
+        /// Lấy danh sách bài viết hiển thị cho đồng bộ Góc sức khỏe (bài đã đăng, kèm bài chờ đăng nếu có quyền quản trị)
+        /// và danh sách BaiVietID đã ẩn để Client gỡ đồng bộ.
+        /// </summary>
+        public async Task<(List<BaiVietDto> Articles, List<long> DeletedIds)> LayDanhSachHienThiAsync(
+            bool includeScheduled,
+            int? userId = null,
+            int maxCount = 30,
+            CancellationToken ct = default)
+        {
+            var articles = new List<BaiVietDto>();
+            var deletedIds = new List<long>();
+            int safeMax = Math.Clamp(maxCount, 1, 50);
+
+            await using var conn = new SqlConnection(_connectionString);
+            await conn.OpenAsync(ct);
+
+            const string listSql = @"
+                SELECT TOP (@MaxCount)
+                       b.BaiVietID, b.CategoryID, b.TieuDe, b.TomTat, b.NoiDung,
+                       b.ChuDe, b.AnhBiaUrl, b.Nguon, b.TacGiaID, b.TrangThai,
+                       b.ThoiGianDang, b.NgayTao, b.NgayCapNhat,
+                       CAST(CASE WHEN d.UserID IS NOT NULL THEN 1 ELSE 0 END AS bit) AS DaDoc,
+                       u.TenDangNhap AS AuthorUsername,
+                       u.HoTen AS AuthorName,
+                       u.VaiTro AS AuthorRole
+                FROM dbo.BaiViet AS b
+                LEFT JOIN dbo.Users AS u
+                    ON u.UserID = b.TacGiaID
+                LEFT JOIN dbo.BaiViet_DaDoc AS d
+                    ON d.BaiVietID = b.BaiVietID AND d.UserID = @UserID
+                WHERE b.TrangThai = N'Đã đăng'
+                   OR (@IncludeScheduled = 1 AND b.TrangThai = N'Chờ đăng')
+                ORDER BY COALESCE(b.ThoiGianDang, b.NgayTao) DESC, b.BaiVietID DESC;";
+
+            await using (var cmd = new SqlCommand(listSql, conn))
+            {
+                cmd.Parameters.Add("@MaxCount", SqlDbType.Int).Value = safeMax;
+                cmd.Parameters.Add("@IncludeScheduled", SqlDbType.Bit).Value = includeScheduled;
+                cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId.HasValue ? userId.Value : DBNull.Value;
+
+                await using var reader = await cmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    var dto = MapBaiViet(reader, includeDaDoc: true);
+                    dto.AuthorUsername = reader.IsDBNull(reader.GetOrdinal("AuthorUsername"))
+                        ? null
+                        : reader.GetString(reader.GetOrdinal("AuthorUsername"));
+                    dto.AuthorName = reader.IsDBNull(reader.GetOrdinal("AuthorName"))
+                        ? null
+                        : reader.GetString(reader.GetOrdinal("AuthorName"));
+                    dto.AuthorRole = reader.IsDBNull(reader.GetOrdinal("AuthorRole"))
+                        ? null
+                        : reader.GetString(reader.GetOrdinal("AuthorRole"));
+                    articles.Add(dto);
+                }
+            }
+
+            const string deletedSql = @"
+                SELECT TOP (200) BaiVietID
+                FROM dbo.BaiViet
+                WHERE TrangThai = N'Đã ẩn'
+                ORDER BY NgayCapNhat DESC, BaiVietID DESC;";
+
+            await using (var delCmd = new SqlCommand(deletedSql, conn))
+            await using (var delReader = await delCmd.ExecuteReaderAsync(ct))
+            {
+                while (await delReader.ReadAsync(ct))
+                {
+                    deletedIds.Add(delReader.GetInt32(0));
+                }
+            }
+
+            return (articles, deletedIds);
+        }
+
+        /// <summary>
+        /// Cập nhật nội dung bài viết theo BaiVietID. Trả về số dòng được cập nhật (0 nếu không tồn tại).
+        /// </summary>
+        public async Task<int> CapNhatBaiVietAsync(BaiVietDto model, CancellationToken ct = default)
+        {
+            if (model is null) throw new ArgumentNullException(nameof(model));
+
+            const string sql = @"
+                UPDATE dbo.BaiViet
+                SET TieuDe       = @TieuDe,
+                    TomTat       = @TomTat,
+                    NoiDung      = @NoiDung,
+                    ChuDe        = @ChuDe,
+                    AnhBiaUrl    = @AnhBiaUrl,
+                    Nguon        = @Nguon,
+                    TrangThai    = @TrangThai,
+                    ThoiGianDang = @ThoiGianDang,
+                    NgayCapNhat  = SYSDATETIME()
+                WHERE BaiVietID = @BaiVietID
+                  AND TrangThai <> N'Đã ẩn';";
+
+            await using var conn = new SqlConnection(_connectionString);
+            await conn.OpenAsync(ct);
+            await using var cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.Add("@BaiVietID", SqlDbType.Int).Value = model.BaiVietID;
+            cmd.Parameters.Add("@TieuDe", SqlDbType.NVarChar, 300).Value = model.TieuDe;
+            cmd.Parameters.Add("@TomTat", SqlDbType.NVarChar, 1000).Value = (object?)model.TomTat ?? DBNull.Value;
+            cmd.Parameters.Add("@NoiDung", SqlDbType.NVarChar, -1).Value = model.NoiDung;
+            cmd.Parameters.Add("@ChuDe", SqlDbType.NVarChar, 100).Value = (object?)model.ChuDe ?? DBNull.Value;
+            cmd.Parameters.Add("@AnhBiaUrl", SqlDbType.NVarChar, 500).Value = (object?)model.AnhBiaUrl ?? DBNull.Value;
+            cmd.Parameters.Add("@Nguon", SqlDbType.NVarChar, 500).Value = (object?)model.Nguon ?? DBNull.Value;
+            cmd.Parameters.Add("@TrangThai", SqlDbType.NVarChar, 20).Value = model.TrangThai;
+            cmd.Parameters.Add("@ThoiGianDang", SqlDbType.DateTime2).Value = (object?)model.ThoiGianDang ?? DBNull.Value;
+
+            return await cmd.ExecuteNonQueryAsync(ct);
+        }
+
+        /// <summary>
+        /// Gỡ mềm bài viết (chuyển TrangThai sang 'Đã ẩn') để giữ toàn vẹn khóa ngoại và đồng bộ DeletedIds.
+        /// </summary>
+        public async Task<int> XoaBaiVietAsync(int baiVietId, CancellationToken ct = default)
+        {
+            const string sql = @"
+                UPDATE dbo.BaiViet
+                SET TrangThai   = N'Đã ẩn',
+                    NgayCapNhat = SYSDATETIME()
+                WHERE BaiVietID = @BaiVietID
+                  AND TrangThai <> N'Đã ẩn';";
+
+            await using var conn = new SqlConnection(_connectionString);
+            await conn.OpenAsync(ct);
+            await using var cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.Add("@BaiVietID", SqlDbType.Int).Value = baiVietId;
+
+            return await cmd.ExecuteNonQueryAsync(ct);
         }
 
         private static BaiVietDto MapBaiViet(SqlDataReader reader, bool includeDaDoc)

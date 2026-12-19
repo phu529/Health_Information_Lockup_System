@@ -860,7 +860,7 @@ namespace HealthClient.UIToiGian
         {
             if (!CoQuyenQuanLyBai(bai)) return;
             bool ketNoiServer = !_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi;
-            bool duKienCucBo = !_shell.LaCheDoGiaoDienThuan && (!ketNoiServer || SupportAdminClientService.DaBietChuaHoTro("HEALTH_CORNER_SAVE"));
+            bool duKienCucBo = !_shell.LaCheDoGiaoDienThuan && (!ketNoiServer || SupportAdminClientService.DaBietChuaHoTro("HEALTH_CORNER_UPSERT"));
             if (!HopThoaiThongBao.HoiXacNhan(
                 FindForm(),
                 "Đăng bài viết ngay?",
@@ -2302,7 +2302,7 @@ namespace HealthClient.UIToiGian
             private readonly Label _lblNoiDungInp = new();
             private readonly ONhapBoGoc _txtNoiDung = new() { Multiline = true, ScrollBars = ScrollBars.Vertical, MaxLength = 6000, PlaceholderText = "Nhập nội dung chi tiết bài viết (hỗ trợ xuống dòng nhiều đoạn)..." };
             private readonly Label _lblNguonInp = new();
-            private readonly ONhapBoGoc _txtNguon = new() { MaxLength = 200, PlaceholderText = "VD: WHO 2025, Bộ Y tế, BOX Y Khoa..." };
+            private readonly ONhapBoGoc _txtNguon = new() { MaxLength = 200, PlaceholderText = "VD: https://www.who.int hoặc https://moh.gov.vn" };
 
             private readonly Label _lblAnhInp = new();
             private readonly FlatButton _btnChonAnh = new();
@@ -2421,7 +2421,7 @@ namespace HealthClient.UIToiGian
                 InitLabel(_lblNoiDungInp, "Nội dung bài viết *");
                 _pnlInner.Controls.Add(_txtNoiDung);
 
-                InitLabel(_lblNguonInp, "Nguồn tham khảo (tùy chọn)");
+                InitLabel(_lblNguonInp, "Nguồn tham khảo (https://) *");
                 _pnlInner.Controls.Add(_txtNguon);
 
                 // Row anh minh hoa
@@ -2850,6 +2850,25 @@ namespace HealthClient.UIToiGian
                     return;
                 }
 
+                if (string.IsNullOrWhiteSpace(tomTat))
+                {
+                    string flat = noiDung.Replace("\r\n", " ").Replace("\n", " ").Trim();
+                    tomTat = flat.Length > 150 ? flat[..150].TrimEnd() + "..." : flat;
+                }
+
+                if (!HealthShared.Validation.BaiVietValidator.ValidateArticleContent(
+                    tieuDe, tomTat, noiDung, nguon, out _, out string loiBaiViet))
+                {
+                    _lblLoi.Text = loiBaiViet;
+                    if (string.IsNullOrWhiteSpace(nguon) || !nguon.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                        _txtNguon.Focus();
+                    else if (tieuDe.Length is < HealthShared.Validation.BaiVietValidator.TitleMinLength or > HealthShared.Validation.BaiVietValidator.TitleMaxLength)
+                        _txtTieuDe.Focus();
+                    else
+                        _txtNoiDung.Focus();
+                    return;
+                }
+
                 bool henGio = _rbHenGio.Checked;
                 int gio = Math.Clamp(_cboGioHen.SelectedIndex, 0, 23);
                 int phut = Math.Clamp(_cboPhutHen.SelectedIndex, 0, 11) * 5;
@@ -2858,12 +2877,6 @@ namespace HealthClient.UIToiGian
                 {
                     _lblLoi.Text = "Thời gian hẹn đăng phải lớn hơn thời điểm hiện tại.";
                     return;
-                }
-
-                if (string.IsNullOrWhiteSpace(tomTat))
-                {
-                    string flat = noiDung.Replace("\r\n", " ").Replace("\n", " ").Trim();
-                    tomTat = flat.Length > 150 ? flat[..150].TrimEnd() + "..." : flat;
                 }
 
                 var paths = _anhItems.Select(x => x.Path).ToList();
