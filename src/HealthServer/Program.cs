@@ -228,9 +228,44 @@ namespace HealthServer
 
             _ = Task.Run(StartUdpDiscoveryListener);
 
+            Console.CancelKeyPress += (_, e) =>
+            {
+                e.Cancel = true;
+                shutdown.Cancel();
+            };
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                try { shutdown.Cancel(); } catch (ObjectDisposedException) { }
+            };
+
             Console.WriteLine($"Server listening for UDP Broadcast on port {UDP_PORT}");
-            Console.WriteLine("Press Enter to stop server...");
-            Console.ReadLine();
+            if (Console.IsInputRedirected)
+            {
+                Console.WriteLine("Running in background mode (no interactive console). Press Ctrl+C or stop process to exit.");
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, shutdown.Token);
+                }
+                catch (OperationCanceledException) { }
+            }
+            else
+            {
+                Console.WriteLine("Press Enter or Ctrl+C to stop server...");
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        Console.ReadLine();
+                        shutdown.Cancel();
+                    }
+                    catch { }
+                });
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, shutdown.Token);
+                }
+                catch (OperationCanceledException) { }
+            }
 
             shutdown.Cancel();
             await Task.WhenAll(tcpTask, mailTask);
@@ -285,27 +320,40 @@ namespace HealthServer
 
         private static void StartUdpDiscoveryListener()
         {
-            using var udpServer = new UdpClient(UDP_PORT);
-            var remoteEndpoint = new IPEndPoint(IPAddress.Any, 0);
-
-            while (true)
+            UdpClient udpServer;
+            try
             {
-                try
-                {
-                    byte[] data = udpServer.Receive(ref remoteEndpoint);
-                    string message = Encoding.UTF8.GetString(data);
+                udpServer = new UdpClient(UDP_PORT);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[UDP] Không mở được cổng dò LAN {UDP_PORT} ({ex.Message}) — tiếp tục chạy TCP bình thường.");
+                return;
+            }
 
-                    if (message == DISCOVERY_REQUEST)
+            using (udpServer)
+            {
+                var remoteEndpoint = new IPEndPoint(IPAddress.Any, 0);
+
+                while (true)
+                {
+                    try
                     {
-                        Console.WriteLine($"[UDP] Received discovery from: {remoteEndpoint.Address}");
+                        byte[] data = udpServer.Receive(ref remoteEndpoint);
+                        string message = Encoding.UTF8.GetString(data);
 
-                        byte[] response = Encoding.UTF8.GetBytes(DISCOVERY_RESPONSE);
-                        udpServer.Send(response, response.Length, remoteEndpoint);
+                        if (message == DISCOVERY_REQUEST)
+                        {
+                            Console.WriteLine($"[UDP] Received discovery from: {remoteEndpoint.Address}");
+
+                            byte[] response = Encoding.UTF8.GetBytes(DISCOVERY_RESPONSE);
+                            udpServer.Send(response, response.Length, remoteEndpoint);
+                        }
                     }
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine("[UDP Error] " + ex.Message);
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine("[UDP Error] " + ex.Message);
+                    }
                 }
             }
         }

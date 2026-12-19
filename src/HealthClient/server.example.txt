@@ -1,0 +1,5 @@
+# Doi ten file nay thanh server.txt va dat canh HealthClient.exe de mo len tu dong noi Azure.
+# Dong 1: dia chi DNS hoac IP kem cong TCP (mac dinh 5000).
+# Dong 2 (tuy chon): SHA-256 in ra tu lenh .\setup-cert.ps1 -DnsName "..." tren VM Azure.
+health-nhom5.southeastasia.cloudapp.azure.com:5000
+# thumbprint=DAN_MA_SHA256_VAO_DAY

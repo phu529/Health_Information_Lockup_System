@@ -43,11 +43,14 @@ public sealed class TcpClientHelper : IDisposable
 
     /// <summary>
     /// Địa chỉ Server. Mặc định 127.0.0.1:5000 (Client và Server cùng máy).
-    /// Có thể đặt qua --server host[:port], biến môi trường HEALTH_SERVER_HOST/PORT, cấu hình trên UI hoặc UDP Discovery.
+    /// Thứ tự ưu tiên: --server host[:port] -> biến môi trường HEALTH_SERVER_HOST/PORT -> server.txt cạnh HealthClient.exe -> cấu hình đã lưu -> 127.0.0.1:5000.
     /// </summary>
     public string Host { get; set; } = "127.0.0.1";
 
     public int Port { get; set; } = ProtocolConstants.DefaultTcpPort;
+
+    private string? _hostTuFile;
+    private string? _thumbprintTuFile;
 
     /// <summary>Phát khi địa chỉ/cổng máy chủ thay đổi (qua UI, CLI hoặc UDP Discovery).</summary>
     public event Action? EndpointChanged;
@@ -68,6 +71,15 @@ public sealed class TcpClientHelper : IDisposable
             return;
         }
 
+        if (DocCauHinhServerCanhExe(envPort) is { } fileConfig)
+        {
+            Host = fileConfig.Host;
+            Port = fileConfig.Port;
+            _hostTuFile = fileConfig.Host;
+            _thumbprintTuFile = fileConfig.Thumbprint;
+            return;
+        }
+
         if (CauHinhCucBo.DocDiaChiServer() is { } saved)
         {
             Host = saved.Host;
@@ -77,6 +89,49 @@ public sealed class TcpClientHelper : IDisposable
 
         Host = "127.0.0.1";
         Port = envPort;
+    }
+
+    private static (string Host, int Port, string? Thumbprint)? DocCauHinhServerCanhExe(int defaultPort)
+    {
+        try
+        {
+            string path = Path.Combine(AppContext.BaseDirectory, "server.txt");
+            if (!File.Exists(path)) return null;
+
+            string? host = null;
+            int port = defaultPort;
+            string? thumbprint = null;
+
+            foreach (string rawLine in File.ReadAllLines(path))
+            {
+                string line = rawLine.Trim();
+                if (line.Length == 0 || line.StartsWith('#')) continue;
+
+                if (line.StartsWith("thumbprint=", StringComparison.OrdinalIgnoreCase) ||
+                    line.StartsWith("sha256=", StringComparison.OrdinalIgnoreCase))
+                {
+                    int eq = line.IndexOf('=');
+                    string val = line[(eq + 1)..]
+                        .Replace(":", string.Empty, StringComparison.Ordinal)
+                        .Replace(" ", string.Empty, StringComparison.Ordinal)
+                        .Trim();
+                    if (val.Length > 0) thumbprint = val;
+                    continue;
+                }
+
+                if (host is null && TryParseHostPort(line, out string h, out int p, defaultPort))
+                {
+                    host = h;
+                    port = p;
+                }
+            }
+
+            return host is null ? null : (host, port, thumbprint);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public static bool TryParseHostPort(
@@ -348,7 +403,7 @@ public sealed class TcpClientHelper : IDisposable
                 // thiết lập thời gian tối đa cho bắt tay TLS
                 hanTls.CancelAfter(TimeSpan.FromSeconds(ProtocolConstants.ClientConnectTimeoutSeconds));
 
-                string? expectedThumbprint = LayExpectedThumbprint();
+                string? expectedThumbprint = LayExpectedThumbprint(Host);
 
                 // Khởi tạo lớp bọc bảo mật SslStream bao bên ngoài luồng TCP thô của client
                 luong = new SslStream(
@@ -361,8 +416,7 @@ public sealed class TcpClientHelper : IDisposable
                 await luong.AuthenticateAsClientAsync(
                     new SslClientAuthenticationOptions
                     {
-                        // Tên định danh máy chủ mục tiêu (khớp với tên CN trong chứng chỉ self-signed của Server)
-                        TargetHost = "localhost",
+                        TargetHost = Host,
                         EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
                     },
                     hanTls.Token);
@@ -526,7 +580,7 @@ public sealed class TcpClientHelper : IDisposable
         // 3. Bắt tay TLS
         string? actualThumbprint = null;
         string? tlsRejectReason = null;
-        string? expectedThumbprint = LayExpectedThumbprint();
+        string? expectedThumbprint = LayExpectedThumbprint(cleanHost);
 
         using var ssl = new SslStream(
             client.GetStream(),
@@ -541,7 +595,7 @@ public sealed class TcpClientHelper : IDisposable
             await ssl.AuthenticateAsClientAsync(
                 new SslClientAuthenticationOptions
                 {
-                    TargetHost = "localhost",
+                    TargetHost = cleanHost,
                     EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
                 },
                 hanTls.Token);
@@ -603,14 +657,25 @@ public sealed class TcpClientHelper : IDisposable
         }
     }
 
-    private static string? LayExpectedThumbprint()
+    private string? LayExpectedThumbprint(string targetHost)
     {
         string? raw = Environment.GetEnvironmentVariable("HEALTH_SERVER_CERT_THUMBPRINT");
-        if (string.IsNullOrWhiteSpace(raw)) return null;
-        string cleaned = raw.Replace(":", string.Empty, StringComparison.Ordinal)
-                            .Replace(" ", string.Empty, StringComparison.Ordinal)
-                            .Trim();
-        return cleaned.Length > 0 ? cleaned : null;
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            string cleaned = raw.Replace(":", string.Empty, StringComparison.Ordinal)
+                                .Replace(" ", string.Empty, StringComparison.Ordinal)
+                                .Trim();
+            return cleaned.Length > 0 ? cleaned : null;
+        }
+
+        if (!string.IsNullOrEmpty(_thumbprintTuFile) &&
+            !string.IsNullOrEmpty(_hostTuFile) &&
+            string.Equals(targetHost, _hostTuFile, StringComparison.OrdinalIgnoreCase))
+        {
+            return _thumbprintTuFile;
+        }
+
+        return null;
     }
 
     internal static bool XacThucChungChiTls(

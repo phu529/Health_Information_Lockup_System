@@ -40,10 +40,14 @@ internal sealed class TcpServer
         if (string.IsNullOrWhiteSpace(certPassword))
             certPassword = "HealthServer@2026";
 
+        int configuredPort = ProtocolConstants.DefaultTcpPort;
+        if (int.TryParse(config["Server:Port"], out int parsedPort) && parsedPort is >= 1 and <= 65535)
+            configuredPort = parsedPort;
+
         // Mở khóa file .pfx bằng mật khẩu cấu hình (hoặc mặc định từ setup-cert.ps1) và nạp Public/Private Key vào _serverCert
         _serverCert = X509CertificateLoader.LoadPkcs12FromFile(certPath, certPassword);
         _router = router;
-        _cong = cong ?? ProtocolConstants.DefaultTcpPort;
+        _cong = cong ?? configuredPort;
         _diaChiNghe = diaChiNghe ?? IPAddress.Any;
         _thoiGianImLang = thoiGianImLang ?? TimeSpan.FromSeconds(ProtocolConstants.ServerIdleTimeoutSeconds);
     }

@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="UIToiGian\Assets\*.png" />
+    <None Update="server.txt" CopyToOutputDirectory="PreserveNewest" Condition="Exists('server.txt')" />
   </ItemGroup>
 
   <PropertyGroup>
