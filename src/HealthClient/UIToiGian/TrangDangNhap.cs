@@ -369,47 +369,76 @@ namespace HealthClient.UIToiGian
                     else
                     {
                         kqSrv = await AppServices.Auth.DangNhapAsync(ten, matKhau);
-                        laAdminServer = kqSrv.Ma == MaKetQua.ThanhCong &&
-                            (string.Equals(kqSrv.VaiTro, "ContentAdmin", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(kqSrv.VaiTro, "SystemAdmin", StringComparison.OrdinalIgnoreCase));
 
-                        if (laAdminServer)
+                        if (kqSrv.Ma == MaKetQua.CanXacThuc2FaAdmin)
                         {
-                            hoTen = kqSrv.HoTen ?? ten;
-                            vaiTro = kqSrv.VaiTro!;
-                            userId = kqSrv.UserId;
-                        }
-                        else if (kqSrv.Ma == MaKetQua.ThanhCong)
-                        {
-                            _ = AppServices.Auth.DangXuatAsync();
-                            Shell.SessionService.ThemAuditLogLocal(ten, "Từ chối Cổng Quản trị", "Tài khoản User không có quyền quản trị");
-                            _matKhau.Clear();
-                            _loiChung.Text = "Tài khoản này không có quyền Quản trị. Vui lòng quay lại Cổng Người dùng.";
-                            return;
-                        }
-                        else if (kqSrv.Ma == MaKetQua.LoiKetNoi)
-                        {
-                            _loiChung.Text = string.IsNullOrWhiteSpace(kqSrv.ThongBao)
-                                ? "Không kết nối được tới máy chủ. Bấm \"Máy chủ\" bên dưới để kiểm tra IP/cổng."
-                                : kqSrv.ThongBao;
-                            return;
-                        }
-                        else if (kqSrv.Ma == MaKetQua.LoiKhac)
-                        {
-                            _matKhau.Clear();
-                            _loiChung.Text = string.IsNullOrWhiteSpace(kqSrv.ThongBao)
-                                ? "Không thể đăng nhập lúc này."
-                                : kqSrv.ThongBao;
-                            _matKhau.Focus();
-                            return;
+                            string vaiTroTab = _laTabBacSi ? "ContentAdmin" : "SystemAdmin";
+                            bool daXacThuc = HopThoaiXacThuc2LopAdmin.HienXacThucDangNhap(
+                                owner: FindForm(),
+                                username: ten,
+                                vaiTro: vaiTroTab,
+                                ketQua: out var ketQuaOtp,
+                                cheDoCapture: false,
+                                laAdminServer: true,
+                                needBindEmail: kqSrv.NeedBindEmail,
+                                maskedEmail: kqSrv.MaskedEmail,
+                                pendingAuthToken: kqSrv.PendingAuthToken);
+
+                            if (!daXacThuc)
+                                return;
+
+                            // Lấy thông tin thật từ Server sau khi verify OTP
+                            hoTen = ketQuaOtp?.HoTen ?? kqSrv.HoTen ?? ten;
+                            vaiTro = ketQuaOtp?.VaiTro ?? kqSrv.VaiTro ?? vaiTroTab;
+                            userId = ketQuaOtp?.UserId ?? kqSrv.UserId;
+                            laAdminServer = true;
                         }
                         else
                         {
-                            _matKhau.Clear();
-                            _matKhau.Loi = "Tên đăng nhập hoặc mật khẩu Quản trị chưa đúng.";
-                            _loiChung.Text = "Liên hệ Quản trị viên hệ thống nếu bạn chưa được cấp tài khoản.";
-                            _matKhau.Focus();
-                            return;
+                            laAdminServer = kqSrv.Ma == MaKetQua.ThanhCong &&
+                                (string.Equals(kqSrv.VaiTro, "ContentAdmin", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(kqSrv.VaiTro, "SystemAdmin", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(kqSrv.VaiTro, "Doctor", StringComparison.OrdinalIgnoreCase));
+
+
+                            if (laAdminServer)
+                            {
+                                hoTen = kqSrv.HoTen ?? ten;
+                                vaiTro = kqSrv.VaiTro!;
+                                userId = kqSrv.UserId;
+                            }
+                            else if (kqSrv.Ma == MaKetQua.ThanhCong)
+                            {
+                                _ = AppServices.Auth.DangXuatAsync();
+                                Shell.SessionService.ThemAuditLogLocal(ten, "Từ chối Cổng Quản trị", "Tài khoản User không có quyền quản trị");
+                                _matKhau.Clear();
+                                _loiChung.Text = "Tài khoản này không có quyền Quản trị. Vui lòng quay lại Cổng Người dùng.";
+                                return;
+                            }
+                            else if (kqSrv.Ma == MaKetQua.LoiKetNoi)
+                            {
+                                _loiChung.Text = string.IsNullOrWhiteSpace(kqSrv.ThongBao)
+                                    ? "Không kết nối được tới máy chủ. Bấm \"Máy chủ\" bên dưới để kiểm tra IP/cổng."
+                                    : kqSrv.ThongBao;
+                                return;
+                            }
+                            else if (kqSrv.Ma == MaKetQua.LoiKhac)
+                            {
+                                _matKhau.Clear();
+                                _loiChung.Text = string.IsNullOrWhiteSpace(kqSrv.ThongBao)
+                                    ? "Không thể đăng nhập lúc này."
+                                    : kqSrv.ThongBao;
+                                _matKhau.Focus();
+                                return;
+                            }
+                            else
+                            {
+                                _matKhau.Clear();
+                                _matKhau.Loi = "Tên đăng nhập hoặc mật khẩu Quản trị chưa đúng.";
+                                _loiChung.Text = "Liên hệ Quản trị viên hệ thống nếu bạn chưa được cấp tài khoản.";
+                                _matKhau.Focus();
+                                return;
+                            }
                         }
                     }
 
@@ -428,6 +457,7 @@ namespace HealthClient.UIToiGian
                     }
 
                     bool serverYeuCau2Fa = laAdminServer &&
+                        kqSrv?.Ma != MaKetQua.CanXacThuc2FaAdmin &&
                         (kqSrv?.NeedBindEmail.HasValue == true || !string.IsNullOrWhiteSpace(kqSrv?.PendingAuthToken));
                     if (Shell.LaCheDoGiaoDienThuan || serverYeuCau2Fa)
                     {
@@ -436,7 +466,7 @@ namespace HealthClient.UIToiGian
                         string? pendingAuthToken = laAdminServer ? kqSrv?.PendingAuthToken : null;
 
                         if (!HopThoaiXacThuc2LopAdmin.HienXacThucDangNhap(
-                                FindForm(), ten, vaiTro, Shell.LaCheDoGiaoDienThuan, laAdminServer,
+                                FindForm(), ten, vaiTro, out _, Shell.LaCheDoGiaoDienThuan, laAdminServer,
                                 needBindEmail, maskedEmail, pendingAuthToken))
                         {
                             if (laAdminServer) _ = AppServices.Auth.DangXuatAsync();
@@ -456,6 +486,32 @@ namespace HealthClient.UIToiGian
 
                 switch (kq.Ma)
                 {
+                    case MaKetQua.CanXacThuc2FaAdmin:
+                        {
+                            bool daXacThuc = HopThoaiXacThuc2LopAdmin.HienXacThucDangNhap(
+                                owner: FindForm(),
+                                username: ten,
+                                vaiTro: kq.VaiTro ?? string.Empty,
+                                ketQua: out var ketQuaOtp,
+                                cheDoCapture: false,
+                                laAdminServer: true,
+                                needBindEmail: kq.NeedBindEmail,
+                                maskedEmail: kq.MaskedEmail,
+                                pendingAuthToken: kq.PendingAuthToken);
+
+                            if (!daXacThuc)
+                                return;
+
+                            string hoTenThuc = ketQuaOtp?.HoTen ?? kq.HoTen ?? ten;
+                            string vaiTroThuc = ketQuaOtp?.VaiTro ?? kq.VaiTro ?? string.Empty;
+                            int userIdThuc = ketQuaOtp?.UserId ?? kq.UserId;
+
+                            Shell.ChiPhienNay = true;
+                            Shell.GhiNhanMatKhauPhien(matKhau);
+                            Shell.MoTrangChu(hoTenThuc, ten, vaiTroThuc, userIdThuc, tuCongQuanTri: true);
+                            return;
+                        }
+
                     case MaKetQua.ThanhCong:
                         CauHinhCucBo.LuuCheDoChiPhienNay(!_nho.Checked);
                         CauHinhCucBo.LuuTenDaNho(_nho.Checked ? ten : null);

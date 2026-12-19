@@ -17,7 +17,7 @@ internal static class AuthRoutes
             var response = await handler.LoginAsync(
                 ProtocolHelper.DeserializeData<LoginPayload>(request.Payload), session).ConfigureAwait(false);
 
-            if (response.Status == ErrorCode.Success && onLoginSuccess is not null)
+            if (response.Status == ErrorCode.Success && session.UserId is not null && onLoginSuccess is not null)
                 await onLoginSuccess(session, token).ConfigureAwait(false);
 
             return response;
@@ -45,6 +45,28 @@ internal static class AuthRoutes
                 ? Task.FromResult(Thieu(request.Command))
                 : handler.ResetPasswordWithTokenAsync(
                     ProtocolHelper.DeserializeData<ResetPasswordWithTokenPayload>(request.Payload), session));
+
+        router.Register(AuthCommands.AdminOtpSend, (session, request, token) =>
+        {
+            var payload = string.IsNullOrWhiteSpace(request.Payload)
+                ? null
+                : ProtocolHelper.DeserializeData<AdminOtpSendPayload>(request.Payload);
+            return handler.SendAdminOtpAsync(payload, session);
+        });
+
+        router.Register(AuthCommands.AdminOtpVerify, async (session, request, token) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.Payload))
+                return Thieu(request.Command);
+
+            var response = await handler.VerifyAdminOtpAsync(
+                ProtocolHelper.DeserializeData<AdminOtpVerifyPayload>(request.Payload), session).ConfigureAwait(false);
+
+            if (response.Status == ErrorCode.Success && onLoginSuccess is not null)
+                await onLoginSuccess(session, token).ConfigureAwait(false);
+
+            return response;
+        });
     }
 
     private static BaseResponse Thieu(string command) =>

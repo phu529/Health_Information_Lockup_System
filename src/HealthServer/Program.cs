@@ -198,7 +198,10 @@ namespace HealthServer
                     tcpServer.ThuHoiPhienTheoUser,
                     passwordResetService,
                     tcpServer.LayPhienTheoUser,
-                    tcpServer.GuiThongBaoDayAsync),
+                    tcpServer.GuiThongBaoDayAsync,
+                    emailSender,
+                    mailQueue,
+                    rateLimiter),
                 async (session, ct) =>
                 {
                     await SurveyChatRoutes.DeliverPendingMessagesAsync(session, surveyChatRepo, ct).ConfigureAwait(false);

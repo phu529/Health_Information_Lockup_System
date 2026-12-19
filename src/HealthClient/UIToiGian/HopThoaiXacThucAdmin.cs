@@ -233,6 +233,8 @@ namespace HealthClient.UIToiGian
 
         private readonly Panel _pnlHeader = new();
 
+        public AuthSuccessPayload? KetQuaDangNhap { get; private set; }
+
         // Giao dien Tao / Doi / Xoa ma khoa PIN (chi dung ben trong Cai dat, bat buoc nhap mat khau hien tai)
         private readonly Panel _pnlTaoPin = new();
         private readonly FormField _fMatKhauHienTai = new();
@@ -1238,6 +1240,15 @@ namespace HealthClient.UIToiGian
 
                         if (resp.Status == ErrorCode.Success)
                         {
+                            if (!string.IsNullOrWhiteSpace(resp.Payload))
+                            {
+                                try
+                                {
+                                    KetQuaDangNhap = ProtocolHelper.DeserializeData<AuthSuccessPayload>(resp.Payload);
+                                }
+                                catch { }
+                            }
+
                             if (_needBindEmail && !string.IsNullOrWhiteSpace(_emailDaGuiOtp))
                             {
                                 CauHinhCucBo.CapNhatEmailQuanTri(_username, _emailDaGuiOtp);
@@ -1353,18 +1364,25 @@ namespace HealthClient.UIToiGian
             IWin32Window? owner,
             string username,
             string vaiTro,
+            out AuthSuccessPayload? ketQua,
             bool cheDoCapture = false,
             bool laAdminServer = false,
             bool? needBindEmail = null,
             string? maskedEmail = null,
             string? pendingAuthToken = null)
         {
+            ketQua = null;
             if (cheDoCapture) return true;
             using var dlg = new HopThoaiXacThuc2LopAdmin(
                 username, vaiTro, chiTaoHoacDoiPin: false, xoaPin: false, kiemTraMatKhau: null,
                 laAdminServer: laAdminServer, needBindEmail: needBindEmail,
                 maskedEmail: maskedEmail, pendingAuthToken: pendingAuthToken);
-            return dlg.ShowDialog(owner) == DialogResult.OK;
+            if (dlg.ShowDialog(owner) == DialogResult.OK)
+            {
+                ketQua = dlg.KetQuaDangNhap;
+                return true;
+            }
+            return false;
         }
 
         public static bool HienTaoHoacDoiMaPin(IWin32Window? owner, string username, Func<string, bool>? kiemTraMatKhau = null)

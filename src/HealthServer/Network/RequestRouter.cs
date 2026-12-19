@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Text.Json;
 using HealthShared;
 
@@ -63,10 +63,15 @@ internal sealed class RequestRouter
         {
             response = Reply(request.Command, ErrorCode.BadRequest, "Payload không hợp lệ.");
         }
+        //catch (Exception ex)
+        //{
+        //    // Chỉ ghi TÊN loại lỗi, không ghi nội dung (có thể chứa mật khẩu, chuỗi kết nối).
+        //    Console.WriteLine($"{TcpServer.Gio()} [ROUTER] Lệnh {request.Command} bị lỗi: {ex.GetType().Name}");
+        //    response = Reply(request.Command, ErrorCode.InternalServerError, "Server gặp lỗi khi xử lý yêu cầu.");
+        //}
         catch (Exception ex)
         {
-            // Chỉ ghi TÊN loại lỗi, không ghi nội dung (có thể chứa mật khẩu, chuỗi kết nối).
-            Console.WriteLine($"{TcpServer.Gio()} [ROUTER] Lệnh {request.Command} bị lỗi: {ex.GetType().Name}");
+            Console.WriteLine($"{TcpServer.Gio()} [ROUTER] Lệnh {request.Command} bị lỗi: {ex.GetType().Name} - {ex.Message}");
             response = Reply(request.Command, ErrorCode.InternalServerError, "Server gặp lỗi khi xử lý yêu cầu.");
         }
 
