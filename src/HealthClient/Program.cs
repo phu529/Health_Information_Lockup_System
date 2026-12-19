@@ -113,11 +113,6 @@ namespace HealthClient
             Application.DoEvents();
             Chup(frm, Path.Combine(outDir, "01b_login.png"));
 
-            // 01c. Login Cong Quan tri vien (Navy theme, khong co tab Dang ky / Nho tai khoan)
-            loginView.DatCheDoCongQuanTriChoCapture(true);
-            Application.DoEvents();
-            Chup(frm, Path.Combine(outDir, "01c_admin_portal_login.png"));
-
             HopThoaiCapTaiKhoanAdmin.ChupMauChoCapture(Path.Combine(outDir, "01d_admin_cap_tai_khoan_tab0.png"), 0);
             HopThoaiCapTaiKhoanAdmin.ChupMauChoCapture(Path.Combine(outDir, "01e_admin_cap_tai_khoan_tab1.png"), 1);
             HopThoaiXacThuc2LopAdmin.ChupMauChoCapture(Path.Combine(outDir, "01f_admin_2fa_pin.png"));

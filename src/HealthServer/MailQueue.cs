@@ -2,7 +2,7 @@ using System.Threading.Channels;
 
 namespace HealthServer;
 
-internal sealed record MailJob(string ToEmail, string FullName, string OtpCode);
+internal sealed record MailJob(string ToEmail, string FullName, string OtpCode, string Role = "User", string Username = "");
 
 internal sealed class MailQueue
 {

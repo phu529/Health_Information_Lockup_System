@@ -14,6 +14,8 @@
 	<ItemGroup>
 		<None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
 		<None Update="Assets\email_banner.png" CopyToOutputDirectory="PreserveNewest" />
+		<None Update="Assets\email_banner_admin.png" CopyToOutputDirectory="PreserveNewest" />
+		<None Update="Assets\email_banner_doctor.png" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
 
 	<ItemGroup>

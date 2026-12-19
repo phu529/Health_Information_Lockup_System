@@ -19,11 +19,13 @@ internal sealed class MailWorker
             {
                 try
                 {
-                    await _sender.SendPasswordResetOtpAsync(job.ToEmail, job.FullName, job.OtpCode);
+                    await _sender.SendPasswordResetOtpAsync(job.ToEmail, job.FullName, job.OtpCode, job.Role, job.Username);
                 }
                 catch (Exception ex)
                 {
                     Console.WriteLine($"[MailWorker Error] Không gửi được email tới {job.ToEmail}: {ex.Message}");
+                    // TODO: gỡ dòng fallback trước khi nộp chính thức
+                    Console.WriteLine($"[OTP DEV FALLBACK] To: {job.ToEmail} | OTP: {job.OtpCode}");
                 }
             }
         }

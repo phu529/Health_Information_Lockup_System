@@ -823,7 +823,9 @@ namespace HealthClient.UIToiGian
                     _hopDemo.Visible = false;
                     _otp.Xoa();
                     _lblLoiOtp.Text = string.Empty;
-                    _loi2.Text = string.Empty;
+                    bool laCanhBaoSmtp = !string.IsNullOrWhiteSpace(kq.ThongBao) &&
+                        kq.ThongBao.Contains("chưa sẵn sàng", StringComparison.OrdinalIgnoreCase);
+                    _loi2.Text = laCanhBaoSmtp ? kq.ThongBao! : string.Empty;
 
                     BatDemNguocGuiLai();
                     ChuyenBuoc(2);
@@ -842,7 +844,9 @@ namespace HealthClient.UIToiGian
                     _hopDemo.Visible = true;
                     _otp.Xoa();
                     _lblLoiOtp.Text = string.Empty;
-                    _loi2.Text = string.Empty;
+                    bool laCanhBaoSmtp = !string.IsNullOrWhiteSpace(kq.ThongBao) &&
+                        kq.ThongBao.Contains("chưa sẵn sàng", StringComparison.OrdinalIgnoreCase);
+                    _loi2.Text = laCanhBaoSmtp ? kq.ThongBao! : string.Empty;
 
                     BatDemNguocGuiLai();
                     ChuyenBuoc(2);
@@ -884,6 +888,9 @@ namespace HealthClient.UIToiGian
                 _maDemo = null;
                 _hopDemo.Visible = false;
                 _otp.Xoa();
+                bool laCanhBaoSmtp = !string.IsNullOrWhiteSpace(kq.ThongBao) &&
+                    kq.ThongBao.Contains("chưa sẵn sàng", StringComparison.OrdinalIgnoreCase);
+                _loi2.Text = laCanhBaoSmtp ? kq.ThongBao! : string.Empty;
                 BatDemNguocGuiLai();
                 _otp.Focus();
             }

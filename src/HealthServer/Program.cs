@@ -165,6 +165,9 @@ namespace HealthServer
             }
 
             var emailSender = new SmtpEmailSender();
+            Console.WriteLine(emailSender.IsConfigured
+                ? "[Mail] Dịch vụ gửi email xác thực đã sẵn sàng."
+                : "[Mail] Dịch vụ gửi email chưa được cấu hình — đang chạy chế độ thử nghiệm.");
             var mailQueue = new MailQueue();
             var rateLimiter = new ResetRateLimiter();
             var mailWorker = new MailWorker(mailQueue, emailSender);
