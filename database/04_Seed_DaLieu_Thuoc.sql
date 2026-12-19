@@ -1,4 +1,4 @@
-/*
+﻿/*
  * Bước 3.5 | GĐ3 (Cuối kỳ) - Seed dữ liệu Nhóm bệnh DA LIỄU & Danh mục THUỐC tham khảo
  * File: database/04_Seed_DaLieu_Thuoc.sql
  * Nguồn chính: Cục Quản lý Dược - Bộ Y tế (dichvucong.dav.gov.vn), WHO (who.int / icd.who.int),

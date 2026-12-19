@@ -1,4 +1,4 @@
-/*
+﻿/*
  * HealthInfoDB - Script SQL Migration Mở Rộng (Idempotent - Chạy nhiều lần 0 lỗi)
  * Bao gồm:
  *   1. Mở rộng dbo.Symptoms (MucNguyHiem, HuongDanSoCuu)

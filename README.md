@@ -75,7 +75,14 @@ Health_Information_Lockup_System/
 
 ### 1. Thiết lập môi trường (chạy 1 lần sau khi clone)
 
-1. Chạy script trong `database/` (`HealthInfoDB.sql` và các tệp seed dữ liệu) trên SQL Server Management Studio.
+1. Mở SQL Server Management Studio (SSMS) và chạy đúng thứ tự các script trong thư mục `database/`:
+   - **Bước 1 — Tạo CSDL & bảng lõi:** `database/HealthInfoDB.sql`
+   - **Bước 2 — Mở rộng schema (chạy nhiều lần không lỗi):** `database/HealthInfoDB_Migration_MoRong.sql`
+   - **Bước 3 — Nạp dữ liệu chuyên khoa (tùy chọn, chạy sau Bước 2):**
+     - `database/02_Seed_HoHap.sql`
+     - `database/03_Seed_TieuHoa_GanMat.sql`
+     - `database/04_Seed_DaLieu_Thuoc.sql`
+     - `database/05_Seed_ToanThan_TimMach.sql`
 2. Sao chép `src/HealthServer/appsettings.example.json` thành `src/HealthServer/appsettings.json` và điền thông tin kết nối SQL Server / email gửi OTP.
 3. Tạo chứng chỉ bảo mật nội bộ cho máy chủ:
 
@@ -96,7 +103,7 @@ dotnet run --project src/HealthClient
 ```
 
 - **Xem trước giao diện không cần SQL/Server:** `dotnet run --project src/HealthClient -- --ui`
-- **Nối tới máy chủ ở máy khác (LAN / VPN / ngrok / Azure):** Bấm nút **`Máy chủ: ... · Đổi / Kiểm tra`** ngay dưới màn hình Đăng nhập hoặc chạy kèm `--server <ip>:<port>`.
+- **Nối tới máy chủ ở máy khác (LAN / VPN / Internet):** Chạy kèm `--server <ip>:<port>` hoặc bật dò máy chủ tự động trong cùng mạng LAN.
 
 ### 3. Kiểm thử nhanh
 
