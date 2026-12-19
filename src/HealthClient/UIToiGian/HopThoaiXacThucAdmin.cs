@@ -216,13 +216,11 @@ namespace HealthClient.UIToiGian
         private readonly bool _xoaPin;
         private readonly Func<string, bool>? _kiemTraMatKhau;
         private readonly bool _laAdminServer;
-        private readonly bool? _needBindEmailTuServer;
         private readonly string? _pendingAuthToken;
         private readonly UserProfileHistoryService _profileService = new();
         private readonly System.Windows.Forms.Timer _demNguocOtp = new() { Interval = 1000 };
         private readonly System.Windows.Forms.Timer _timerKeepAlive = new() { Interval = 25_000 };
 
-        private bool _needBindEmail;
         private string _maskedEmail = string.Empty;
         private string? _emailGocTrenServer;
         private bool _daTaiTrangThaiServer;
@@ -280,27 +278,23 @@ namespace HealthClient.UIToiGian
             _xoaPin = xoaPin;
             _kiemTraMatKhau = kiemTraMatKhau;
             _laAdminServer = laAdminServer;
-            _needBindEmailTuServer = needBindEmail;
+            _ = needBindEmail;
             _pendingAuthToken = string.IsNullOrWhiteSpace(pendingAuthToken) ? null : pendingAuthToken.Trim();
 
-            if (needBindEmail.HasValue)
+            if (!string.IsNullOrWhiteSpace(maskedEmail))
             {
-                _needBindEmail = needBindEmail.Value;
-                _maskedEmail = maskedEmail?.Trim() ?? string.Empty;
+                _maskedEmail = maskedEmail.Trim();
                 _daTaiTrangThaiServer = true;
             }
             else if (_laAdminServer)
             {
-                _needBindEmail = false;
                 _maskedEmail = "Đang kiểm tra email xác thực trên máy chủ...";
                 _daTaiTrangThaiServer = false;
             }
             else
             {
                 string? emailCucBo = CauHinhCucBo.TimTaiKhoanQuanTri(_username)?.Email;
-                _needBindEmail = LaEmailNoiBoKhongGuiDuoc(emailCucBo);
-                if (!_needBindEmail)
-                    _maskedEmail = CheBotEmail(emailCucBo!);
+                _maskedEmail = LaEmailNoiBoKhongGuiDuoc(emailCucBo) ? string.Empty : CheBotEmail(emailCucBo!);
             }
 
             Text = _chiTaoHoacDoiPin
@@ -795,18 +789,18 @@ namespace HealthClient.UIToiGian
                 return;
             }
 
-            if (_laAdminServer && _daTaiTrangThaiServer && !_needBindEmail &&
+            if (_laAdminServer && _daTaiTrangThaiServer &&
                 string.IsNullOrWhiteSpace(_emailGocTrenServer) && string.IsNullOrWhiteSpace(_maskedEmail))
             {
-                _lblBuoc1.Text = "Bước 1/2: Không xác minh được email xác thực";
+                _lblBuoc1.Text = "Bước 1/2: Tài khoản chưa có email xác thực";
                 _fEmailOtp.Visible = false;
                 _pnlEmailDaLienKet.Visible = true;
-                _lblEmailCheBuoc1.Text = "(Không đọc được email đã khóa trên máy chủ)";
+                _lblEmailCheBuoc1.Text = "(Chưa có email xác thực hợp lệ)";
                 _pnlHuongDanOtp.Top = _pnlEmailDaLienKet.Bottom + this.Px(12);
                 _lblHuongDanOtp.Text =
-                    "Vì lý do bảo mật, không cho phép tự nhập email khác khi chưa đối chiếu được trạng thái từ máy chủ.";
+                    "Email nhận mã OTP cần được gắn cố định khi Quản trị viên cấp tài khoản. Không cho phép tự nhập email lạ ở màn hình đăng nhập.";
                 _lblLoiBuoc1.Top = _pnlHuongDanOtp.Bottom + this.Px(8);
-                _lblLoiBuoc1.Text = "Không đọc được trạng thái email xác thực từ máy chủ. Vui lòng đóng và đăng nhập lại.";
+                _lblLoiBuoc1.Text = "Tài khoản chưa có email xác thực hợp lệ. Vui lòng liên hệ Quản trị viên hệ thống để cập nhật email cho tài khoản.";
                 if (_buocOtp == 1)
                 {
                     _btnXacNhan.Enabled = false;
@@ -815,30 +809,16 @@ namespace HealthClient.UIToiGian
                 return;
             }
 
-            if (_needBindEmail)
-            {
-                _lblBuoc1.Text = "Bước 1/2: Liên kết email xác thực lần đầu";
-                _fEmailOtp.Visible = true;
-                _fEmailOtp.Enabled = true;
-                _pnlEmailDaLienKet.Visible = false;
-                _pnlHuongDanOtp.Top = _fEmailOtp.Bottom + this.Px(10);
-                _lblHuongDanOtp.Text =
-                    "Tài khoản này chưa được liên kết email xác thực. Vui lòng nhập địa chỉ email của bạn để nhận mã OTP 6 chữ số — email sẽ được lưu cố định vào cơ sở dữ liệu sau khi hoàn tất xác minh.";
-                _lblLoiBuoc1.Top = _pnlHuongDanOtp.Bottom + this.Px(8);
-            }
-            else
-            {
-                _lblBuoc1.Text = "Bước 1/2: Gửi mã OTP tới email đã liên kết";
-                _fEmailOtp.Visible = false;
-                _pnlEmailDaLienKet.Visible = true;
-                _lblEmailCheBuoc1.Text = string.IsNullOrWhiteSpace(_maskedEmail)
-                    ? (!string.IsNullOrWhiteSpace(_emailGocTrenServer) ? CheBotEmail(_emailGocTrenServer) : "(Email đã liên kết trên máy chủ)")
-                    : _maskedEmail;
-                _pnlHuongDanOtp.Top = _pnlEmailDaLienKet.Bottom + this.Px(12);
-                _lblHuongDanOtp.Text =
-                    "Email xác thực đã được khóa cố định trên máy chủ (muốn đổi cần cập nhật trực tiếp trong cơ sở dữ liệu). Bấm \"Gửi mã OTP qua email\" để nhận mã 6 chữ số (hiệu lực 15 phút).";
-                _lblLoiBuoc1.Top = _pnlHuongDanOtp.Bottom + this.Px(8);
-            }
+            _lblBuoc1.Text = "Bước 1/2: Gửi mã OTP tới email đã đăng ký";
+            _fEmailOtp.Visible = false;
+            _pnlEmailDaLienKet.Visible = true;
+            _lblEmailCheBuoc1.Text = string.IsNullOrWhiteSpace(_maskedEmail)
+                ? (!string.IsNullOrWhiteSpace(_emailGocTrenServer) ? CheBotEmail(_emailGocTrenServer) : "(Email đã liên kết trên máy chủ)")
+                : _maskedEmail;
+            _pnlHuongDanOtp.Top = _pnlEmailDaLienKet.Bottom + this.Px(12);
+            _lblHuongDanOtp.Text =
+                "Email xác thực đã được gắn cố định khi Quản trị viên cấp tài khoản. Bấm \"Gửi mã OTP qua email\" để nhận mã 6 chữ số (hiệu lực 15 phút).";
+            _lblLoiBuoc1.Top = _pnlHuongDanOtp.Bottom + this.Px(8);
 
             if (_buocOtp == 1)
             {
@@ -870,7 +850,7 @@ namespace HealthClient.UIToiGian
             }
             else
             {
-                _btnHuy.Text = _needBindEmail ? "Dùng email khác" : "Quay lại";
+                _btnHuy.Text = "Quay lại";
                 _btnHuy.Bounds = new Rectangle(pad, yFoot, this.Px(154), this.Px(42));
                 _btnXacNhan.Text = "Xác minh OTP";
                 _btnXacNhan.LucideIcon = LucideIconKind.None;
@@ -915,12 +895,7 @@ namespace HealthClient.UIToiGian
                 _daTaiTrangThaiServer = true;
                 if (!kq.ThanhCong || kq.DuLieu == null)
                 {
-                    if (!_needBindEmailTuServer.HasValue)
-                    {
-                        _emailGocTrenServer = null;
-                        _maskedEmail = string.Empty;
-                        _needBindEmail = false;
-                    }
+                    // Nếu Server chưa cho lấy hồ sơ lúc đang chờ 2FA, vẫn giữ nguyên _maskedEmail cũ (nếu có)
                     CapNhatCheDoBuoc1();
                     return;
                 }
@@ -929,20 +904,12 @@ namespace HealthClient.UIToiGian
                 if (!laPlaceholder)
                 {
                     _emailGocTrenServer = kq.DuLieu.Email!.Trim();
-                    if (!_needBindEmailTuServer.HasValue)
-                    {
-                        _needBindEmail = false;
-                        _maskedEmail = CheBotEmail(_emailGocTrenServer);
-                    }
+                    _maskedEmail = CheBotEmail(_emailGocTrenServer);
                 }
-                else
+                else if (string.IsNullOrWhiteSpace(_maskedEmail))
                 {
                     _emailGocTrenServer = null;
-                    if (!_needBindEmailTuServer.HasValue)
-                    {
-                        _needBindEmail = true;
-                        _maskedEmail = string.Empty;
-                    }
+                    _maskedEmail = string.Empty;
                 }
 
                 CapNhatCheDoBuoc1();
@@ -951,11 +918,8 @@ namespace HealthClient.UIToiGian
             catch
             {
                 _daTaiTrangThaiServer = true;
-                if (!IsDisposed && IsHandleCreated && !_needBindEmailTuServer.HasValue)
+                if (!IsDisposed && IsHandleCreated)
                 {
-                    _emailGocTrenServer = null;
-                    _maskedEmail = string.Empty;
-                    _needBindEmail = false;
                     CapNhatCheDoBuoc1();
                 }
             }
@@ -977,7 +941,7 @@ namespace HealthClient.UIToiGian
             if (_chiTaoHoacDoiPin)
                 BeginInvoke(() => _fMatKhauHienTai.Focus());
             else if (_buocOtp == 1)
-                BeginInvoke(() => { if (_needBindEmail) _fEmailOtp.Focus(); else _btnXacNhan.Focus(); });
+                BeginInvoke(() => _btnXacNhan.Focus());
             else
                 BeginInvoke(() => _otpInput.Focus());
         }
@@ -990,17 +954,10 @@ namespace HealthClient.UIToiGian
             if (!_daTaiTrangThaiServer && _laAdminServer && TcpClientHelper.Shared.DangNoi)
                 await TaiEmailTuServerAsync();
 
-            string? emailNhap = null;
-            if (_needBindEmail)
+            if (string.IsNullOrWhiteSpace(_emailGocTrenServer) && string.IsNullOrWhiteSpace(_maskedEmail))
             {
-                string email = _fEmailOtp.Text.Trim();
-                if (!CauHinhCucBo.KiemTraEmailHopLe(email, out string loiEmail, choPhepNoiBo: false))
-                {
-                    _fEmailOtp.Loi = loiEmail;
-                    _fEmailOtp.Focus();
-                    return;
-                }
-                emailNhap = email;
+                _lblLoiBuoc1.Text = "Tài khoản chưa có email xác thực hợp lệ. Vui lòng liên hệ Quản trị viên hệ thống để cập nhật email.";
+                return;
             }
 
             _btnHuy.Enabled = false;
@@ -1019,8 +976,8 @@ namespace HealthClient.UIToiGian
                 string sendPayload = JsonSerializer.Serialize(new
                 {
                     TenDangNhap = _username,
-                    NeedBindEmail = _needBindEmail,
-                    NewEmail = emailNhap,
+                    NeedBindEmail = false,
+                    NewEmail = (string?)null,
                     PendingAuthToken = _pendingAuthToken
                 });
 
@@ -1050,15 +1007,11 @@ namespace HealthClient.UIToiGian
                     if (!string.IsNullOrWhiteSpace(maskedResp))
                         _maskedEmail = maskedResp!;
 
-                    _emailDaGuiOtp = _needBindEmail ? emailNhap! : (_emailGocTrenServer ?? string.Empty);
-                    _lblTieuDeHopMailBuoc2.Text = _needBindEmail
-                        ? "Bước 2/2: Nhập mã OTP xác nhận liên kết email"
-                        : "Bước 2/2: Đã gửi mã OTP tới email đã liên kết";
-                    _lblEmailNhanOtp.Text = _needBindEmail
-                        ? emailNhap!
-                        : (string.IsNullOrWhiteSpace(_maskedEmail)
-                            ? (string.IsNullOrWhiteSpace(_emailDaGuiOtp) ? "Email đã liên kết trên máy chủ" : CheBotEmail(_emailDaGuiOtp))
-                            : _maskedEmail);
+                    _emailDaGuiOtp = _emailGocTrenServer ?? string.Empty;
+                    _lblTieuDeHopMailBuoc2.Text = "Bước 2/2: Đã gửi mã OTP tới email đã đăng ký";
+                    _lblEmailNhanOtp.Text = string.IsNullOrWhiteSpace(_maskedEmail)
+                        ? (string.IsNullOrWhiteSpace(_emailDaGuiOtp) ? "Email đã liên kết trên máy chủ" : CheBotEmail(_emailDaGuiOtp))
+                        : _maskedEmail;
                     _otpInput.Xoa();
                     _lblLoiOtp.Text = string.Empty;
                     _lblThongBaoGuiLai.Text = string.Empty;
@@ -1069,14 +1022,14 @@ namespace HealthClient.UIToiGian
 
                 if (resp.Status == ErrorCode.NotFound)
                 {
-                    if (!_needBindEmail && !string.IsNullOrWhiteSpace(_emailGocTrenServer))
+                    if (!string.IsNullOrWhiteSpace(_emailGocTrenServer))
                     {
                         KetQuaXacThuc kq = await AppServices.Auth.GuiOtpQuenMatKhauAsync(_emailGocTrenServer, _username);
                         if (kq.Ma == MaKetQua.ThanhCong)
                         {
                             _dungLenhAdminOtp = false;
                             _emailDaGuiOtp = _emailGocTrenServer;
-                            _lblTieuDeHopMailBuoc2.Text = "Bước 2/2: Đã gửi mã OTP tới email đã liên kết";
+                            _lblTieuDeHopMailBuoc2.Text = "Bước 2/2: Đã gửi mã OTP tới email đã đăng ký";
                             _lblEmailNhanOtp.Text = string.IsNullOrWhiteSpace(_maskedEmail)
                                 ? CheBotEmail(_emailGocTrenServer)
                                 : _maskedEmail;
@@ -1098,7 +1051,7 @@ namespace HealthClient.UIToiGian
                     }
 
                     _lblLoiBuoc1.Text =
-                        "Tính năng tự liên kết email lần đầu hiện chưa được kích hoạt trên máy chủ. Quản trị viên có thẩm quyền vui lòng cập nhật email xác thực cho tài khoản trong cơ sở dữ liệu rồi đăng nhập lại.";
+                        "Tài khoản chưa có email xác thực hợp lệ. Vui lòng liên hệ Quản trị viên hệ thống để cập nhật email.";
                     return;
                 }
 
@@ -1120,7 +1073,7 @@ namespace HealthClient.UIToiGian
                 {
                     _btnXacNhan.DangXuLy = false;
                     bool khoaViThieuEmail = _laAdminServer && !_chiTaoHoacDoiPin && _daTaiTrangThaiServer &&
-                        !_needBindEmail && string.IsNullOrWhiteSpace(_emailGocTrenServer) && string.IsNullOrWhiteSpace(_maskedEmail);
+                        string.IsNullOrWhiteSpace(_emailGocTrenServer) && string.IsNullOrWhiteSpace(_maskedEmail);
                     _btnXacNhan.Enabled = !khoaViThieuEmail;
                     _btnHuy.Enabled = true;
                     if (_buocOtp == 1)
@@ -1143,8 +1096,8 @@ namespace HealthClient.UIToiGian
                     string sendPayload = JsonSerializer.Serialize(new
                     {
                         TenDangNhap = _username,
-                        NeedBindEmail = _needBindEmail,
-                        NewEmail = _needBindEmail ? _emailDaGuiOtp : null,
+                        NeedBindEmail = false,
+                        NewEmail = (string?)null,
                         PendingAuthToken = _pendingAuthToken
                     });
 
@@ -1237,8 +1190,8 @@ namespace HealthClient.UIToiGian
                         {
                             TenDangNhap = _username,
                             OtpCode = otp,
-                            NeedBindEmail = _needBindEmail,
-                            NewEmail = _needBindEmail ? _emailDaGuiOtp : null,
+                            NeedBindEmail = false,
+                            NewEmail = (string?)null,
                             PendingAuthToken = _pendingAuthToken
                         });
 
@@ -1256,11 +1209,6 @@ namespace HealthClient.UIToiGian
                                 catch { }
                             }
 
-                            if (_needBindEmail && !string.IsNullOrWhiteSpace(_emailDaGuiOtp))
-                            {
-                                CauHinhCucBo.CapNhatEmailQuanTri(_username, _emailDaGuiOtp);
-                                CauHinhCucBo.LuuEmailNguoiDung(_username, _emailDaGuiOtp);
-                            }
                             _demNguocOtp.Stop();
                             DialogResult = DialogResult.OK;
                             Close();
@@ -2063,7 +2011,7 @@ namespace HealthClient.UIToiGian
                 this,
                 _nguoiCap,
                 $"Cấp tài khoản {tenCap} ({tenVaiTro})?",
-                "Tài khoản nội bộ mới sẽ đăng nhập được ngay qua Cổng Quản trị · Bác sĩ (2FA).",
+                "Tài khoản nội bộ mới sẽ đăng nhập ngay ở màn hình đăng nhập chính và nhận mã OTP qua email đã cấp.",
                 out string lyDo))
             {
                 return;

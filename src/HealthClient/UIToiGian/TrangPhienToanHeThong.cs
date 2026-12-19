@@ -434,8 +434,8 @@ namespace HealthClient.UIToiGian
                 ? "Quản trị viên hệ thống"
                 : "Bác sĩ / Biên tập y khoa";
             string noiDungThanhCong = !string.IsNullOrWhiteSpace(thongBaoTuServer)
-                ? $"{thongBaoTuServer}\nTài khoản đã có thể đăng nhập ngay qua Cổng Quản trị · Bác sĩ."
-                : $"Tài khoản {tkMoi.TenDangNhap} ({vaiTroHienThi}) đã được thêm với email {tkMoi.Email} và có thể đăng nhập ngay qua Cổng Quản trị · Bác sĩ.";
+                ? $"{thongBaoTuServer}\nTài khoản sẽ nhận mã xác thực OTP qua email đã cấp khi đăng nhập."
+                : $"Tài khoản {tkMoi.TenDangNhap} ({vaiTroHienThi}) đã được thêm với email {tkMoi.Email} và sẽ nhận mã xác thực OTP qua email đã cấp khi đăng nhập.";
             HopThoaiThongBao.HienThanhCong(
                 FindForm(),
                 "Cấp tài khoản nội bộ thành công",
