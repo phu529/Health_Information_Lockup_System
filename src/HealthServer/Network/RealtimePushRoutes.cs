@@ -29,12 +29,29 @@ internal static class RealtimePushRoutes
     private static readonly TimeSpan UploadSessionTtl = TimeSpan.FromMinutes(15);
     private static readonly ConcurrentDictionary<string, UploadState> ActiveUploads = new(StringComparer.Ordinal);
 
+    public const string EmergencyContactViewCommand = "EMERGENCY_CONTACT_VIEW";
+    public const string EmergencyListCommand = "EMERGENCY_LIST";
+    public const string EmergencyUpdateCommand = "EMERGENCY_UPDATE";
+
+    private sealed record EmergencyContactViewRequest(int TargetUserId = 0);
+
+    private sealed record EmergencyUpdateRequest(
+        long AlertId,
+        int TargetUserId = 0,
+        string? TargetUsername = null,
+        bool? DaXuLy = null,
+        string? PhanHoiAdmin = null);
+
     public static void Register(
         RequestRouter router,
         RealtimePushRepository repository,
-        TcpServer tcpServer)
+        TcpServer tcpServer,
+        DatabaseHelper dbHelper)
     {
         router.Register(LookupCommands.EmergencyAlert, (s, r, t) => EmergencyAlertAsync(s, r, repository, tcpServer, t));
+        router.Register(EmergencyContactViewCommand, (s, r, t) => EmergencyContactViewAsync(s, r, repository, dbHelper, t));
+        router.Register(EmergencyListCommand, (s, r, t) => EmergencyListAsync(s, r, repository, t));
+        router.Register(EmergencyUpdateCommand, (s, r, t) => EmergencyUpdateAsync(s, r, repository, dbHelper, t));
         router.Register(LookupCommands.BroadcastSend, (s, r, t) => BroadcastSendAsync(s, r, repository, tcpServer, t));
         router.Register(LookupCommands.BroadcastList, (s, r, t) => BroadcastListAsync(r, repository, t));
         router.Register(RealtimeCommands.FaqList, (s, r, t) => FaqListAsync(r, repository, t));
@@ -121,6 +138,140 @@ internal static class RealtimePushRoutes
             ErrorCode.Success,
             "Đã phát tín hiệu khẩn cấp 115 tới Quản trị hệ thống.",
             ProtocolHelper.SerializeData(pushPayload));
+    }
+
+    private static async Task<BaseResponse> EmergencyContactViewAsync(
+        ClientSession session,
+        BaseRequest request,
+        RealtimePushRepository repository,
+        DatabaseHelper dbHelper,
+        CancellationToken ct)
+    {
+        if (session.UserId is not int requesterId)
+            return ChuaDangNhap(request.Command);
+
+        int targetUserId = requesterId;
+        if (!string.IsNullOrWhiteSpace(request.Payload))
+        {
+            try
+            {
+                var dto = ProtocolHelper.DeserializeData<EmergencyContactViewRequest>(request.Payload);
+                if (dto is not null && dto.TargetUserId > 0)
+                    targetUserId = dto.TargetUserId;
+            }
+            catch
+            {
+                return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Dữ liệu EMERGENCY_CONTACT_VIEW không hợp lệ.");
+            }
+        }
+
+        bool hasActive115 = await repository.HasActiveEmergencyAlertAsync(targetUserId, ct).ConfigureAwait(false);
+        (int auditUid, string auditAction, string auditDetail)? pendingAudit = null;
+
+        bool allowed = SecurityGuard.CanViewEmergencyContact(
+            requesterId,
+            session.Role,
+            targetUserId,
+            hasActive115,
+            (uid, action, detail) => pendingAudit = (uid, action, detail),
+            out _,
+            out string guardMsg);
+
+        if (!allowed)
+            return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, guardMsg);
+
+        if (pendingAudit is { } audit)
+        {
+            await dbHelper.WriteAuditLogAsync(
+                audit.auditUid,
+                audit.auditAction,
+                "EmergencyAlerts",
+                targetUserId.ToString(),
+                audit.auditDetail,
+                session.DiaChiClient?.ToString(),
+                success: true,
+                ct).ConfigureAwait(false);
+        }
+
+        var contact = await repository.GetEmergencyContactInfoAsync(targetUserId, ct).ConfigureAwait(false);
+        if (contact is null)
+            return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy thông tin người dùng.");
+
+        return RequestRouter.Reply(
+            request.Command,
+            ErrorCode.Success,
+            guardMsg,
+            ProtocolHelper.SerializeData(contact));
+    }
+
+    private static async Task<BaseResponse> EmergencyListAsync(
+        ClientSession session,
+        BaseRequest request,
+        RealtimePushRepository repository,
+        CancellationToken ct)
+    {
+        if (session.UserId is null)
+            return ChuaDangNhap(request.Command);
+
+        if (!string.Equals(session.Role, UserRoles.SystemAdmin, StringComparison.OrdinalIgnoreCase))
+            return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Chỉ Quản trị viên hệ thống mới được xem danh sách ca 115.");
+
+        var alerts = await repository.GetEmergencyAlertsAsync(ct).ConfigureAwait(false);
+        return RequestRouter.Reply(
+            request.Command,
+            ErrorCode.Success,
+            "Lấy danh sách cảnh báo 115 thành công.",
+            ProtocolHelper.SerializeData(alerts));
+    }
+
+    private static async Task<BaseResponse> EmergencyUpdateAsync(
+        ClientSession session,
+        BaseRequest request,
+        RealtimePushRepository repository,
+        DatabaseHelper dbHelper,
+        CancellationToken ct)
+    {
+        if (session.UserId is not int adminId)
+            return ChuaDangNhap(request.Command);
+
+        if (!string.Equals(session.Role, UserRoles.SystemAdmin, StringComparison.OrdinalIgnoreCase))
+            return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Chỉ Quản trị viên hệ thống mới được cập nhật ca 115.");
+
+        if (string.IsNullOrWhiteSpace(request.Payload))
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Thiếu thông tin EMERGENCY_UPDATE.");
+
+        EmergencyUpdateRequest? dto = null;
+        try
+        {
+            dto = ProtocolHelper.DeserializeData<EmergencyUpdateRequest>(request.Payload);
+        }
+        catch
+        {
+        }
+
+        if (dto is null || dto.AlertId <= 0)
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "AlertId không hợp lệ.");
+
+        bool updated = await repository
+            .UpdateEmergencyAlertAsync(dto.AlertId, dto.DaXuLy, dto.PhanHoiAdmin, ct)
+            .ConfigureAwait(false);
+
+        if (!updated)
+            return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy ca khẩn cấp 115.");
+
+        string action = string.IsNullOrWhiteSpace(dto.PhanHoiAdmin) ? "EMERGENCY_UPDATE" : "EMERGENCY_REPLY";
+        string detail = $"AlertID={dto.AlertId}; Target={dto.TargetUsername ?? dto.TargetUserId.ToString()}; DaXuLy={dto.DaXuLy}; PhanHoi={dto.PhanHoiAdmin}";
+        await dbHelper.WriteAuditLogAsync(
+            adminId,
+            action,
+            "EmergencyAlerts",
+            dto.AlertId.ToString(),
+            detail,
+            session.DiaChiClient?.ToString(),
+            success: true,
+            ct).ConfigureAwait(false);
+
+        return RequestRouter.Reply(request.Command, ErrorCode.Success, "Đã cập nhật trạng thái xử lý ca 115.");
     }
 
     private static async Task<BaseResponse> BroadcastSendAsync(

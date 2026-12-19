@@ -103,6 +103,11 @@ internal sealed class TcpServer
     public List<ClientSession> LayPhienTheoUser(int userId) =>
     _phien.Values.Where(p => p.UserId == userId).ToList();
 
+    public ClientSession? TimPhienTheoId(string sessionId) =>
+        !string.IsNullOrWhiteSpace(sessionId) && _phien.TryGetValue(sessionId, out var phien)
+            ? phien
+            : null;
+
     public async Task GuiThongBaoDayAsync(ClientSession phien, string command, object payload)
     {
         var msg = new BaseResponse

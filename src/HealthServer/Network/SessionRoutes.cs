@@ -12,13 +12,38 @@ internal static class SessionRoutes
             if (session.UserId is not int userId)
                 return Task.FromResult(RequestRouter.Reply(req.Command, ErrorCode.Unauthorized, "Chưa đăng nhập."));
 
-            var items = tcpServer.LayPhienTheoUser(userId)
+            int targetUserId = userId;
+            if (!string.IsNullOrWhiteSpace(req.Payload))
+            {
+                try
+                {
+                    var dto = ProtocolHelper.DeserializeData<ListSessionsRequestPayload>(req.Payload);
+                    if (dto?.UserId is int requestedUserId && requestedUserId > 0 && requestedUserId != userId)
+                    {
+                        if (!string.Equals(session.Role, UserRoles.SystemAdmin, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return Task.FromResult(RequestRouter.Reply(
+                                req.Command,
+                                ErrorCode.Forbidden,
+                                "Chỉ Quản trị viên hệ thống mới được xem danh sách phiên của tài khoản khác."));
+                        }
+
+                        targetUserId = requestedUserId;
+                    }
+                }
+                catch
+                {
+                    return Task.FromResult(RequestRouter.Reply(req.Command, ErrorCode.BadRequest, "Dữ liệu LIST_SESSIONS không hợp lệ."));
+                }
+            }
+
+            var items = tcpServer.LayPhienTheoUser(targetUserId)
                 .Select(p => new SessionInfoPayload(
                     p.Id,
                     p.TenMay,
                     p.HeDieuHanh,
                     (p.DiaChiClient as IPEndPoint)?.Address.ToString() ?? "unknown",
-                    p.ThoiDiemNoiUtc,
+                    DateTime.SpecifyKind(p.ThoiDiemNoiUtc, DateTimeKind.Utc),
                     p.Id == session.Id))
                 .ToList();
 
@@ -36,7 +61,11 @@ internal static class SessionRoutes
             if (string.IsNullOrWhiteSpace(dto?.SessionId))
                 return RequestRouter.Reply(req.Command, ErrorCode.BadRequest, "Thiếu SessionId.");
 
-            var target = tcpServer.LayPhienTheoUser(userId).FirstOrDefault(p => p.Id == dto.SessionId);
+            bool isSystemAdmin = string.Equals(session.Role, UserRoles.SystemAdmin, StringComparison.OrdinalIgnoreCase);
+            ClientSession? target = isSystemAdmin
+                ? tcpServer.TimPhienTheoId(dto.SessionId)
+                : tcpServer.LayPhienTheoUser(userId).FirstOrDefault(p => p.Id == dto.SessionId);
+
             if (target is null)
                 return RequestRouter.Reply(req.Command, ErrorCode.NotFound, "Không tìm thấy phiên.");
 

@@ -157,6 +157,148 @@ internal sealed class SmtpEmailSender : IEmailSender
         string safeOtp = WebUtility.HtmlEncode(otpCode.Trim());
         OtpEmailTemplate tpl = ResolveTemplate(role, safeName);
 
+        string highlightBoxHtml = $$"""
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:{{tpl.OtpBgColor}};border:1px solid {{tpl.OtpBorderColor}};border-radius:8px;margin:0 0 18px 0;">
+              <tr>
+                <td align="center" style="padding:16px 16px 6px 16px;font-family:Arial,'Segoe UI',sans-serif;font-size:11px;font-weight:700;letter-spacing:0.8px;color:#475569;text-transform:uppercase;">
+                  {{tpl.OtpLabel}}
+                </td>
+              </tr>
+              <tr>
+                <td align="center" style="padding:4px 16px 6px 16px;">
+                  <span style="display:inline-block;font-family:Arial,Helvetica,'Segoe UI',sans-serif;font-size:32px;font-weight:700;letter-spacing:8px;color:{{tpl.PrimaryColor}};line-height:1.2;font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all;">{{safeOtp}}</span>
+                </td>
+              </tr>
+              <tr>
+                <td align="center" style="padding:0 16px 14px 16px;font-family:Arial,'Segoe UI',sans-serif;font-size:12px;color:#64748B;">
+                  Nhấp đúp (máy tính) hoặc nhấn giữ (điện thoại) để sao chép nhanh
+                </td>
+              </tr>
+            </table>
+            """;
+
+        string detailsTableHtml = $$"""
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #E2E8F0;border-radius:8px;border-collapse:separate;border-spacing:0;overflow:hidden;margin:0 0 18px 0;">
+              <tr>
+                <td style="width:130px;padding:10px 14px;border-bottom:1px solid #E2E8F0;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;color:#64748B;">Tài khoản</td>
+                <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;font-weight:700;color:#0F172A;">{{safeAccount}}</td>
+              </tr>
+              <tr>
+                <td style="width:130px;padding:10px 14px;border-bottom:1px solid #E2E8F0;background-color:#F8FAFC;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;color:#64748B;">Vai trò</td>
+                <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;background-color:#F8FAFC;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;font-weight:700;color:#0F172A;">{{tpl.RoleDisplayName}}</td>
+              </tr>
+              <tr>
+                <td style="width:130px;padding:10px 14px;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;color:#64748B;">Hiệu lực</td>
+                <td style="padding:10px 14px;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;color:#0F172A;">15 phút (dùng 1 lần) · tối đa 5 lần nhập sai</td>
+              </tr>
+            </table>
+            """;
+
+        bool includeBanner = await SendTemplatedEmailAsync(
+            toEmail,
+            tpl.Subject,
+            tpl,
+            highlightBoxHtml,
+            detailsTableHtml).ConfigureAwait(false);
+
+        Console.WriteLine($"[SMTP] Đã gửi email OTP ({tpl.NormalizedRole}) tới {toEmail} (banner={includeBanner})");
+    }
+
+    public async Task SendStaffAccountCreatedAsync(
+        string toEmail,
+        string fullName,
+        string username,
+        string initialPassword,
+        string role,
+        string createdBy)
+    {
+        if (!IsConfigured)
+        {
+            Console.WriteLine($"[STAFF WELCOME DEV FALLBACK] To: {toEmail} | Role: {role} | User: {username}");
+            return;
+        }
+
+        bool isSysAdmin = string.Equals(role, "SystemAdmin", StringComparison.OrdinalIgnoreCase);
+        string safeName = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(fullName) ? username.Trim() : fullName.Trim());
+        string safeUser = WebUtility.HtmlEncode(username.Trim());
+        string safePass = WebUtility.HtmlEncode(initialPassword);
+        string safeEmail = WebUtility.HtmlEncode(toEmail.Trim());
+        string safeCreator = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(createdBy) ? "SystemAdmin" : createdBy.Trim());
+
+        var baseTpl = ResolveTemplate(isSysAdmin ? "SystemAdmin" : "ContentAdmin", safeName);
+        var tpl = baseTpl with
+        {
+            Subject = isSysAdmin
+                ? "Cấp tài khoản mới — Cổng Quản trị Hệ thống"
+                : "Cấp tài khoản mới — Cổng Chuyên môn Y khoa",
+            PillText = "Cấp tài khoản mới",
+            Headline = isSysAdmin
+                ? "Chào mừng đến với Cổng Quản trị"
+                : "Chào mừng đến với Cổng Bác sĩ",
+            GreetingHtml = $"Kính gửi {safeName},",
+            IntroHtml = isSysAdmin
+                ? $"Tài khoản quản trị hệ thống của bạn trên <strong>Hệ thống Tra cứu Sức khỏe</strong> đã được cấp bởi <strong>{safeCreator}</strong>. Sử dụng thông tin bên dưới để đăng nhập qua màn hình chính và xác thực 2 lớp (OTP)."
+                : $"Tài khoản nhân sự y khoa của bạn trên <strong>Hệ thống Tra cứu Sức khỏe</strong> đã được cấp bởi <strong>{safeCreator}</strong>. Sử dụng thông tin bên dưới để đăng nhập qua màn hình chính và xác thực 2 lớp (OTP).",
+            RoleDisplayName = isSysAdmin ? "Quản trị viên hệ thống" : "Bác sĩ / Biên tập y khoa",
+            SecurityNoteHtml = "<strong style=\"color:#0F172A;\">Bảo mật:</strong> Không chia sẻ tên đăng nhập và mật khẩu ban đầu này cho bất kỳ ai. Sau khi đăng nhập, bạn nên đổi mật khẩu cá nhân mới và giữ email này làm địa chỉ xác thực 2 lớp (OTP)."
+        };
+
+        string highlightBoxHtml = $$"""
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:{{tpl.OtpBgColor}};border:1px solid {{tpl.OtpBorderColor}};border-radius:8px;margin:0 0 18px 0;">
+              <tr>
+                <td style="padding:14px 18px 8px 18px;border-bottom:1px solid {{tpl.OtpBorderColor}};">
+                  <div style="font-family:Arial,'Segoe UI',sans-serif;font-size:11px;font-weight:700;letter-spacing:0.6px;color:#475569;text-transform:uppercase;margin-bottom:4px;">TÊN ĐĂNG NHẬP</div>
+                  <div style="font-family:'Consolas','Courier New',monospace;font-size:18px;font-weight:700;color:{{tpl.PrimaryColor}};user-select:all;-webkit-user-select:all;">{{safeUser}}</div>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding:12px 18px 14px 18px;">
+                  <div style="font-family:Arial,'Segoe UI',sans-serif;font-size:11px;font-weight:700;letter-spacing:0.6px;color:#475569;text-transform:uppercase;margin-bottom:4px;">MẬT KHẨU BAN ĐẦU</div>
+                  <div style="font-family:'Consolas','Courier New',monospace;font-size:18px;font-weight:700;color:{{tpl.PrimaryColor}};user-select:all;-webkit-user-select:all;">{{safePass}}</div>
+                  <div style="font-family:Arial,'Segoe UI',sans-serif;font-size:11.5px;color:#64748B;margin-top:6px;">Nhấp đúp (máy tính) hoặc nhấn giữ (điện thoại) vào từng ô giá trị để sao chép nhanh</div>
+                </td>
+              </tr>
+            </table>
+            """;
+
+        string detailsTableHtml = $$"""
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #E2E8F0;border-radius:8px;border-collapse:separate;border-spacing:0;overflow:hidden;margin:0 0 18px 0;">
+              <tr>
+                <td style="width:130px;padding:10px 14px;border-bottom:1px solid #E2E8F0;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;color:#64748B;">Họ và tên</td>
+                <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;font-weight:700;color:#0F172A;">{{safeName}}</td>
+              </tr>
+              <tr>
+                <td style="width:130px;padding:10px 14px;border-bottom:1px solid #E2E8F0;background-color:#F8FAFC;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;color:#64748B;">Email liên kết</td>
+                <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;background-color:#F8FAFC;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;font-weight:700;color:#0F172A;">{{safeEmail}}</td>
+              </tr>
+              <tr>
+                <td style="width:130px;padding:10px 14px;border-bottom:1px solid #E2E8F0;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;color:#64748B;">Vai trò</td>
+                <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;font-weight:700;color:#0F172A;">{{tpl.RoleDisplayName}}</td>
+              </tr>
+              <tr>
+                <td style="width:130px;padding:10px 14px;background-color:#F8FAFC;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;color:#64748B;">Khuyến nghị</td>
+                <td style="padding:10px 14px;background-color:#F8FAFC;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;font-weight:700;color:#0F172A;">Đổi mật khẩu ngay sau lần đăng nhập đầu tiên</td>
+              </tr>
+            </table>
+            """;
+
+        bool includeBanner = await SendTemplatedEmailAsync(
+            toEmail,
+            tpl.Subject,
+            tpl,
+            highlightBoxHtml,
+            detailsTableHtml).ConfigureAwait(false);
+
+        Console.WriteLine($"[SMTP] Đã gửi email cấp tài khoản ({tpl.NormalizedRole}) tới {toEmail} (banner={includeBanner})");
+    }
+
+    private async Task<bool> SendTemplatedEmailAsync(
+        string toEmail,
+        string subject,
+        OtpEmailTemplate tpl,
+        string highlightBoxHtml,
+        string detailsTableHtml)
+    {
         string bannerPath = Path.Combine(AppContext.BaseDirectory, "Assets", tpl.BannerFileName);
         bool includeBanner = File.Exists(bannerPath);
 
@@ -223,40 +365,9 @@ internal sealed class SmtpEmailSender : IEmailSender
                             {{tpl.IntroHtml}}
                           </p>
 
-                          <!-- OTP Box -->
-                          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:{{tpl.OtpBgColor}};border:1px solid {{tpl.OtpBorderColor}};border-radius:8px;margin:0 0 18px 0;">
-                            <tr>
-                              <td align="center" style="padding:16px 16px 6px 16px;font-family:Arial,'Segoe UI',sans-serif;font-size:11px;font-weight:700;letter-spacing:0.8px;color:#475569;text-transform:uppercase;">
-                                {{tpl.OtpLabel}}
-                              </td>
-                            </tr>
-                            <tr>
-                              <td align="center" style="padding:4px 16px 6px 16px;">
-                                <span style="display:inline-block;font-family:Arial,Helvetica,'Segoe UI',sans-serif;font-size:32px;font-weight:700;letter-spacing:8px;color:{{tpl.PrimaryColor}};line-height:1.2;font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all;">{{safeOtp}}</span>
-                              </td>
-                            </tr>
-                            <tr>
-                              <td align="center" style="padding:0 16px 14px 16px;font-family:Arial,'Segoe UI',sans-serif;font-size:12px;color:#64748B;">
-                                Nhấp đúp (máy tính) hoặc nhấn giữ (điện thoại) để sao chép nhanh
-                              </td>
-                            </tr>
-                          </table>
+                          {{highlightBoxHtml}}
 
-                          <!-- Account Details Table -->
-                          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #E2E8F0;border-radius:8px;border-collapse:separate;border-spacing:0;overflow:hidden;margin:0 0 18px 0;">
-                            <tr>
-                              <td style="width:130px;padding:10px 14px;border-bottom:1px solid #E2E8F0;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;color:#64748B;">Tài khoản</td>
-                              <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;font-weight:700;color:#0F172A;">{{safeAccount}}</td>
-                            </tr>
-                            <tr>
-                              <td style="width:130px;padding:10px 14px;border-bottom:1px solid #E2E8F0;background-color:#F8FAFC;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;color:#64748B;">Vai trò</td>
-                              <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;background-color:#F8FAFC;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;font-weight:700;color:#0F172A;">{{tpl.RoleDisplayName}}</td>
-                            </tr>
-                            <tr>
-                              <td style="width:130px;padding:10px 14px;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;color:#64748B;">Hiệu lực</td>
-                              <td style="padding:10px 14px;font-family:Arial,'Segoe UI',sans-serif;font-size:13px;color:#0F172A;">15 phút (dùng 1 lần) · tối đa 5 lần nhập sai</td>
-                            </tr>
-                          </table>
+                          {{detailsTableHtml}}
 
                           <!-- Security Note -->
                           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F8FAFC;border-left:3px solid {{tpl.PrimaryColor}};margin:0 0 18px 0;">
@@ -291,7 +402,7 @@ internal sealed class SmtpEmailSender : IEmailSender
         using var message = new MailMessage
         {
             From = new MailAddress(_fromEmail!, _fromName, Encoding.UTF8),
-            Subject = tpl.Subject,
+            Subject = subject,
             SubjectEncoding = Encoding.UTF8,
             BodyEncoding = Encoding.UTF8,
             IsBodyHtml = true
@@ -316,7 +427,7 @@ internal sealed class SmtpEmailSender : IEmailSender
             Credentials = new NetworkCredential(_username, _password)
         };
 
-        await client.SendMailAsync(message);
-        Console.WriteLine($"[SMTP] Đã gửi email OTP ({tpl.NormalizedRole}) tới {toEmail} (banner={includeBanner})");
+        await client.SendMailAsync(message).ConfigureAwait(false);
+        return includeBanner;
     }
 }

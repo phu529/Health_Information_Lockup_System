@@ -341,6 +341,144 @@ internal sealed class RealtimePushRepository
             ngayTao);
     }
 
+    public async Task<bool> HasActiveEmergencyAlertAsync(int targetUserId, CancellationToken ct = default)
+    {
+        const string sql = """
+            SELECT TOP 1 1
+            FROM dbo.EmergencyAlerts
+            WHERE UserID = @UserID
+              AND TrangThai IN ('Pending', 'InProgress', 'Active');
+            """;
+
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = targetUserId;
+        object? res = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return res is not null;
+    }
+
+    public async Task<EmergencyContactDto?> GetEmergencyContactInfoAsync(int targetUserId, CancellationToken ct = default)
+    {
+        const string sql = """
+            SELECT TOP 1
+                   u.UserID,
+                   u.TenDangNhap,
+                   ISNULL(u.HoTen, u.TenDangNhap) AS HoTen,
+                   u.Email,
+                   hp.DiUng,
+                   hp.BenhNen,
+                   hp.GhiChu
+            FROM dbo.Users AS u
+            LEFT JOIN dbo.HealthProfiles AS hp ON hp.UserID = u.UserID
+            WHERE u.UserID = @UserID AND u.IsActive = 1;
+            """;
+
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = targetUserId;
+
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await r.ReadAsync(ct).ConfigureAwait(false))
+            return null;
+
+        return new EmergencyContactDto(
+            UserId: r.GetInt32(0),
+            TenDangNhap: r.GetString(1),
+            HoTen: r.GetString(2),
+            Email: r.IsDBNull(3) ? null : r.GetString(3),
+            DiUng: r.IsDBNull(4) ? null : r.GetString(4),
+            BenhNen: r.IsDBNull(5) ? null : r.GetString(5),
+            GhiChu: r.IsDBNull(6) ? null : r.GetString(6));
+    }
+
+    public async Task<List<EmergencyAlertWireItem>> GetEmergencyAlertsAsync(CancellationToken ct = default)
+    {
+        var list = new List<EmergencyAlertWireItem>();
+
+        const string sql = """
+            SELECT TOP 50
+                   ea.AlertID,
+                   ea.UserID,
+                   u.TenDangNhap,
+                   ISNULL(u.HoTen, u.TenDangNhap) AS HoTen,
+                   ea.TrieuChung,
+                   ea.Muc,
+                   ea.TrangThai,
+                   ea.ThoiGianBao,
+                   hp.DiUng,
+                   hp.BenhNen
+            FROM dbo.EmergencyAlerts AS ea
+            INNER JOIN dbo.Users AS u ON u.UserID = ea.UserID
+            LEFT JOIN dbo.HealthProfiles AS hp ON hp.UserID = ea.UserID
+            ORDER BY CASE WHEN ea.TrangThai IN ('Pending', 'InProgress', 'Active') THEN 0 ELSE 1 END,
+                     ea.ThoiGianBao DESC,
+                     ea.AlertID DESC;
+            """;
+
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            string status = r.IsDBNull(6) ? "Pending" : r.GetString(6);
+            bool daXuLy = string.Equals(status, "Resolved", StringComparison.OrdinalIgnoreCase);
+
+            list.Add(new EmergencyAlertWireItem(
+                AlertId: r.GetInt64(0),
+                UserId: r.GetInt32(1),
+                TenDangNhap: r.GetString(2),
+                HoTen: r.GetString(3),
+                TrieuChung: r.GetString(4),
+                Muc: Convert.ToInt32(r.GetByte(5)),
+                ThoiGian: DateTime.SpecifyKind(r.GetDateTime(7), DateTimeKind.Utc),
+                NhomMau: null,
+                DiUng: r.IsDBNull(8) ? null : r.GetString(8),
+                BenhNen: r.IsDBNull(9) ? null : r.GetString(9),
+                ThuocDangDung: null,
+                SoDienThoaiNguoiThan: null,
+                LienHeKhanCap: null,
+                DiaChiHienTai: null,
+                DaXuLy: daXuLy,
+                PhanHoiAdmin: null,
+                ThoiGianPhanHoi: null));
+        }
+
+        return list;
+    }
+
+    public async Task<bool> UpdateEmergencyAlertAsync(
+        long alertId,
+        bool? daXuLy,
+        string? phanHoiAdmin,
+        CancellationToken ct = default)
+    {
+        string newStatus = daXuLy == true
+            ? "Resolved"
+            : (!string.IsNullOrWhiteSpace(phanHoiAdmin) || daXuLy == false ? "InProgress" : "Pending");
+
+        const string sql = """
+            UPDATE dbo.EmergencyAlerts
+            SET TrangThai = @TrangThai
+            WHERE AlertID = @AlertID;
+            """;
+
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.Parameters.Add("@AlertID", SqlDbType.BigInt).Value = alertId;
+        cmd.Parameters.Add("@TrangThai", SqlDbType.VarChar, 20).Value = newStatus;
+
+        return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
+    }
+
     private static string MapUiLoaiToDbThongBao(string uiLoai) => uiLoai.Trim().ToLowerInvariant() switch
     {
         "dichbenh" or "canhbao" => "CanhBao",
@@ -376,4 +514,32 @@ internal sealed class RealtimePushRepository
             return "KyThuat";
         return "Khac";
     }
+
+    internal sealed record EmergencyContactDto(
+        int UserId,
+        string TenDangNhap,
+        string HoTen,
+        string? Email,
+        string? DiUng,
+        string? BenhNen,
+        string? GhiChu);
+
+    internal sealed record EmergencyAlertWireItem(
+        long AlertId,
+        int UserId,
+        string TenDangNhap,
+        string HoTen,
+        string TrieuChung,
+        int Muc,
+        DateTime ThoiGian,
+        string? NhomMau,
+        string? DiUng,
+        string? BenhNen,
+        string? ThuocDangDung,
+        string? SoDienThoaiNguoiThan,
+        string? LienHeKhanCap,
+        string? DiaChiHienTai,
+        bool DaXuLy,
+        string? PhanHoiAdmin,
+        DateTime? ThoiGianPhanHoi);
 }

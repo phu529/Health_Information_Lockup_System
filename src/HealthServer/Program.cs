@@ -212,7 +212,11 @@ namespace HealthServer
                 });
             UserProfileHistoryRoutes.Register(router, serverRepository);
             SurveyChatRoutes.Register(router, surveyChatRepo, tcpServer);
-            RealtimePushRoutes.Register(router, realtimePushRepo, tcpServer);
+            RealtimePushRoutes.Register(router, realtimePushRepo, tcpServer, dbHelper);
+
+            var baiVietRepo = new HealthServer.Data.BaiVietRepository(dbHelper.ConnectionString);
+            BaiVietRoutes.Register(router, baiVietRepo, dbHelper, tcpServer);
+            AdminUserRoutes.Register(router, serverRepository, dbHelper, tcpServer, emailSender);
 
             var adminContentRepo = new AdminContentRepository(dbHelper);
             AdminContentRoutes.Register(router, adminContentRepo);
