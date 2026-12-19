@@ -3,6 +3,7 @@ namespace HealthClient.Services
     public enum MaKetQua
     {
         ThanhCong,
+        CanXacThuc2FaAdmin,
         SaiThongTin,   // sai ten dang nhap hoac mat khau (cung mot thong bao)
         TenDaTonTai,   // dang ky trung ten
         EmailDaTonTai, // dang ky trung email
@@ -18,9 +19,7 @@ namespace HealthClient.Services
         string? ResetToken = null,
         string? VaiTro = null,
         int UserId = 0,
-        bool? NeedBindEmail = null,
-        string? MaskedEmail = null,
-        string? PendingAuthToken = null);
+        string? MaskedEmail = null);
 
     /// <summary>
     /// Cua ngo giua giao dien va tang mang. Form chi biet interface nay.
@@ -51,6 +50,17 @@ namespace HealthClient.Services
         Task<KetQuaXacThuc> DatLaiMatKhauBangTokenAsync(
             string resetToken, string matKhauMoi,
             CancellationToken token = default);
+
+        Task<KetQuaXacThuc> GuiOtpAdminAsync(
+            CancellationToken token = default)
+            => Task.FromResult(new KetQuaXacThuc(MaKetQua.ThanhCong, ThongBao: "Đã gửi OTP (giả lập: 123456)."));
+
+        Task<KetQuaXacThuc> XacThucOtpAdminAsync(
+            string otpCode,
+            CancellationToken token = default)
+            => Task.FromResult(otpCode == "123456"
+                ? new KetQuaXacThuc(MaKetQua.ThanhCong, ThongBao: "Xác thực thành công.")
+                : new KetQuaXacThuc(MaKetQua.SaiThongTin, ThongBao: "Sai mã OTP."));
 
         Task DangXuatAsync(CancellationToken token = default) => Task.CompletedTask;
     }

@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
@@ -98,6 +98,34 @@ internal sealed class TcpServer
                 count++;
         }
         return count;
+    }
+
+    public List<ClientSession> LayPhienTheoUser(int userId) =>
+    _phien.Values.Where(p => p.UserId == userId).ToList();
+
+    public async Task GuiThongBaoDayAsync(ClientSession phien, string command, object payload)
+    {
+        var msg = new BaseResponse
+        {
+            Command = command,
+            RequestId = null, // RequestId rỗng để Client nhận diện đây là ServerPushReceived
+            Status = ErrorCode.Success,
+            Message = string.Empty,
+            Payload = ProtocolHelper.SerializeData(payload)
+        };
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await phien.GuiAsync(ProtocolHelper.SerializeData(msg), cts.Token);
+        }
+        catch { }
+    }
+
+    public async Task ThuHoiMotPhienAsync(ClientSession phien, string lyDo)
+    {
+        await GuiThongBaoDayAsync(phien, SessionCommands.ForcedLogoutNotice, new ForcedLogoutNoticePayload(lyDo));
+        phien.DangXuatPhien();
+        phien.Dispose();
     }
 
     public void ThuHoiPhienTheoUser(int userId)

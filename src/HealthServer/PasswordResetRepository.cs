@@ -98,11 +98,12 @@ internal sealed class PasswordResetRepository
 
         try
         {
-            long requestId;
-            byte[] storedOtpHash;
-            DateTime otpExpiresAt;
-            int failedAttempts;
-            bool alreadyHasResetToken;
+            long requestId = 0;
+            byte[] storedOtpHash = Array.Empty<byte>();
+            DateTime otpExpiresAt = DateTime.MinValue;
+            int failedAttempts = 0;
+            bool alreadyHasResetToken= false;
+            bool found = false;
 
             using (var selectCmd = connection.CreateCommand())
             {
@@ -117,17 +118,21 @@ internal sealed class PasswordResetRepository
                 selectCmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
 
                 await using var reader = await selectCmd.ExecuteReaderAsync();
-                if (!await reader.ReadAsync())
+                if (await reader.ReadAsync())
                 {
-                    await transaction.RollbackAsync();
-                    return new OtpVerifyResult(OtpVerifyStatus.InvalidOrExpired, 0);
+                    found = true;
+                    requestId = reader.GetInt64(0);
+                    storedOtpHash = (byte[])reader[1];
+                    otpExpiresAt = reader.GetDateTime(2);
+                    failedAttempts = reader.GetInt32(3);
+                    alreadyHasResetToken = !reader.IsDBNull(4);
                 }
+            }
 
-                requestId = reader.GetInt64(0);
-                storedOtpHash = (byte[])reader[1];
-                otpExpiresAt = reader.GetDateTime(2);
-                failedAttempts = reader.GetInt32(3);
-                alreadyHasResetToken = !reader.IsDBNull(4);
+            if(!found)
+            {
+                await transaction.RollbackAsync();
+                return new OtpVerifyResult(OtpVerifyStatus.InvalidOrExpired, 0);
             }
 
             DateTime nowUtc = DateTime.UtcNow;

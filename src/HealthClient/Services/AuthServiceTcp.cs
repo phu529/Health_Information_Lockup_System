@@ -67,6 +67,23 @@ public sealed class AuthServiceTcp : IAuthService
             token);
     }
 
+    public Task<KetQuaXacThuc> GuiOtpAdminAsync(CancellationToken token = default)
+    {
+        return GuiAsync(
+            AuthCommands.AdminOtpSend,
+            new AdminOtpSendPayload(),
+            token);
+    }
+
+    public Task<KetQuaXacThuc> XacThucOtpAdminAsync(
+        string otpCode, CancellationToken token = default)
+    {
+        return GuiAsync(
+            AuthCommands.AdminOtpVerify,
+            new AdminOtpVerifyPayload(otpCode.Trim()),
+            token);
+    }
+
     public async Task DangXuatAsync(CancellationToken token = default)
     {
         try
@@ -84,12 +101,13 @@ public sealed class AuthServiceTcp : IAuthService
     }
 
     private static async Task<KetQuaXacThuc> GuiAsync<TPayload>(
-        string command, TPayload payload, CancellationToken token)
+        string command, TPayload? payload, CancellationToken token)
     {
         try
         {
+            string? serialized = payload is null ? null : ProtocolHelper.SerializeData(payload);
             BaseResponse response = await TcpClientHelper.Shared.SendAsync(
-                command, ProtocolHelper.SerializeData(payload), token);
+                command, serialized, token);
 
             if (response.Command != command)
             {
@@ -124,7 +142,9 @@ public sealed class AuthServiceTcp : IAuthService
 
             if ((command == AuthCommands.ForgotPassword ||
                  command == AuthCommands.VerifyPasswordResetOtp ||
-                 command == AuthCommands.ResetPasswordWithToken) &&
+                 command == AuthCommands.ResetPasswordWithToken ||
+                 command == AuthCommands.AdminOtpSend ||     
+                 command == AuthCommands.AdminOtpVerify) &&
                 (response.Status == ErrorCode.Unauthorized ||
                  response.Status == ErrorCode.BadRequest ||
                  response.Status == ErrorCode.NotFound))
@@ -146,7 +166,8 @@ public sealed class AuthServiceTcp : IAuthService
 
             if (command == AuthCommands.ForgotPassword ||
                 command == AuthCommands.RequestPasswordResetOtp ||
-                command == AuthCommands.ResetPasswordWithToken)
+                command == AuthCommands.ResetPasswordWithToken ||
+                command == AuthCommands.AdminOtpSend)
             {
                 var okMessage = string.IsNullOrWhiteSpace(response.Message)
                     ? "Thao tác thành công."
@@ -175,6 +196,60 @@ public sealed class AuthServiceTcp : IAuthService
                     ThongBao: "Phản hồi thiếu thông tin tài khoản.");
             }
 
+            if (command == AuthCommands.Login)
+            {
+                bool requires2Fa = false;
+                string? maskedEmail2Fa = null;
+                string? vaiTro2Fa = null;
+                string? hoTen2Fa = null;
+                int userId2Fa = 0;
+
+                try
+                {
+                    using JsonDocument doc = JsonDocument.Parse(response.Payload);
+                    JsonElement root = doc.RootElement;
+                    if (ThuLayThuocTinhJson(root, "Requires2Fa", out JsonElement pReq) &&
+                        pReq.ValueKind == JsonValueKind.True)
+                    {
+                        requires2Fa = true;
+                        if (ThuLayThuocTinhJson(root, "MaskedEmail", out JsonElement pMask) &&
+                            pMask.ValueKind == JsonValueKind.String)
+                        {
+                            maskedEmail2Fa = pMask.GetString();
+                        }
+                        if (ThuLayThuocTinhJson(root, "VaiTro", out JsonElement pRole) &&
+                            pRole.ValueKind == JsonValueKind.String)
+                        {
+                            vaiTro2Fa = pRole.GetString();
+                        }
+                        if (ThuLayThuocTinhJson(root, "HoTen", out JsonElement pName) &&
+                            pName.ValueKind == JsonValueKind.String)
+                        {
+                            hoTen2Fa = pName.GetString();
+                        }
+                        if (ThuLayThuocTinhJson(root, "UserId", out JsonElement pId) &&
+                            pId.ValueKind == JsonValueKind.Number)
+                        {
+                            userId2Fa = pId.GetInt32();
+                        }
+                    }
+                }
+                catch
+                {
+                }
+
+                if (requires2Fa)
+                {
+                    return new KetQuaXacThuc(
+                        MaKetQua.CanXacThuc2FaAdmin,
+                        ThongBao: "Vui lòng xác thực 2 bước qua email.",
+                        HoTen: hoTen2Fa,
+                        VaiTro: vaiTro2Fa,
+                        UserId: userId2Fa,
+                        MaskedEmail: maskedEmail2Fa);
+                }
+            }
+
             var result = ProtocolHelper.DeserializeData<AuthSuccessPayload>(response.Payload);
             if (result is null)
             {
@@ -182,27 +257,15 @@ public sealed class AuthServiceTcp : IAuthService
                     ThongBao: "Phản hồi thiếu thông tin tài khoản.");
             }
 
-            bool? needBindEmail = null;
             string? maskedEmail = null;
-            string? pendingAuthToken = null;
             try
             {
                 using JsonDocument doc = JsonDocument.Parse(response.Payload);
                 JsonElement root = doc.RootElement;
-                if (ThuLayThuocTinhJson(root, "NeedBindEmail", out JsonElement pBind) &&
-                    pBind.ValueKind is JsonValueKind.True or JsonValueKind.False)
-                {
-                    needBindEmail = pBind.GetBoolean();
-                }
                 if (ThuLayThuocTinhJson(root, "MaskedEmail", out JsonElement pMask) &&
                     pMask.ValueKind == JsonValueKind.String)
                 {
                     maskedEmail = pMask.GetString();
-                }
-                if (ThuLayThuocTinhJson(root, "PendingAuthToken", out JsonElement pTok) &&
-                    pTok.ValueKind == JsonValueKind.String)
-                {
-                    pendingAuthToken = pTok.GetString();
                 }
             }
             catch
@@ -214,9 +277,7 @@ public sealed class AuthServiceTcp : IAuthService
                 HoTen: result.HoTen,
                 VaiTro: result.VaiTro,
                 UserId: result.UserId,
-                NeedBindEmail: needBindEmail,
-                MaskedEmail: maskedEmail,
-                PendingAuthToken: pendingAuthToken);
+                MaskedEmail: maskedEmail);
         }
         catch (TimeoutException)
         {

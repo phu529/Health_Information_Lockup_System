@@ -9,6 +9,10 @@ public static class AuthCommands
     public const string RequestPasswordResetOtp = "FORGOT_PWD_REQUEST_OTP";
     public const string VerifyPasswordResetOtp = "FORGOT_PWD_VERIFY_OTP";
     public const string ResetPasswordWithToken = "FORGOT_PWD_RESET";
+
+    // Xác thực 2 bước (OTP) cho Admin và Bác sĩ
+    public const string AdminOtpSend = "ADMIN_OTP_SEND";
+    public const string AdminOtpVerify = "ADMIN_OTP_VERIFY";
 }
 
 public sealed record LoginPayload(
@@ -42,6 +46,16 @@ public sealed record VerifyPasswordResetOtpResponsePayload(
 public sealed record ResetPasswordWithTokenPayload(
     string ResetToken,
     string MatKhauMoi);
+
+public sealed record AdminOtpSendPayload();
+
+public sealed record AdminOtpVerifyPayload(
+    string OtpCode);
+
+public sealed record AdminOtpRequiredPayload(
+    bool Requires2Fa = true,
+    string? MaskedEmail = null,
+    string? VaiTro = null);
 
 public sealed record AuthSuccessPayload(
     string HoTen,

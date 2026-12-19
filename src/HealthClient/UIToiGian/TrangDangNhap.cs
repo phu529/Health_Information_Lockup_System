@@ -171,6 +171,34 @@ namespace HealthClient.UIToiGian
 
                 switch (kq.Ma)
                 {
+                    case MaKetQua.CanXacThuc2FaAdmin:
+                        {
+                            bool daXacThuc = HopThoaiXacThuc2LopAdmin.HienXacThucDangNhap(
+                                owner: FindForm(),
+                                username: ten,
+                                vaiTro: kq.VaiTro ?? string.Empty,
+                                ketQua: out var ketQuaOtp,
+                                cheDoCapture: false,
+                                laAdminServer: true,
+                                maskedEmail: kq.MaskedEmail);
+
+                            if (!daXacThuc)
+                            {
+                                _loiChung.Text = "Đã hủy bước xác thực Email OTP.";
+                                return;
+                            }
+
+                            string hoTenThuc = ketQuaOtp?.HoTen ?? kq.HoTen ?? ten;
+                            string vaiTroThuc = ketQuaOtp?.VaiTro ?? kq.VaiTro ?? string.Empty;
+                            int userIdThuc = ketQuaOtp?.UserId ?? kq.UserId;
+
+                            Shell.ChiPhienNay = true;
+                            Shell.GhiNhanMatKhauPhien(matKhau);
+                            Shell.SessionService.ThemAuditLogLocal(ten, "Đăng nhập hệ thống", $"Vai trò: {vaiTroThuc}");
+                            Shell.MoTrangChu(hoTenThuc, ten, vaiTroThuc, userIdThuc, tuCongQuanTri: true);
+                            return;
+                        }
+
                     case MaKetQua.ThanhCong:
                         string vaiTro = kq.VaiTro ?? "User";
                         bool laQuanTri = string.Equals(vaiTro, "SystemAdmin", StringComparison.OrdinalIgnoreCase) ||
@@ -181,8 +209,8 @@ namespace HealthClient.UIToiGian
                             if (!Shell.CheDoCapture)
                             {
                                 if (!HopThoaiXacThuc2LopAdmin.HienXacThucDangNhap(
-                                        FindForm(), ten, vaiTro, Shell.LaCheDoGiaoDienThuan, laAdminServer: true,
-                                        kq.NeedBindEmail, kq.MaskedEmail, kq.PendingAuthToken))
+                                        FindForm(), ten, vaiTro, out _, Shell.LaCheDoGiaoDienThuan, laAdminServer: true,
+                                        kq.MaskedEmail))
                                 {
                                     _ = AppServices.Auth.DangXuatAsync();
                                     _loiChung.Text = "Đã hủy bước xác thực Email OTP.";
