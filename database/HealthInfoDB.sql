@@ -125,7 +125,7 @@ BEGIN TRY
         (N'SearchHistory', N'ThoiGianTim', N'datetime2'),
         (N'AuditLogs', N'AuditLogID', N'bigint'),
         (N'AuditLogs', N'UserID', N'int'),
-        (N'AuditLogs', N'HanhDong', N'varchar'),
+        (N'AuditLogs', N'HanhDong', N'nvarchar'),
         (N'AuditLogs', N'TenBang', N'nvarchar'),
         (N'AuditLogs', N'DoiTuongID', N'nvarchar'),
         (N'AuditLogs', N'ThanhCong', N'bit'),
@@ -314,7 +314,7 @@ BEGIN TRY
         CREATE TABLE dbo.AuditLogs (
         AuditLogID bigint IDENTITY(1,1) NOT NULL PRIMARY KEY,
         UserID int NULL,
-        HanhDong varchar(60) NOT NULL,
+        HanhDong nvarchar(60) NOT NULL,
         TenBang sysname NULL,
         DoiTuongID nvarchar(128) NULL,
         ThanhCong bit NOT NULL,

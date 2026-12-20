@@ -515,6 +515,288 @@ internal sealed class RealtimePushRepository
         return "Khac";
     }
 
+    public async Task<(bool Found, string TieuDe, string DbLoai)> DeleteBroadcastAsync(
+        int thongBaoId, int actorUserId, bool allowAllTypes, string? clientIp, CancellationToken ct = default)
+    {
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+
+        string? tieuDe = null;
+        string? dbLoai = null;
+        using (var sel = conn.CreateCommand())
+        {
+            sel.CommandText = "SELECT TieuDe, LoaiThongBao FROM dbo.ThongBao WHERE ThongBaoID = @Id AND IsActive = 1;";
+            sel.Parameters.Add("@Id", SqlDbType.Int).Value = thongBaoId;
+            await using var r = await sel.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (!await r.ReadAsync(ct).ConfigureAwait(false))
+                return (false, string.Empty, string.Empty);
+
+            tieuDe = r.GetString(0);
+            dbLoai = r.GetString(1);
+        }
+
+        if (!allowAllTypes && string.Equals(dbLoai, "HeThong", StringComparison.OrdinalIgnoreCase))
+            return (false, tieuDe, "FORBIDDEN_MAINTENANCE");
+
+        using (var upd = conn.CreateCommand())
+        {
+            upd.CommandText = "UPDATE dbo.ThongBao SET IsActive = 0 WHERE ThongBaoID = @Id AND IsActive = 1;";
+            upd.Parameters.Add("@Id", SqlDbType.Int).Value = thongBaoId;
+            if (await upd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
+                return (false, string.Empty, string.Empty);
+        }
+
+        await WriteAuditAsync(conn, actorUserId, "BROADCAST_DELETE", "ThongBao", thongBaoId.ToString(),
+            $"Gỡ thông báo toàn hệ thống #{thongBaoId}: {tieuDe}", clientIp, ct).ConfigureAwait(false);
+
+        return (true, tieuDe, dbLoai);
+    }
+
+    public async Task<List<SupportTicketWireItem>> ListSupportTicketsAsync(
+        int userId, bool isStaff, CancellationToken ct = default)
+    {
+        var list = new List<SupportTicketWireItem>();
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = isStaff
+            ? """
+              SELECT TOP 100
+                     b.BaoLoiID, ISNULL(u.TenDangNhap, N'user'), ISNULL(b.DoiTuongLienQuan, b.TieuDe),
+                     b.MoTa, ISNULL(b.TenTep, N''), ISNULL(b.TongByte, 0), b.NgayTao,
+                     b.TrangThai, b.DuongDanTep, b.GhiChuXuLy, b.NgayCapNhat
+              FROM dbo.BaoLoi b
+              LEFT JOIN dbo.Users u ON u.UserID = b.UserID
+              ORDER BY b.NgayTao DESC, b.BaoLoiID DESC;
+              """
+            : """
+              SELECT TOP 100
+                     b.BaoLoiID, ISNULL(u.TenDangNhap, N'user'), ISNULL(b.DoiTuongLienQuan, b.TieuDe),
+                     b.MoTa, ISNULL(b.TenTep, N''), ISNULL(b.TongByte, 0), b.NgayTao,
+                     b.TrangThai, b.DuongDanTep, b.GhiChuXuLy, b.NgayCapNhat
+              FROM dbo.BaoLoi b
+              LEFT JOIN dbo.Users u ON u.UserID = b.UserID
+              WHERE b.UserID = @UserID
+              ORDER BY b.NgayTao DESC, b.BaoLoiID DESC;
+              """;
+        if (!isStaff)
+            cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            long tongByte = r.GetInt64(5);
+            string trangThai = r.GetString(7);
+            bool daSua = string.Equals(trangThai, "Đã khắc phục", StringComparison.OrdinalIgnoreCase);
+
+            list.Add(new SupportTicketWireItem(
+                Id: r.GetInt64(0),
+                NguoiGui: r.GetString(1),
+                PhanLoai: r.GetString(2),
+                MoTa: r.GetString(3),
+                TenTep: r.GetString(4),
+                KichThuocText: FormatFileSize(tongByte),
+                ThoiGian: DateTime.SpecifyKind(r.GetDateTime(6), DateTimeKind.Utc),
+                DaSua: daSua,
+                DuongDanTep: r.IsDBNull(8) ? null : r.GetString(8),
+                PhanHoiAdmin: r.IsDBNull(9) ? null : r.GetString(9),
+                ThoiGianPhanHoi: r.IsDBNull(10) ? null : DateTime.SpecifyKind(r.GetDateTime(10), DateTimeKind.Utc)));
+        }
+        return list;
+    }
+
+    public async Task<(SupportTicketWireItem? Ticket, int? OwnerUserId, string? OwnerUsername)> UpdateSupportTicketAsync(
+        long ticketId, int actorUserId, bool? daSua, string? phanHoiAdmin, string? clientIp, CancellationToken ct = default)
+    {
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+
+        string newStatus = daSua == true ? "Đã khắc phục" : "Đang xử lý";
+        string? note = string.IsNullOrWhiteSpace(phanHoiAdmin) ? null : phanHoiAdmin.Trim();
+        if (note is { Length: > 1000 }) note = note[..1000];
+
+        using (var upd = conn.CreateCommand())
+        {
+            upd.CommandText = """
+                UPDATE dbo.BaoLoi
+                SET TrangThai = CASE WHEN @DaSua IS NULL THEN TrangThai ELSE @TrangThai END,
+                    GhiChuXuLy = COALESCE(@PhanHoi, GhiChuXuLy),
+                    NguoiXuLyID = @AdminID,
+                    NgayCapNhat = SYSUTCDATETIME()
+                WHERE BaoLoiID = @TicketID;
+                """;
+            upd.Parameters.Add("@TicketID", SqlDbType.Int).Value = (int)ticketId;
+            upd.Parameters.Add("@DaSua", SqlDbType.Bit).Value = (object?)daSua ?? DBNull.Value;
+            upd.Parameters.Add("@TrangThai", SqlDbType.NVarChar, 30).Value = newStatus;
+            upd.Parameters.Add("@PhanHoi", SqlDbType.NVarChar, 1000).Value = (object?)note ?? DBNull.Value;
+            upd.Parameters.Add("@AdminID", SqlDbType.Int).Value = actorUserId;
+
+            if (await upd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
+                return (null, null, null);
+        }
+
+        await WriteAuditAsync(conn, actorUserId, "SUPPORT_UPDATE", "BaoLoi", ticketId.ToString(),
+            $"Cập nhật báo lỗi #{ticketId} ({newStatus}): {note}", clientIp, ct).ConfigureAwait(false);
+
+        using var sel = conn.CreateCommand();
+        sel.CommandText = """
+            SELECT b.BaoLoiID, b.UserID, ISNULL(u.TenDangNhap, N'user'), ISNULL(b.DoiTuongLienQuan, b.TieuDe),
+                   b.MoTa, ISNULL(b.TenTep, N''), ISNULL(b.TongByte, 0), b.NgayTao,
+                   b.TrangThai, b.DuongDanTep, b.GhiChuXuLy, b.NgayCapNhat
+            FROM dbo.BaoLoi b
+            LEFT JOIN dbo.Users u ON u.UserID = b.UserID
+            WHERE b.BaoLoiID = @TicketID;
+            """;
+        sel.Parameters.Add("@TicketID", SqlDbType.Int).Value = (int)ticketId;
+
+        await using var r = await sel.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await r.ReadAsync(ct).ConfigureAwait(false))
+            return (null, null, null);
+
+        int? ownerId = r.IsDBNull(1) ? null : r.GetInt32(1);
+        string ownerName = r.GetString(2);
+        long tongByte = r.GetInt64(6);
+        bool done = string.Equals(r.GetString(8), "Đã khắc phục", StringComparison.OrdinalIgnoreCase);
+
+        var item = new SupportTicketWireItem(
+            Id: r.GetInt64(0),
+            NguoiGui: ownerName,
+            PhanLoai: r.GetString(3),
+            MoTa: r.GetString(4),
+            TenTep: r.GetString(5),
+            KichThuocText: FormatFileSize(tongByte),
+            ThoiGian: DateTime.SpecifyKind(r.GetDateTime(7), DateTimeKind.Utc),
+            DaSua: done,
+            DuongDanTep: r.IsDBNull(9) ? null : r.GetString(9),
+            PhanHoiAdmin: r.IsDBNull(10) ? null : r.GetString(10),
+            ThoiGianPhanHoi: r.IsDBNull(11) ? null : DateTime.SpecifyKind(r.GetDateTime(11), DateTimeKind.Utc));
+
+        return (item, ownerId, ownerName);
+    }
+
+    public async Task<(bool Found, bool Allowed, string? TenFile, string? StoredFileKey)> GetSupportAttachmentMetaAsync(
+        long ticketId, int requesterId, bool isStaff, CancellationToken ct = default)
+    {
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT UserID, TenTep, DuongDanTep FROM dbo.BaoLoi WHERE BaoLoiID = @TicketID;";
+        cmd.Parameters.Add("@TicketID", SqlDbType.Int).Value = (int)ticketId;
+
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await r.ReadAsync(ct).ConfigureAwait(false))
+            return (false, false, null, null);
+
+        int? ownerId = r.IsDBNull(0) ? null : r.GetInt32(0);
+        if (!isStaff && ownerId != requesterId)
+            return (true, false, null, null);
+
+        return (true, true, r.IsDBNull(1) ? null : r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2));
+    }
+
+    public async Task<List<PersonalNoticeWireItem>> ListPersonalNoticesAsync(int userId, CancellationToken ct = default)
+    {
+        var list = new List<PersonalNoticeWireItem>();
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT TOP 50 ThongBaoID, LoaiThongBao, TieuDe, NoiDung, NgayTao
+                FROM dbo.ThongBao
+                WHERE IsActive = 1 AND TargetUserID = @UserID
+                ORDER BY NgayTao DESC, ThongBaoID DESC;
+                """;
+            cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+
+            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await r.ReadAsync(ct).ConfigureAwait(false))
+            {
+                string loai = r.GetString(1) switch
+                {
+                    "NhacNho" => "LichNhacMoi",
+                    "CanhBao" => "BaoMatThietBi",
+                    "BaiViet" => "TinNhanTuVan",
+                    _ => "HoSoSucKhoe"
+                };
+
+                list.Add(new PersonalNoticeWireItem(
+                    Id: $"tb-{r.GetInt32(0)}",
+                    Loai: loai,
+                    TieuDe: r.GetString(2),
+                    NoiDung: r.GetString(3),
+                    TenBacSi: null,
+                    ThoiGian: DateTime.SpecifyKind(r.GetDateTime(4), DateTimeKind.Utc),
+                    ReminderId: null,
+                    MaHanhDong: null));
+            }
+        }
+
+        using (var sCmd = conn.CreateCommand())
+        {
+            sCmd.CommandText = """
+                SELECT TOP 30 BaoLoiID, ISNULL(DoiTuongLienQuan, TieuDe), GhiChuXuLy, ISNULL(NgayCapNhat, NgayTao)
+                FROM dbo.BaoLoi
+                WHERE UserID = @UserID AND GhiChuXuLy IS NOT NULL AND LTRIM(RTRIM(GhiChuXuLy)) <> N''
+                ORDER BY ISNULL(NgayCapNhat, NgayTao) DESC, BaoLoiID DESC;
+                """;
+            sCmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+
+            await using var r = await sCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await r.ReadAsync(ct).ConfigureAwait(false))
+            {
+                long tid = r.GetInt32(0);
+                list.Add(new PersonalNoticeWireItem(
+                    Id: $"pn-supp-rep-{tid}",
+                    Loai: "BaoLoiHoTro",
+                    TieuDe: $"Phản hồi hỗ trợ #{tid} ({r.GetString(1)})",
+                    NoiDung: r.GetString(2),
+                    TenBacSi: null,
+                    ThoiGian: DateTime.SpecifyKind(r.GetDateTime(3), DateTimeKind.Utc),
+                    ReminderId: null,
+                    MaHanhDong: "MO_HO_TRO"));
+            }
+        }
+
+        return list.OrderByDescending(x => x.ThoiGian).ToList();
+    }
+
+    private static string FormatFileSize(long tongByte) => tongByte <= 0
+        ? "0 B"
+        : (tongByte >= 1024 * 1024
+            ? $"{tongByte / (1024.0 * 1024.0):0.##} MB"
+            : $"{Math.Max(1, tongByte / 1024.0):0.#} KB");
+
+    private static async Task WriteAuditAsync(
+        SqlConnection conn,
+        int userId,
+        string action,
+        string tableName,
+        string targetId,
+        string? detail,
+        string? clientIp,
+        CancellationToken ct)
+    {
+        string? safeIp = string.IsNullOrWhiteSpace(clientIp) ? null : (clientIp.Length > 45 ? clientIp[..45] : clientIp.Trim());
+        string? safeDetail = string.IsNullOrWhiteSpace(detail) ? null : (detail.Length > 2000 ? detail[..2000] : detail.Trim());
+
+        using var auditCmd = conn.CreateCommand();
+        auditCmd.CommandText = """
+            INSERT INTO dbo.AuditLogs (UserID, HanhDong, TenBang, DoiTuongID, ThanhCong, ChiTiet, ClientIP)
+            VALUES (@UserID, @HanhDong, @TenBang, @DoiTuongID, 1, @ChiTiet, @IP);
+            """;
+        auditCmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+        auditCmd.Parameters.Add("@HanhDong", SqlDbType.NVarChar, 60).Value = action.Length > 60 ? action[..60] : action;
+        auditCmd.Parameters.Add("@TenBang", SqlDbType.NVarChar, 128).Value = tableName;
+        auditCmd.Parameters.Add("@DoiTuongID", SqlDbType.NVarChar, 128).Value = targetId;
+        auditCmd.Parameters.Add("@ChiTiet", SqlDbType.NVarChar, 2000).Value = (object?)safeDetail ?? DBNull.Value;
+        auditCmd.Parameters.Add("@IP", SqlDbType.VarChar, 45).Value = (object?)safeIp ?? DBNull.Value;
+        await auditCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
     internal sealed record EmergencyContactDto(
         int UserId,
         string TenDangNhap,
@@ -542,4 +824,27 @@ internal sealed class RealtimePushRepository
         bool DaXuLy,
         string? PhanHoiAdmin,
         DateTime? ThoiGianPhanHoi);
+
+    internal sealed record SupportTicketWireItem(
+        long Id,
+        string NguoiGui,
+        string PhanLoai,
+        string MoTa,
+        string TenTep,
+        string KichThuocText,
+        DateTime ThoiGian,
+        bool DaSua,
+        string? DuongDanTep,
+        string? PhanHoiAdmin,
+        DateTime? ThoiGianPhanHoi);
+
+    internal sealed record PersonalNoticeWireItem(
+        string Id,
+        string Loai,
+        string TieuDe,
+        string NoiDung,
+        string? TenBacSi,
+        DateTime ThoiGian,
+        long? ReminderId,
+        string? MaHanhDong);
 }

@@ -67,7 +67,7 @@ internal sealed class DatabaseHelper
         await conn.OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = new SqlCommand(sql, conn);
         cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId.HasValue && userId.Value > 0 ? userId.Value : DBNull.Value;
-        cmd.Parameters.Add("@HanhDong", SqlDbType.VarChar, 60).Value = safeAction;
+        cmd.Parameters.Add("@HanhDong", SqlDbType.NVarChar, 60).Value = safeAction;
         cmd.Parameters.Add("@TenBang", SqlDbType.NVarChar, 128).Value = (object?)safeTable ?? DBNull.Value;
         cmd.Parameters.Add("@DoiTuongID", SqlDbType.NVarChar, 128).Value = (object?)safeTarget ?? DBNull.Value;
         cmd.Parameters.Add("@ThanhCong", SqlDbType.Bit).Value = success;

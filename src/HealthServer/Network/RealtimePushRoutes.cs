@@ -32,6 +32,15 @@ internal static class RealtimePushRoutes
     public const string EmergencyContactViewCommand = "EMERGENCY_CONTACT_VIEW";
     public const string EmergencyListCommand = "EMERGENCY_LIST";
     public const string EmergencyUpdateCommand = "EMERGENCY_UPDATE";
+    public const string BroadcastDeleteCommand = "BROADCAST_DELETE";
+    public const string BroadcastDeletedPushCommand = "BROADCAST_DELETED_PUSH";
+    public const string SupportListCommand = "SUPPORT_LIST";
+    public const string SupportUpdateCommand = "SUPPORT_UPDATE";
+    public const string SupportAttachmentGetCommand = "SUPPORT_ATTACHMENT_GET";
+    public const string SupportPushCommand = "SUPPORT_PUSH";
+    public const string SupportUpdatePushCommand = "SUPPORT_UPDATE_PUSH";
+    public const string PersonalNoticeListCommand = "PERSONAL_NOTICE_LIST";
+    public const string PersonalNoticePushCommand = "PERSONAL_NOTICE_PUSH";
 
     private sealed record EmergencyContactViewRequest(int TargetUserId = 0);
 
@@ -41,6 +50,15 @@ internal static class RealtimePushRoutes
         string? TargetUsername = null,
         bool? DaXuLy = null,
         string? PhanHoiAdmin = null);
+
+    private sealed record BroadcastDeleteRequest(long ThongBaoId);
+
+    private sealed record SupportUpdateRequest(
+        long TicketId,
+        bool? DaSua = null,
+        string? PhanHoiAdmin = null);
+
+    private sealed record SupportAttachmentRequest(long TicketId, int ChunkIndex = 0);
 
     public static void Register(
         RequestRouter router,
@@ -54,10 +72,15 @@ internal static class RealtimePushRoutes
         router.Register(EmergencyUpdateCommand, (s, r, t) => EmergencyUpdateAsync(s, r, repository, dbHelper, t));
         router.Register(LookupCommands.BroadcastSend, (s, r, t) => BroadcastSendAsync(s, r, repository, tcpServer, t));
         router.Register(LookupCommands.BroadcastList, (s, r, t) => BroadcastListAsync(r, repository, t));
+        router.Register(BroadcastDeleteCommand, (s, r, t) => BroadcastDeleteAsync(s, r, repository, tcpServer, t));
+        router.Register(SupportListCommand, (s, r, t) => SupportListAsync(s, r, repository, t));
+        router.Register(SupportUpdateCommand, (s, r, t) => SupportUpdateAsync(s, r, repository, tcpServer, t));
+        router.Register(SupportAttachmentGetCommand, (s, r, t) => SupportAttachmentGetAsync(s, r, repository, t));
+        router.Register(PersonalNoticeListCommand, (s, r, t) => PersonalNoticeListAsync(s, r, repository, t));
         router.Register(RealtimeCommands.FaqList, (s, r, t) => FaqListAsync(r, repository, t));
         router.Register(RealtimeCommands.UploadBegin, (s, r, t) => UploadBeginAsync(s, r));
         router.Register(RealtimeCommands.UploadChunk, (s, r, t) => UploadChunkAsync(s, r));
-        router.Register(RealtimeCommands.UploadEnd, (s, r, t) => UploadEndAsync(s, r, repository, t));
+        router.Register(RealtimeCommands.UploadEnd, (s, r, t) => UploadEndAsync(s, r, repository, tcpServer, t));
     }
 
     public static async Task DeliverUnreadBroadcastsAsync(
@@ -337,6 +360,214 @@ internal static class RealtimePushRoutes
             ProtocolHelper.SerializeData(items));
     }
 
+    private static async Task<BaseResponse> BroadcastDeleteAsync(
+        ClientSession session,
+        BaseRequest request,
+        RealtimePushRepository repository,
+        TcpServer tcpServer,
+        CancellationToken ct)
+    {
+        if (session.UserId is not int userId)
+            return ChuaDangNhap(request.Command);
+
+        bool isSystemAdmin = string.Equals(session.Role, UserRoles.SystemAdmin, StringComparison.OrdinalIgnoreCase);
+        bool isContentAdmin = string.Equals(session.Role, UserRoles.ContentAdmin, StringComparison.OrdinalIgnoreCase);
+        if (!isSystemAdmin && !isContentAdmin)
+            return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Bạn không có quyền gỡ thông báo toàn hệ thống.");
+
+        if (string.IsNullOrWhiteSpace(request.Payload))
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Thiếu thông tin BROADCAST_DELETE.");
+
+        BroadcastDeleteRequest? dto = null;
+        try { dto = ProtocolHelper.DeserializeData<BroadcastDeleteRequest>(request.Payload); } catch { }
+        if (dto is null || dto.ThongBaoId <= 0 || dto.ThongBaoId > int.MaxValue)
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Mã thông báo cần gỡ không hợp lệ.");
+
+        int id = (int)dto.ThongBaoId;
+        var (ok, tieuDe, dbLoai) = await repository
+            .DeleteBroadcastAsync(id, userId, isSystemAdmin, session.DiaChiClient?.ToString(), ct)
+            .ConfigureAwait(false);
+
+        if (!ok)
+        {
+            if (string.Equals(dbLoai, "FORBIDDEN_MAINTENANCE", StringComparison.Ordinal))
+                return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Chỉ Quản trị hệ thống mới được gỡ thông báo bảo trì.");
+            return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy thông báo cần gỡ trên máy chủ.");
+        }
+
+        var pushFrame = RequestRouter.Reply(
+            BroadcastDeletedPushCommand,
+            ErrorCode.Success,
+            "Thông báo đã bị gỡ khỏi hệ thống.",
+            ProtocolHelper.SerializeData(new { ThongBaoId = id, Id = $"srv-{id}", TieuDe = tieuDe }),
+            requestId: string.Empty);
+
+        await tcpServer
+            .DayTinTatCaDaDangNhapAsync(ProtocolHelper.SerializeData(pushFrame), allowDropOldest: false, ct)
+            .ConfigureAwait(false);
+
+        return RequestRouter.Reply(request.Command, ErrorCode.Success, "Đã gỡ thông báo khỏi toàn hệ thống.");
+    }
+
+    private static async Task<BaseResponse> SupportListAsync(
+        ClientSession session,
+        BaseRequest request,
+        RealtimePushRepository repository,
+        CancellationToken ct)
+    {
+        if (session.UserId is not int userId)
+            return ChuaDangNhap(request.Command);
+
+        bool isStaff = UserRoles.CanManageContent(session.Role);
+        var items = await repository.ListSupportTicketsAsync(userId, isStaff, ct).ConfigureAwait(false);
+        return RequestRouter.Reply(
+            request.Command,
+            ErrorCode.Success,
+            "Lấy danh sách phản ánh / báo lỗi thành công.",
+            ProtocolHelper.SerializeData(items));
+    }
+
+    private static async Task<BaseResponse> SupportUpdateAsync(
+        ClientSession session,
+        BaseRequest request,
+        RealtimePushRepository repository,
+        TcpServer tcpServer,
+        CancellationToken ct)
+    {
+        if (session.UserId is not int adminId)
+            return ChuaDangNhap(request.Command);
+
+        if (!UserRoles.CanManageContent(session.Role))
+            return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Chỉ quản trị viên hoặc bác sĩ mới được cập nhật xử lý báo lỗi.");
+
+        if (string.IsNullOrWhiteSpace(request.Payload))
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Thiếu thông tin SUPPORT_UPDATE.");
+
+        SupportUpdateRequest? dto = null;
+        try { dto = ProtocolHelper.DeserializeData<SupportUpdateRequest>(request.Payload); } catch { }
+        if (dto is null || dto.TicketId <= 0 || dto.TicketId > int.MaxValue)
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Mã báo lỗi không hợp lệ.");
+
+        var (ticket, ownerId, ownerUsername) = await repository
+            .UpdateSupportTicketAsync(dto.TicketId, adminId, dto.DaSua, dto.PhanHoiAdmin, session.DiaChiClient?.ToString(), ct)
+            .ConfigureAwait(false);
+
+        if (ticket is null)
+            return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy phiếu báo lỗi cần cập nhật.");
+
+        var pushTicketFrame = RequestRouter.Reply(
+            SupportUpdatePushCommand,
+            ErrorCode.Success,
+            "Cập nhật phiếu báo lỗi.",
+            ProtocolHelper.SerializeData(ticket),
+            requestId: string.Empty);
+        string ticketJson = ProtocolHelper.SerializeData(pushTicketFrame);
+        await tcpServer.DayTinTheoVaiTroAsync(ticketJson, allowDropOldest: false, ct, UserRoles.SystemAdmin, UserRoles.ContentAdmin).ConfigureAwait(false);
+
+        if (ownerId is int uid && uid > 0)
+        {
+            await tcpServer.DayTinChoUserAsync(uid, ticketJson, allowDropOldest: false, ct).ConfigureAwait(false);
+
+            if (!string.IsNullOrWhiteSpace(dto.PhanHoiAdmin) && !string.IsNullOrWhiteSpace(ownerUsername))
+            {
+                var noticeFrame = RequestRouter.Reply(
+                    PersonalNoticePushCommand,
+                    ErrorCode.Success,
+                    "Phản hồi báo lỗi từ quản trị viên.",
+                    ProtocolHelper.SerializeData(new
+                    {
+                        TargetUsername = ownerUsername,
+                        Loai = "BaoLoiHoTro",
+                        TieuDe = $"Phản hồi báo lỗi #{ticket.Id}",
+                        NoiDung = dto.PhanHoiAdmin.Trim(),
+                        ThoiGian = DateTime.UtcNow,
+                        MaHanhDong = "MO_HO_TRO"
+                    }),
+                    requestId: string.Empty);
+                await tcpServer.DayTinChoUserAsync(uid, ProtocolHelper.SerializeData(noticeFrame), allowDropOldest: false, ct).ConfigureAwait(false);
+            }
+        }
+
+        return RequestRouter.Reply(
+            request.Command,
+            ErrorCode.Success,
+            "Đã cập nhật trạng thái xử lý báo lỗi.",
+            ProtocolHelper.SerializeData(ticket));
+    }
+
+    private static async Task<BaseResponse> SupportAttachmentGetAsync(
+        ClientSession session,
+        BaseRequest request,
+        RealtimePushRepository repository,
+        CancellationToken ct)
+    {
+        if (session.UserId is not int userId)
+            return ChuaDangNhap(request.Command);
+
+        if (string.IsNullOrWhiteSpace(request.Payload))
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Thiếu thông tin SUPPORT_ATTACHMENT_GET.");
+
+        SupportAttachmentRequest? dto = null;
+        try { dto = ProtocolHelper.DeserializeData<SupportAttachmentRequest>(request.Payload); } catch { }
+        if (dto is null || dto.TicketId <= 0 || dto.TicketId > int.MaxValue || dto.ChunkIndex < 0)
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Tham số tải tệp đính kèm không hợp lệ.");
+
+        bool isStaff = UserRoles.CanManageContent(session.Role);
+        var (found, allowed, tenFile, storedKey) = await repository
+            .GetSupportAttachmentMetaAsync(dto.TicketId, userId, isStaff, ct)
+            .ConfigureAwait(false);
+
+        if (!found)
+            return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy phiếu báo lỗi.");
+        if (!allowed)
+            return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Bạn không có quyền tải tệp đính kèm của phiếu này.");
+        if (string.IsNullOrWhiteSpace(storedKey))
+            return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Phiếu này không có tệp đính kèm trên máy chủ.");
+
+        string safeStored = Path.GetFileName(storedKey);
+        string reportsDir = Path.Combine(AppContext.BaseDirectory, "Uploads", "Reports");
+        string fullPath = Path.Combine(reportsDir, safeStored);
+        if (!File.Exists(fullPath))
+            return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Tệp đính kèm không còn tồn tại trên máy chủ.");
+
+        byte[] allBytes = await File.ReadAllBytesAsync(fullPath, ct).ConfigureAwait(false);
+        int totalChunks = Math.Max(1, (int)Math.Ceiling(allBytes.Length / (double)MaxRawChunkBytes));
+        if (dto.ChunkIndex >= totalChunks)
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Chỉ số khối tệp vượt quá tổng số khối.");
+
+        int offset = dto.ChunkIndex * MaxRawChunkBytes;
+        int len = Math.Min(MaxRawChunkBytes, allBytes.Length - offset);
+        string b64 = len > 0 ? Convert.ToBase64String(allBytes, offset, len) : string.Empty;
+
+        return RequestRouter.Reply(
+            request.Command,
+            ErrorCode.Success,
+            "Đã tải khối tệp đính kèm.",
+            ProtocolHelper.SerializeData(new
+            {
+                FileName = string.IsNullOrWhiteSpace(tenFile) ? safeStored : tenFile,
+                TotalChunks = totalChunks,
+                DataBase64 = b64
+            }));
+    }
+
+    private static async Task<BaseResponse> PersonalNoticeListAsync(
+        ClientSession session,
+        BaseRequest request,
+        RealtimePushRepository repository,
+        CancellationToken ct)
+    {
+        if (session.UserId is not int userId)
+            return ChuaDangNhap(request.Command);
+
+        var items = await repository.ListPersonalNoticesAsync(userId, ct).ConfigureAwait(false);
+        return RequestRouter.Reply(
+            request.Command,
+            ErrorCode.Success,
+            "Lấy danh sách thông báo cá nhân thành công.",
+            ProtocolHelper.SerializeData(items));
+    }
+
     private static async Task<BaseResponse> FaqListAsync(
         BaseRequest request,
         RealtimePushRepository repository,
@@ -455,6 +686,7 @@ internal static class RealtimePushRoutes
         ClientSession session,
         BaseRequest request,
         RealtimePushRepository repository,
+        TcpServer tcpServer,
         CancellationToken ct)
     {
         if (session.UserId is not int userId)
@@ -509,11 +741,34 @@ internal static class RealtimePushRoutes
             .SaveBaoLoiAsync(userId, state.PhanLoai, state.MoTa, state.TenFile, state.TongByte, storedFileKey, ct)
             .ConfigureAwait(false);
 
+        var wireTicket = new RealtimePushRepository.SupportTicketWireItem(
+            Id: ticket.Id,
+            NguoiGui: ticket.NguoiGui,
+            PhanLoai: ticket.PhanLoai,
+            MoTa: ticket.MoTa,
+            TenTep: ticket.TenTep ?? string.Empty,
+            KichThuocText: ticket.KichThuoc,
+            ThoiGian: DateTime.SpecifyKind(ticket.ThoiGianGui, DateTimeKind.Utc),
+            DaSua: false,
+            DuongDanTep: ticket.DuongDanTep,
+            PhanHoiAdmin: null,
+            ThoiGianPhanHoi: null);
+
+        var pushFrame = RequestRouter.Reply(
+            SupportPushCommand,
+            ErrorCode.Success,
+            "Báo lỗi / góp ý mới.",
+            ProtocolHelper.SerializeData(wireTicket),
+            requestId: string.Empty);
+        await tcpServer
+            .DayTinTheoVaiTroAsync(ProtocolHelper.SerializeData(pushFrame), allowDropOldest: false, ct, UserRoles.SystemAdmin)
+            .ConfigureAwait(false);
+
         return RequestRouter.Reply(
             request.Command,
             ErrorCode.Success,
             "Đã tiếp nhận báo lỗi / góp ý thành công.",
-            ProtocolHelper.SerializeData(ticket));
+            ProtocolHelper.SerializeData(wireTicket));
     }
 
     private static void SweepExpiredUploads()

@@ -1,35 +1,36 @@
-﻿using HealthServer.Network;
+﻿using System.Text.Json;
+using HealthServer.Network;
 using HealthShared;
 
 namespace HealthServer;
 
 internal static class AdminContentRoutes
 {
-    // Hàm đăng ký toàn bộ các lệnh ADMIN_CRUD_* vào RequestRouter lúc Server khởi động
-    public static void Register(RequestRouter router, AdminContentRepository repo)
+    public const string GenericCreateCommand = "ADMIN_CRUD_CREATE";
+    public const string GenericUpdateCommand = "ADMIN_CRUD_UPDATE";
+    public const string GenericDeleteCommand = "ADMIN_CRUD_DELETE";
+    public const string CatalogExtrasGetCommand = "CATALOG_EXTRAS_GET";
+    public const string CatalogUpdatedPushCommand = "CATALOG_UPDATED_PUSH";
+
+    public static void Register(
+        RequestRouter router,
+        AdminContentRepository repo,
+        TcpServer? tcpServer = null,
+        RealtimePushRepository? pushRepository = null)
     {
-        // Mảng khai báo 5 loại thực thể y tế được phép quản trị
         string[] entities = ["BENH", "TRIEUCHUNG", "THUOC", "BACSI", "FAQ"];
 
-        // Duyệt qua từng loại thực thể để tự động đăng ký đủ 4 lệnh CRUD
         foreach (string entity in entities)
         {
             string capturedEntity = entity;
 
-            // Đăng ký lệnh XEM DANH SÁCH (ví dụ: ADMIN_CRUD_BENH_LIST)
             router.Register($"ADMIN_CRUD_{capturedEntity}_LIST", (session, req, _) =>
-
-                // Bọc qua lớp kiểm tra đăng nhập và phân quyền trước khi thực thi
                 ExecuteWithRbacAsync(req, session, async (_, _) =>
                 {
-                    // Gọi Repository lấy toàn bộ danh sách bản ghi của thực thể tương ứng từ SQL Server
                     var items = await repo.ListAsync(capturedEntity);
-
-                    // Chuyển danh sách thành chuỗi JSON và trả về phản hồi thành công (Success)
                     return Ok(req.Command, "Tải danh sách thành công.", ProtocolHelper.SerializeData(items));
                 }));
 
-            //Đăng ký lệnh THÊM MỚI
             router.Register($"ADMIN_CRUD_{capturedEntity}_CREATE", (session, req, _) =>
                 ExecuteWithRbacAsync(req, session, async (userId, ip) =>
                 {
@@ -38,10 +39,10 @@ internal static class AdminContentRoutes
                         return Fail(req.Command, ErrorCode.BadRequest, "Tên đối tượng không được để trống.");
 
                     int newId = await repo.CreateAsync(capturedEntity, dto, userId, ip);
-                    return Ok(req.Command, "Thêm mới thành công.", ProtocolHelper.SerializeData(new { Id = newId }));
+                    await PushCatalogUpdatedAsync(tcpServer).ConfigureAwait(false);
+                    return Ok(req.Command, "Thêm mới thành công.", ProtocolHelper.SerializeData(new { Id = newId, RecordId = newId }));
                 }));
 
-            //Đăng ký lệnh CẬP NHẬT
             router.Register($"ADMIN_CRUD_{capturedEntity}_UPDATE", (session, req, _) =>
                 ExecuteWithRbacAsync(req, session, async (userId, ip) =>
                 {
@@ -50,12 +51,13 @@ internal static class AdminContentRoutes
                         return Fail(req.Command, ErrorCode.BadRequest, "Thiếu ID hoặc tên cần cập nhật.");
 
                     bool updated = await repo.UpdateAsync(capturedEntity, dto, userId, ip);
-                    return updated
-                        ? Ok(req.Command, "Cập nhật thành công.")
-                        : Fail(req.Command, ErrorCode.NotFound, "Không tìm thấy bản ghi cần cập nhật.");
+                    if (!updated)
+                        return Fail(req.Command, ErrorCode.NotFound, "Không tìm thấy bản ghi cần cập nhật.");
+
+                    await PushCatalogUpdatedAsync(tcpServer).ConfigureAwait(false);
+                    return Ok(req.Command, "Cập nhật thành công.");
                 }));
 
-            //Đăng ký lệnh XÓA
             router.Register($"ADMIN_CRUD_{capturedEntity}_DELETE", (session, req, _) =>
                 ExecuteWithRbacAsync(req, session, async (userId, ip) =>
                 {
@@ -64,33 +66,199 @@ internal static class AdminContentRoutes
                         return Fail(req.Command, ErrorCode.BadRequest, "ID cần xóa không hợp lệ.");
 
                     bool deleted = await repo.DeleteAsync(capturedEntity, dto.Id.Value, userId, ip);
-                    return deleted
-                        ? Ok(req.Command, "Xóa thành công.")
-                        : Fail(req.Command, ErrorCode.NotFound, "Không tìm thấy bản ghi cần xóa.");
+                    if (!deleted)
+                        return Fail(req.Command, ErrorCode.NotFound, "Không tìm thấy bản ghi cần xóa.");
+
+                    await PushCatalogUpdatedAsync(tcpServer).ConfigureAwait(false);
+                    return Ok(req.Command, "Xóa thành công.");
                 }));
+        }
+
+        // Lệnh tổng hợp cho giao diện Quản trị nội dung Client (Benh, TrieuChung, Thuoc, BacSi, FAQ)
+        router.Register(GenericCreateCommand, (session, req, ct) =>
+            ExecuteWithRbacAsync(req, session, (userId, ip) =>
+                HandleGenericUpsertAsync(req, repo, tcpServer, pushRepository, isCreate: true, userId, ip, ct)));
+
+        router.Register(GenericUpdateCommand, (session, req, ct) =>
+            ExecuteWithRbacAsync(req, session, (userId, ip) =>
+                HandleGenericUpsertAsync(req, repo, tcpServer, pushRepository, isCreate: false, userId, ip, ct)));
+
+        router.Register(GenericDeleteCommand, (session, req, ct) =>
+            ExecuteWithRbacAsync(req, session, (userId, ip) =>
+                HandleGenericDeleteAsync(req, repo, tcpServer, userId, ip, ct)));
+
+        // Đồng bộ danh mục tra cứu & nội dung mở rộng từ SQL Server
+        router.Register(LookupCommands.CatalogGet, async (_, req, ct) =>
+        {
+            var payload = await repo.GetCatalogAsync(ct).ConfigureAwait(false);
+            return Ok(req.Command, "Lấy danh mục tra cứu thành công.", ProtocolHelper.SerializeData(payload));
+        });
+
+        router.Register(CatalogExtrasGetCommand, async (_, req, ct) =>
+        {
+            string section = "DoctorsAndFaqs";
+            if (!string.IsNullOrWhiteSpace(req.Payload))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(req.Payload);
+                    if (doc.RootElement.TryGetProperty("Section", out var pSec) && pSec.ValueKind == JsonValueKind.String)
+                        section = pSec.GetString() ?? section;
+                }
+                catch
+                {
+                }
+            }
+
+            string payload = await repo.GetCatalogExtrasJsonAsync(section, ct).ConfigureAwait(false);
+            return Ok(req.Command, "Lấy dữ liệu mở rộng thành công.", payload);
+        });
+    }
+
+    private static async Task<BaseResponse> HandleGenericUpsertAsync(
+        BaseRequest req,
+        AdminContentRepository repo,
+        TcpServer? tcpServer,
+        RealtimePushRepository? pushRepository,
+        bool isCreate,
+        int userId,
+        string? ip,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(req.Payload))
+            return Fail(req.Command, ErrorCode.BadRequest, "Thiếu dữ liệu quản trị nội dung.");
+
+        try
+        {
+            using var doc = JsonDocument.Parse(req.Payload);
+            var root = doc.RootElement;
+            string? rawType = root.TryGetProperty("DoiTuong", out var pDt) ? pDt.GetString() : null;
+            string? entityType = AdminContentRepository.NormalizeEntityType(rawType);
+            if (entityType is null)
+                return Fail(req.Command, ErrorCode.BadRequest, "Loại đối tượng quản trị không hợp lệ.");
+
+            if (!root.TryGetProperty("DuLieu", out var duLieu) || duLieu.ValueKind != JsonValueKind.Object)
+                return Fail(req.Command, ErrorCode.BadRequest, "Thiếu dữ liệu đối tượng cần lưu.");
+
+            bool phatThongBao = root.TryGetProperty("PhatThongBao", out var pTb) && pTb.ValueKind == JsonValueKind.True;
+
+            var (ok, status, msg, recordId, itemTitle) = await repo
+                .UpsertFromClientJsonAsync(entityType, duLieu, isCreate, userId, ip, ct)
+                .ConfigureAwait(false);
+
+            if (!ok)
+                return Fail(req.Command, status, msg);
+
+            await PushCatalogUpdatedAsync(tcpServer, ct).ConfigureAwait(false);
+
+            if (phatThongBao && pushRepository is not null && tcpServer is not null && !string.IsNullOrWhiteSpace(itemTitle))
+            {
+                var broadcast = await pushRepository.SaveBroadcastAsync(
+                    userId,
+                    new BroadcastSendPayload(
+                        "DichBenh",
+                        $"Cập nhật danh mục y khoa: {itemTitle}",
+                        $"Quản trị nội dung vừa {(isCreate ? "bổ sung" : "cập nhật")} mục \"{itemTitle}\" trên hệ thống.",
+                        false),
+                    ct).ConfigureAwait(false);
+
+                var pushFrame = RequestRouter.Reply(
+                    LookupCommands.Broadcast,
+                    ErrorCode.Success,
+                    broadcast.TieuDe,
+                    ProtocolHelper.SerializeData(broadcast),
+                    requestId: string.Empty);
+
+                string pushJson = ProtocolHelper.SerializeData(pushFrame);
+                foreach (int uid in tcpServer.LayDanhSachUserDangOnline())
+                {
+                    if (await tcpServer.DayTinChoUserAsync(uid, pushJson, allowDropOldest: true, ct).ConfigureAwait(false) > 0)
+                        await pushRepository.MarkBroadcastDeliveredAsync(broadcast.ThongBaoId, uid, ct).ConfigureAwait(false);
+                }
+            }
+
+            return Ok(req.Command, msg, ProtocolHelper.SerializeData(new { Id = recordId, RecordId = recordId }));
+        }
+        catch (JsonException)
+        {
+            return Fail(req.Command, ErrorCode.BadRequest, "Dữ liệu JSON không hợp lệ.");
         }
     }
 
-    // Hàm dùng chung kiểm tra xác thực và phân quyền RBAC trước khi chạy bất kỳ lệnh Admin nào
+    private static async Task<BaseResponse> HandleGenericDeleteAsync(
+        BaseRequest req,
+        AdminContentRepository repo,
+        TcpServer? tcpServer,
+        int userId,
+        string? ip,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(req.Payload))
+            return Fail(req.Command, ErrorCode.BadRequest, "Thiếu thông tin xóa nội dung.");
+
+        try
+        {
+            using var doc = JsonDocument.Parse(req.Payload);
+            var root = doc.RootElement;
+            string? rawType = root.TryGetProperty("DoiTuong", out var pDt) ? pDt.GetString() : null;
+            string? entityType = AdminContentRepository.NormalizeEntityType(rawType);
+            if (entityType is null)
+                return Fail(req.Command, ErrorCode.BadRequest, "Loại đối tượng quản trị không hợp lệ.");
+
+            if (!root.TryGetProperty("DuLieu", out var duLieu) || duLieu.ValueKind != JsonValueKind.Object)
+                return Fail(req.Command, ErrorCode.BadRequest, "Thiếu ID bản ghi cần xóa.");
+
+            int id = duLieu.TryGetProperty("Id", out var pId) && pId.TryGetInt32(out int parsed) ? parsed : 0;
+            if (id <= 0)
+                return Fail(req.Command, ErrorCode.BadRequest, "ID bản ghi cần xóa không hợp lệ.");
+
+            string? lyDo = duLieu.TryGetProperty("LyDo", out var pLd) && pLd.ValueKind == JsonValueKind.String
+                ? pLd.GetString()
+                : null;
+
+            bool deleted = await repo.DeleteWithReasonAsync(entityType, id, lyDo, userId, ip).ConfigureAwait(false);
+            if (!deleted)
+                return Fail(req.Command, ErrorCode.NotFound, "Không tìm thấy bản ghi cần gỡ khỏi danh mục.");
+
+            await PushCatalogUpdatedAsync(tcpServer, ct).ConfigureAwait(false);
+            return Ok(req.Command, "Đã gỡ mục khỏi danh mục y khoa trên máy chủ.");
+        }
+        catch (JsonException)
+        {
+            return Fail(req.Command, ErrorCode.BadRequest, "Dữ liệu JSON không hợp lệ.");
+        }
+    }
+
+    private static async Task PushCatalogUpdatedAsync(TcpServer? tcpServer, CancellationToken ct = default)
+    {
+        if (tcpServer is null) return;
+        var pushFrame = RequestRouter.Reply(
+            CatalogUpdatedPushCommand,
+            ErrorCode.Success,
+            "Danh mục y khoa vừa được cập nhật.",
+            "{}",
+            requestId: string.Empty);
+
+        await tcpServer
+            .DayTinTatCaDaDangNhapAsync(ProtocolHelper.SerializeData(pushFrame), allowDropOldest: true, ct)
+            .ConfigureAwait(false);
+    }
+
     private static async Task<BaseResponse> ExecuteWithRbacAsync(
         BaseRequest req,
         ClientSession? session,
         Func<int, string?, Task<BaseResponse>> action)
     {
-        // Kiểm tra phiên kết nối đã đăng nhập chưa
         if (session?.UserId is not int userId)
             return Fail(req.Command, ErrorCode.Unauthorized, "Vui lòng đăng nhập trước khi thực hiện.");
 
-        // Kiểm tra vai trò (Role): chỉ ContentAdmin hoặc SystemAdmin mới được phép; User thường bị chặn với mã Forbidden
         if (!UserRoles.CanManageContent(session.Role))
             return Fail(req.Command, ErrorCode.Forbidden, "FORBIDDEN: Bạn không có quyền quản trị nội dung.");
 
-        // Lấy địa chỉ IP của Client để truyền vào hàm ghi nhật ký Audit Log
         string? clientIp = session.DiaChiClient?.ToString();
         return await action(userId, clientIp);
     }
 
-    // Hàm tiện ích tạo nhanh gói tin phản hồi thành công
     private static BaseResponse Ok(string cmd, string msg, string payload = "") => new()
     {
         Command = cmd,
@@ -99,7 +267,6 @@ internal static class AdminContentRoutes
         Payload = payload
     };
 
-    // Hàm tiện ích tạo nhanh gói tin phản hồi lỗi
     private static BaseResponse Fail(string cmd, ErrorCode status, string msg) => new()
     {
         Command = cmd,

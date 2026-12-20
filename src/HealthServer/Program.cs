@@ -219,7 +219,8 @@ namespace HealthServer
             AdminUserRoutes.Register(router, serverRepository, dbHelper, tcpServer, emailSender);
 
             var adminContentRepo = new AdminContentRepository(dbHelper);
-            AdminContentRoutes.Register(router, adminContentRepo);
+            AdminContentRoutes.Register(router, adminContentRepo, tcpServer, realtimePushRepo);
+            ReminderRoutes.Register(router, dbHelper, tcpServer);
 
             SessionRoutes.Register(router, tcpServer);
 

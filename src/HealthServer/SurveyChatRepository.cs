@@ -405,6 +405,219 @@ internal sealed class SurveyChatRepository
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    public async Task<(ChatRecvPayload? PushPayload, int TargetUserId, string? ErrorMessage)> SaveDoctorReplyAsync(
+        int staffUserId,
+        int targetUserId,
+        string? targetUsername,
+        int doctorId,
+        string noiDung,
+        string? tenBacSiHienThi,
+        CancellationToken ct = default)
+    {
+        await EnsureDefaultDoctorSeedAsync(ct).ConfigureAwait(false);
+
+        int resolvedPatientId = targetUserId;
+        string patientUsername = string.Empty;
+        string patientHoTen = string.Empty;
+
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+
+        if (resolvedPatientId > 0)
+        {
+            using var uCmd = conn.CreateCommand();
+            uCmd.CommandText = "SELECT UserID, TenDangNhap, ISNULL(HoTen, TenDangNhap) FROM dbo.Users WHERE UserID = @Uid;";
+            uCmd.Parameters.Add("@Uid", SqlDbType.Int).Value = resolvedPatientId;
+            await using var r = await uCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (await r.ReadAsync(ct).ConfigureAwait(false))
+            {
+                resolvedPatientId = r.GetInt32(0);
+                patientUsername = r.GetString(1);
+                patientHoTen = r.GetString(2);
+            }
+            else
+            {
+                resolvedPatientId = 0;
+            }
+        }
+
+        if (resolvedPatientId <= 0 && !string.IsNullOrWhiteSpace(targetUsername))
+        {
+            using var uCmd = conn.CreateCommand();
+            uCmd.CommandText = "SELECT UserID, TenDangNhap, ISNULL(HoTen, TenDangNhap) FROM dbo.Users WHERE TenDangNhap = @Uname;";
+            uCmd.Parameters.Add("@Uname", SqlDbType.NVarChar, 50).Value = targetUsername.Trim();
+            await using var r = await uCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (await r.ReadAsync(ct).ConfigureAwait(false))
+            {
+                resolvedPatientId = r.GetInt32(0);
+                patientUsername = r.GetString(1);
+                patientHoTen = r.GetString(2);
+            }
+        }
+
+        if (resolvedPatientId <= 0)
+            return (null, 0, "Không tìm thấy tài khoản bệnh nhân cần phản hồi.");
+
+        var doctorInfo = await GetDoctorInfoAsync(doctorId, ct).ConfigureAwait(false);
+        string senderName = !string.IsNullOrWhiteSpace(tenBacSiHienThi)
+            ? tenBacSiHienThi.Trim()
+            : doctorInfo.HoTen;
+
+        long tinNhanId;
+        DateTime thoiGianGui;
+        using (var insCmd = conn.CreateCommand())
+        {
+            insCmd.CommandText = """
+                INSERT INTO dbo.TinNhan (NguoiGuiID, NguoiNhanID, BacSiID, NoiDung, DaDoc)
+                OUTPUT INSERTED.TinNhanID, INSERTED.ThoiGianGui
+                VALUES (@GuiID, @NhanID, @BacSiID, @NoiDung, 0);
+                """;
+            insCmd.Parameters.Add("@GuiID", SqlDbType.Int).Value = staffUserId;
+            insCmd.Parameters.Add("@NhanID", SqlDbType.Int).Value = resolvedPatientId;
+            insCmd.Parameters.Add("@BacSiID", SqlDbType.Int).Value = doctorInfo.BacSiId > 0 ? doctorInfo.BacSiId : DBNull.Value;
+            insCmd.Parameters.Add("@NoiDung", SqlDbType.NVarChar, -1).Value = noiDung.Trim();
+
+            await using var r = await insCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            await r.ReadAsync(ct).ConfigureAwait(false);
+            tinNhanId = r.GetInt64(0);
+            thoiGianGui = DateTime.SpecifyKind(r.GetDateTime(1), DateTimeKind.Utc);
+        }
+
+        var pushPayload = new ChatRecvPayload(
+            tinNhanId,
+            doctorInfo.BacSiId,
+            doctorInfo.ChuyenKhoa,
+            resolvedPatientId,
+            patientUsername,
+            patientHoTen,
+            senderName,
+            LaBenhNhan: false,
+            noiDung.Trim(),
+            thoiGianGui);
+
+        return (pushPayload, resolvedPatientId, null);
+    }
+
+    public async Task<List<ChatSyncWireItem>> SyncChatMessagesAsync(
+        int userId, bool isStaff, CancellationToken ct = default)
+    {
+        var raw = new List<(long Id, int DocId, string ChuyenKhoa, int PatientUid, string PatientUsername, string PatientHoTen, string NguoiGui, bool LaBenhNhan, string NoiDung, DateTime ThoiGian, bool TinCho)>();
+
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = isStaff
+                ? """
+                  SELECT TOP 200
+                         m.TinNhanID,
+                         ISNULL(m.BacSiID, 1),
+                         ISNULL(b.ChuyenKhoa, N'Tư vấn chung'),
+                         CASE WHEN ug.VaiTro = 'User' THEN m.NguoiGuiID ELSE m.NguoiNhanID END AS PatientUid,
+                         CASE WHEN ug.VaiTro = 'User' THEN ISNULL(ug.TenDangNhap, N'') ELSE ISNULL(un.TenDangNhap, N'') END AS PatientUsername,
+                         CASE WHEN ug.VaiTro = 'User' THEN ISNULL(ug.HoTen, ug.TenDangNhap) ELSE ISNULL(un.HoTen, un.TenDangNhap) END AS PatientHoTen,
+                         CASE WHEN ug.VaiTro = 'User' THEN ISNULL(ug.HoTen, ug.TenDangNhap) ELSE ISNULL(b.HoTen, ISNULL(ug.HoTen, N'Bác sĩ tư vấn')) END AS NguoiGui,
+                         CASE WHEN ug.VaiTro = 'User' THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS LaBenhNhan,
+                         m.NoiDung,
+                         m.ThoiGianGui,
+                         CASE WHEN m.DaDoc = 0 THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS TinCho
+                  FROM dbo.TinNhan m
+                  INNER JOIN dbo.Users ug ON ug.UserID = m.NguoiGuiID
+                  LEFT JOIN dbo.Users un ON un.UserID = m.NguoiNhanID
+                  LEFT JOIN dbo.BacSi b ON b.BacSiID = m.BacSiID
+                  ORDER BY m.ThoiGianGui DESC, m.TinNhanID DESC;
+                  """
+                : """
+                  SELECT TOP 200
+                         m.TinNhanID,
+                         ISNULL(m.BacSiID, 1),
+                         ISNULL(b.ChuyenKhoa, N'Tư vấn chung'),
+                         CASE WHEN ug.VaiTro = 'User' THEN m.NguoiGuiID ELSE m.NguoiNhanID END AS PatientUid,
+                         CASE WHEN ug.VaiTro = 'User' THEN ISNULL(ug.TenDangNhap, N'') ELSE ISNULL(un.TenDangNhap, N'') END AS PatientUsername,
+                         CASE WHEN ug.VaiTro = 'User' THEN ISNULL(ug.HoTen, ug.TenDangNhap) ELSE ISNULL(un.HoTen, un.TenDangNhap) END AS PatientHoTen,
+                         CASE WHEN ug.VaiTro = 'User' THEN ISNULL(ug.HoTen, ug.TenDangNhap) ELSE ISNULL(b.HoTen, ISNULL(ug.HoTen, N'Bác sĩ tư vấn')) END AS NguoiGui,
+                         CASE WHEN ug.VaiTro = 'User' THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS LaBenhNhan,
+                         m.NoiDung,
+                         m.ThoiGianGui,
+                         CASE WHEN m.DaDoc = 0 THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS TinCho
+                  FROM dbo.TinNhan m
+                  INNER JOIN dbo.Users ug ON ug.UserID = m.NguoiGuiID
+                  LEFT JOIN dbo.Users un ON un.UserID = m.NguoiNhanID
+                  LEFT JOIN dbo.BacSi b ON b.BacSiID = m.BacSiID
+                  WHERE m.NguoiGuiID = @UserID OR m.NguoiNhanID = @UserID
+                  ORDER BY m.ThoiGianGui DESC, m.TinNhanID DESC;
+                  """;
+
+            if (!isStaff)
+                cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+
+            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await r.ReadAsync(ct).ConfigureAwait(false))
+            {
+                raw.Add((
+                    r.GetInt64(0),
+                    r.GetInt32(1),
+                    r.GetString(2),
+                    r.GetInt32(3),
+                    r.GetString(4),
+                    r.GetString(5),
+                    r.GetString(6),
+                    r.GetBoolean(7),
+                    r.GetString(8),
+                    DateTime.SpecifyKind(r.GetDateTime(9), DateTimeKind.Utc),
+                    r.GetBoolean(10)));
+            }
+        }
+
+        raw.Reverse();
+
+        var surveyCache = new Dictionary<int, QuickSurveyDto?>();
+        var list = new List<ChatSyncWireItem>(raw.Count);
+        foreach (var m in raw)
+        {
+            QuickSurveyDto? phieu = null;
+            if (m.LaBenhNhan && m.PatientUid > 0)
+            {
+                if (!surveyCache.TryGetValue(m.PatientUid, out phieu))
+                {
+                    phieu = await GetLatestSurveyAsync(m.PatientUid, ct).ConfigureAwait(false);
+                    surveyCache[m.PatientUid] = phieu;
+                }
+            }
+
+            list.Add(new ChatSyncWireItem(
+                m.Id,
+                m.DocId,
+                m.ChuyenKhoa,
+                m.PatientUid,
+                m.PatientUsername,
+                m.PatientHoTen,
+                m.NguoiGui,
+                m.LaBenhNhan,
+                m.NoiDung,
+                m.ThoiGian,
+                m.TinCho,
+                phieu));
+        }
+
+        return list;
+    }
+
+    internal sealed record ChatSyncWireItem(
+        long TinNhanId,
+        int DoctorId,
+        string ChuyenKhoa,
+        int UserId,
+        string TenDangNhap,
+        string HoTenBenhNhan,
+        string NguoiGui,
+        bool LaBenhNhan,
+        string NoiDung,
+        DateTime ThoiGian,
+        bool TinCho,
+        QuickSurveyDto? PhieuKhaoSat = null);
+
     public async Task<(int DoctorId, bool DangRanh)> UpdateDoctorStatusAsync(
         int actorUserId, int doctorId, string trangThai, CancellationToken ct = default)
     {

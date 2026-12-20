@@ -492,6 +492,20 @@ BEGIN TRY
         );
     END;
 
+    -- Chuyển cột dbo.AuditLogs.HanhDong sang nvarchar(60) để lưu đầy đủ Unicode tiếng Việt
+    IF OBJECT_ID(N'dbo.AuditLogs', N'U') IS NOT NULL
+       AND EXISTS (
+           SELECT 1
+           FROM sys.columns AS c
+           INNER JOIN sys.types AS ty ON c.system_type_id = ty.user_type_id
+           WHERE c.object_id = OBJECT_ID(N'dbo.AuditLogs')
+             AND c.name = N'HanhDong'
+             AND ty.name = N'varchar'
+       )
+    BEGIN
+        EXEC(N'ALTER TABLE dbo.AuditLogs ALTER COLUMN HanhDong nvarchar(60) NOT NULL;');
+    END;
+
     COMMIT TRANSACTION;
 END TRY
 BEGIN CATCH
