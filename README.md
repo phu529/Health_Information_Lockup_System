@@ -73,7 +73,32 @@ Health_Information_Lockup_System/
 
 ## Khởi chạy & Kiểm thử nhanh
 
-### 1. Thiết lập môi trường (chạy 1 lần sau khi clone)
+Máy chủ trung tâm (`HealthServer` + SQL Server) được triển khai sẵn trên Microsoft Azure tại `healthvault-uit.eastasia.cloudapp.azure.com:5000` (TLS). Tùy nhu cầu sử dụng, chọn một trong ba cách sau:
+
+### Cách 1 — Chạy ngay bản đóng gói 1 tệp `HealthClient.exe` (không cần cài .NET / SQL Server / bật Server)
+
+1. Vào mục **Releases** bên phải repository và tải tệp **`HealthClient.exe`**.
+2. Bấm mở trực tiếp `HealthClient.exe` để sử dụng qua Wi-Fi, 4G hoặc mạng bất kỳ *(không cần tự bật `HealthServer`)*.
+   - Nếu Windows hiện cảnh báo SmartScreen ở lần mở đầu tiên, chọn **More info** → **Run anyway**.
+3. Phân quyền tài khoản khi dùng chung máy chủ Azure:
+   - **Người dùng (`User`):** tự bấm **Đăng ký** ngay trên ứng dụng bằng email của mình.
+   - **Bác sĩ (`ContentAdmin`) / Quản trị viên (`SystemAdmin`):** đăng nhập bằng tài khoản được `SystemAdmin` cấp qua email (mật khẩu tạm + mã OTP 2FA gửi thẳng về hộp thư đã đăng ký).
+
+### Cách 2 — Clone mã nguồn và chạy `HealthClient` kết nối máy chủ Azure (yêu cầu .NET 10 SDK)
+
+Không cần cài SQL Server hay chạy `HealthServer` trên máy cá nhân:
+
+```powershell
+git clone https://github.com/phu529/Health_Information_Lockup_System.git
+cd Health_Information_Lockup_System
+dotnet run --project src/HealthClient
+```
+
+*(Hoặc mở `Health_Information_Lockup_System.sln` bằng Visual Studio, đặt `HealthClient` làm Startup Project và nhấn `F5`; tệp `src/HealthClient/server.txt` sẽ tự trỏ sẵn về Azure.)*
+
+- **Xem trước giao diện không cần kết nối Server:** `dotnet run --project src/HealthClient -- --ui`
+
+### Cách 3 — Chạy máy chủ cục bộ (dành cho phát triển offline)
 
 1. Mở SQL Server Management Studio (SSMS) và chạy đúng thứ tự các script trong thư mục `database/`:
    - **Bước 1 — Tạo CSDL & bảng lõi:** `database/HealthInfoDB.sql`
@@ -90,7 +115,7 @@ Health_Information_Lockup_System/
 .\setup-cert.ps1
 ```
 
-### 2. Chạy ứng dụng & Kết nối nhiều máy
+4. Biên dịch và chạy máy chủ + ứng dụng cục bộ:
 
 ```powershell
 dotnet build Health_Information_Lockup_System.sln --nologo
@@ -98,20 +123,17 @@ dotnet build Health_Information_Lockup_System.sln --nologo
 # Chạy máy chủ (mở sẵn trên cổng 5000 và hỗ trợ dò LAN ở cổng 8888)
 dotnet run --project src/HealthServer
 
-# Chạy ứng dụng người dùng
-dotnet run --project src/HealthClient
+# Chạy ứng dụng trỏ về máy chủ cục bộ (hoặc sửa src/HealthClient/server.txt về 127.0.0.1:5000)
+dotnet run --project src/HealthClient -- --server 127.0.0.1:5000
 ```
 
-- **Xem trước giao diện không cần SQL/Server:** `dotnet run --project src/HealthClient -- --ui`
-- **Nối tới máy chủ ở máy khác (LAN / VPN / Internet):** Chạy kèm `--server <ip>:<port>` hoặc bật dò máy chủ tự động trong cùng mạng LAN.
-
-### 3. Kiểm thử nhanh
+### Kiểm thử nhanh
 
 ```powershell
 # Chạy unit test
 dotnet test src/HealthServer.Tests/HealthServer.Tests.csproj --nologo
 
-# Kiểm tra 9 kịch bản truyền tải mạng khi máy chủ đang chạy
+# Kiểm tra truyền tải mạng mã hóa (thay IP/DNS Azure hoặc 127.0.0.1 khi test cục bộ)
 dotnet run --project tools/TcpProbe -- 127.0.0.1 5000
 ```
 

@@ -41,11 +41,14 @@ public sealed class TcpClientHelper : IDisposable
     /// <summary>Đối tượng dùng chung cho cả ứng dụng (một kết nối duy nhất tới Server).</summary>
     public static TcpClientHelper Shared { get; } = new();
 
+    public const string DefaultAzureHost = "healthvault-uit.eastasia.cloudapp.azure.com";
+    public const string DefaultAzureThumbprintSha256 = "FC23492C68D9AC3E328D7A946735942640444BDB924DD87403EAD79BDF57642A";
+
     /// <summary>
-    /// Địa chỉ Server. Mặc định 127.0.0.1:5000 (Client và Server cùng máy).
-    /// Thứ tự ưu tiên: --server host[:port] -> biến môi trường HEALTH_SERVER_HOST/PORT -> server.txt cạnh HealthClient.exe -> cấu hình đã lưu -> 127.0.0.1:5000.
+    /// Địa chỉ Server. Mặc định kết nối máy chủ Azure (healthvault-uit.eastasia.cloudapp.azure.com:5000).
+    /// Thứ tự ưu tiên: --server host[:port] -> biến môi trường HEALTH_SERVER_HOST/PORT -> server.txt cạnh HealthClient.exe -> cấu hình đã lưu -> DefaultAzureHost:5000.
     /// </summary>
-    public string Host { get; set; } = "127.0.0.1";
+    public string Host { get; set; } = DefaultAzureHost;
 
     public int Port { get; set; } = ProtocolConstants.DefaultTcpPort;
 
@@ -87,7 +90,7 @@ public sealed class TcpClientHelper : IDisposable
             return;
         }
 
-        Host = "127.0.0.1";
+        Host = DefaultAzureHost;
         Port = envPort;
     }
 
@@ -674,6 +677,9 @@ public sealed class TcpClientHelper : IDisposable
         {
             return _thumbprintTuFile;
         }
+
+        if (string.Equals(targetHost, DefaultAzureHost, StringComparison.OrdinalIgnoreCase))
+            return DefaultAzureThumbprintSha256;
 
         return null;
     }
