@@ -616,7 +616,7 @@ namespace HealthClient.UIToiGian
             _btnLuuHoSo.Enabled = false;
             try
             {
-                if (!_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
+                if (!_shell.CheDoCapture)
                 {
                     var payload = new UpdateProfilePayload(
                         hoTen,
@@ -714,8 +714,14 @@ namespace HealthClient.UIToiGian
             var lines = new List<string>();
             if (!string.IsNullOrWhiteSpace(_txtGhiChu.Text))
                 lines.Add(_txtGhiChu.Text.Trim());
+            if (_cboNhomMau.SelectedIndex > 0 && !string.IsNullOrWhiteSpace(_cboNhomMau.SelectedText))
+                lines.Add($"Nhóm máu: {_cboNhomMau.SelectedText.Trim()}");
+            if (!string.IsNullOrWhiteSpace(_txtThuocDangDung.Text))
+                lines.Add($"Thuốc đang dùng: {_txtThuocDangDung.Text.Trim()}");
             if (!string.IsNullOrWhiteSpace(_txtSdtNguoiThan.Text))
                 lines.Add($"SĐT người thân: {_txtSdtNguoiThan.Text.Trim()}");
+            if (!string.IsNullOrWhiteSpace(_txtLienHeKhanCap.Text))
+                lines.Add($"Liên hệ khẩn cấp: {_txtLienHeKhanCap.Text.Trim()}");
             if (!string.IsNullOrWhiteSpace(_txtDiaChi.Text))
                 lines.Add($"Địa chỉ hiện tại: {_txtDiaChi.Text.Trim()}");
             return lines.Count == 0 ? null : string.Join("\n", lines);
@@ -729,15 +735,36 @@ namespace HealthClient.UIToiGian
                 return;
             }
             var thuong = new List<string>();
-            foreach (string line in raw.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            foreach (string line in raw.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
             {
                 string s = line.Trim();
-                if (s.StartsWith("SĐT người thân:", StringComparison.OrdinalIgnoreCase))
+                if (s.StartsWith("Nhóm máu:", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (_cboNhomMau.SelectedIndex <= 0)
+                        DatNhomMau(s["Nhóm máu:".Length..].Trim());
+                }
+                else if (s.StartsWith("Thuốc đang dùng:", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.IsNullOrWhiteSpace(_txtThuocDangDung.Text))
+                        _txtThuocDangDung.Text = s["Thuốc đang dùng:".Length..].Trim();
+                }
+                else if (s.StartsWith("SĐT người thân:", StringComparison.OrdinalIgnoreCase))
+                {
                     _txtSdtNguoiThan.Text = s["SĐT người thân:".Length..].Trim();
+                }
+                else if (s.StartsWith("Liên hệ khẩn cấp:", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.IsNullOrWhiteSpace(_txtLienHeKhanCap.Text))
+                        _txtLienHeKhanCap.Text = s["Liên hệ khẩn cấp:".Length..].Trim();
+                }
                 else if (s.StartsWith("Địa chỉ hiện tại:", StringComparison.OrdinalIgnoreCase))
+                {
                     _txtDiaChi.Text = s["Địa chỉ hiện tại:".Length..].Trim();
+                }
                 else
+                {
                     thuong.Add(s);
+                }
             }
             _txtGhiChu.Text = string.Join(Environment.NewLine, thuong);
         }

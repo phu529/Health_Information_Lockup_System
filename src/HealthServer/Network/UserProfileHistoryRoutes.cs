@@ -32,11 +32,29 @@ internal static class UserProfileHistoryRoutes
         if (profile is null)
             return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy hồ sơ người dùng.");
 
+        var (nhomMau, thuocDangDung, _, lienHeKhanCap, _) = RealtimePushRepository.ParseEmergencyGhiChu(profile.GhiChu);
+        var payload = new UserProfilePayload(
+            profile.UserId,
+            profile.TenDangNhap,
+            profile.HoTen,
+            profile.Email,
+            profile.NgaySinh,
+            profile.GioiTinh,
+            profile.ChieuCaoCm,
+            profile.CanNangKg,
+            profile.DiUng,
+            profile.BenhNen,
+            profile.GhiChu,
+            null,
+            nhomMau,
+            thuocDangDung,
+            lienHeKhanCap);
+
         return RequestRouter.Reply(
             request.Command,
             ErrorCode.Success,
             "Lấy thông tin hồ sơ thành công.",
-            JsonSerializer.Serialize(profile));
+            JsonSerializer.Serialize(payload));
     }
 
     private static async Task<BaseResponse> UpdateProfileAsync(
@@ -72,6 +90,7 @@ internal static class UserProfileHistoryRoutes
 
         try
         {
+            string? mergedGhiChu = BuildMergedProfileNotes(data);
             bool updated = await repository.UpsertFullProfileAsync(
                 userId,
                 fullName,
@@ -82,17 +101,38 @@ internal static class UserProfileHistoryRoutes
                 data.CanNangKg,
                 TrimOrNull(data.DiUng, 2000),
                 TrimOrNull(data.BenhNen, 2000),
-                TrimOrNull(data.GhiChu, 2000));
+                TrimOrNull(mergedGhiChu, 2000));
 
             if (!updated)
                 return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy tài khoản để cập nhật.");
 
             var latestProfile = await repository.GetFullProfileAsync(userId);
+            if (latestProfile is null)
+                return RequestRouter.Reply(request.Command, ErrorCode.Success, "Cập nhật hồ sơ thành công.", string.Empty);
+
+            var (nhomMau, thuocDangDung, _, lienHeKhanCap, _) = RealtimePushRepository.ParseEmergencyGhiChu(latestProfile.GhiChu);
+            var latestPayload = new UserProfilePayload(
+                latestProfile.UserId,
+                latestProfile.TenDangNhap,
+                latestProfile.HoTen,
+                latestProfile.Email,
+                latestProfile.NgaySinh,
+                latestProfile.GioiTinh,
+                latestProfile.ChieuCaoCm,
+                latestProfile.CanNangKg,
+                latestProfile.DiUng,
+                latestProfile.BenhNen,
+                latestProfile.GhiChu,
+                null,
+                nhomMau ?? TrimOrNull(data.NhomMau, 20),
+                thuocDangDung ?? TrimOrNull(data.ThuocDangDung, 500),
+                lienHeKhanCap ?? TrimOrNull(data.LienHeKhanCap, 500));
+
             return RequestRouter.Reply(
                 request.Command,
                 ErrorCode.Success,
                 "Cập nhật hồ sơ thành công.",
-                latestProfile is null ? string.Empty : JsonSerializer.Serialize(latestProfile));
+                JsonSerializer.Serialize(latestPayload));
         }
         catch (SqlException ex) when (ex.Number is 2601 or 2627)
         {
@@ -161,6 +201,36 @@ internal static class UserProfileHistoryRoutes
             request.Command,
             ErrorCode.Success,
             $"Đã xóa {deletedCount} mục lịch sử tra cứu.");
+    }
+
+    private static string? BuildMergedProfileNotes(UpdateProfilePayload data)
+    {
+        var lines = new List<string>();
+        bool hasNhomMau = false;
+        bool hasThuoc = false;
+        bool hasLienHe = false;
+
+        if (!string.IsNullOrWhiteSpace(data.GhiChu))
+        {
+            foreach (string rawLine in data.GhiChu.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string line = rawLine.Trim();
+                if (string.IsNullOrEmpty(line)) continue;
+                if (line.StartsWith("Nhóm máu:", StringComparison.OrdinalIgnoreCase)) hasNhomMau = true;
+                if (line.StartsWith("Thuốc đang dùng:", StringComparison.OrdinalIgnoreCase)) hasThuoc = true;
+                if (line.StartsWith("Liên hệ khẩn cấp:", StringComparison.OrdinalIgnoreCase)) hasLienHe = true;
+                lines.Add(line);
+            }
+        }
+
+        if (!hasNhomMau && !string.IsNullOrWhiteSpace(data.NhomMau))
+            lines.Add($"Nhóm máu: {data.NhomMau.Trim()}");
+        if (!hasThuoc && !string.IsNullOrWhiteSpace(data.ThuocDangDung))
+            lines.Add($"Thuốc đang dùng: {data.ThuocDangDung.Trim()}");
+        if (!hasLienHe && !string.IsNullOrWhiteSpace(data.LienHeKhanCap))
+            lines.Add($"Liên hệ khẩn cấp: {data.LienHeKhanCap.Trim()}");
+
+        return lines.Count == 0 ? null : string.Join("\n", lines);
     }
 
     private static BaseResponse ChuaDangNhap(string command) =>

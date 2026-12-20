@@ -43,6 +43,7 @@ internal sealed class RealtimePushRepository
         string hoTen = string.Empty;
         string? diUng = null;
         string? benhNen = null;
+        string? ghiChu = null;
 
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
@@ -50,7 +51,7 @@ internal sealed class RealtimePushRepository
         using (var userCmd = conn.CreateCommand())
         {
             userCmd.CommandText = """
-                SELECT u.TenDangNhap, ISNULL(u.HoTen, u.TenDangNhap), hp.DiUng, hp.BenhNen
+                SELECT u.TenDangNhap, ISNULL(u.HoTen, u.TenDangNhap), hp.DiUng, hp.BenhNen, hp.GhiChu
                 FROM dbo.Users u
                 LEFT JOIN dbo.HealthProfiles hp ON hp.UserID = u.UserID
                 WHERE u.UserID = @UserID;
@@ -63,6 +64,7 @@ internal sealed class RealtimePushRepository
                 hoTen = r.GetString(1);
                 diUng = r.IsDBNull(2) ? null : r.GetString(2);
                 benhNen = r.IsDBNull(3) ? null : r.GetString(3);
+                ghiChu = r.IsDBNull(4) ? null : r.GetString(4);
             }
         }
 
@@ -106,6 +108,8 @@ internal sealed class RealtimePushRepository
             await auditCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         }
 
+        var (nhomMau, thuocDangDung, sdtNguoiThan, lienHeKhanCap, diaChiHienTai) = ParseEmergencyGhiChu(ghiChu);
+
         return new EmergencyPushPayload(
             alertId,
             userId,
@@ -114,13 +118,13 @@ internal sealed class RealtimePushRepository
             trieuChung,
             muc,
             DateTime.Now,
-            NhomMau: null,
+            NhomMau: nhomMau,
             DiUng: diUng,
             BenhNen: benhNen,
-            ThuocDangDung: null,
-            SoDienThoaiNguoiThan: null,
-            LienHeKhanCap: null,
-            DiaChiHienTai: null);
+            ThuocDangDung: thuocDangDung,
+            SoDienThoaiNguoiThan: sdtNguoiThan,
+            LienHeKhanCap: lienHeKhanCap,
+            DiaChiHienTai: diaChiHienTai);
     }
 
     public async Task<BroadcastItemDto> SaveBroadcastAsync(
@@ -385,6 +389,9 @@ internal sealed class RealtimePushRepository
         if (!await r.ReadAsync(ct).ConfigureAwait(false))
             return null;
 
+        string? ghiChu = r.IsDBNull(6) ? null : r.GetString(6);
+        var (nhomMau, thuocDangDung, sdtNguoiThan, lienHeKhanCap, diaChiHienTai) = ParseEmergencyGhiChu(ghiChu);
+
         return new EmergencyContactDto(
             UserId: r.GetInt32(0),
             TenDangNhap: r.GetString(1),
@@ -392,7 +399,12 @@ internal sealed class RealtimePushRepository
             Email: r.IsDBNull(3) ? null : r.GetString(3),
             DiUng: r.IsDBNull(4) ? null : r.GetString(4),
             BenhNen: r.IsDBNull(5) ? null : r.GetString(5),
-            GhiChu: r.IsDBNull(6) ? null : r.GetString(6));
+            GhiChu: ghiChu,
+            NhomMau: nhomMau,
+            ThuocDangDung: thuocDangDung,
+            SoDienThoaiNguoiThan: sdtNguoiThan,
+            LienHeKhanCap: lienHeKhanCap,
+            DiaChiHienTai: diaChiHienTai);
     }
 
     public async Task<List<EmergencyAlertWireItem>> GetEmergencyAlertsAsync(CancellationToken ct = default)
@@ -410,7 +422,8 @@ internal sealed class RealtimePushRepository
                    ea.TrangThai,
                    ea.ThoiGianBao,
                    hp.DiUng,
-                   hp.BenhNen
+                   hp.BenhNen,
+                   hp.GhiChu
             FROM dbo.EmergencyAlerts AS ea
             INNER JOIN dbo.Users AS u ON u.UserID = ea.UserID
             LEFT JOIN dbo.HealthProfiles AS hp ON hp.UserID = ea.UserID
@@ -429,22 +442,24 @@ internal sealed class RealtimePushRepository
         {
             string status = r.IsDBNull(6) ? "Pending" : r.GetString(6);
             bool daXuLy = string.Equals(status, "Resolved", StringComparison.OrdinalIgnoreCase);
+            string? ghiChu = r.IsDBNull(10) ? null : r.GetString(10);
+            var (nhomMau, thuocDangDung, sdtNguoiThan, lienHeKhanCap, diaChiHienTai) = ParseEmergencyGhiChu(ghiChu);
 
             list.Add(new EmergencyAlertWireItem(
-                AlertId: r.GetInt64(0),
+                AlertId: Convert.ToInt64(r.GetValue(0)),
                 UserId: r.GetInt32(1),
                 TenDangNhap: r.GetString(2),
                 HoTen: r.GetString(3),
                 TrieuChung: r.GetString(4),
                 Muc: Convert.ToInt32(r.GetByte(5)),
                 ThoiGian: DateTime.SpecifyKind(r.GetDateTime(7), DateTimeKind.Utc),
-                NhomMau: null,
+                NhomMau: nhomMau,
                 DiUng: r.IsDBNull(8) ? null : r.GetString(8),
                 BenhNen: r.IsDBNull(9) ? null : r.GetString(9),
-                ThuocDangDung: null,
-                SoDienThoaiNguoiThan: null,
-                LienHeKhanCap: null,
-                DiaChiHienTai: null,
+                ThuocDangDung: thuocDangDung,
+                SoDienThoaiNguoiThan: sdtNguoiThan,
+                LienHeKhanCap: lienHeKhanCap,
+                DiaChiHienTai: diaChiHienTai,
                 DaXuLy: daXuLy,
                 PhanHoiAdmin: null,
                 ThoiGianPhanHoi: null));
@@ -586,12 +601,12 @@ internal sealed class RealtimePushRepository
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false))
         {
-            long tongByte = r.GetInt64(5);
+            long tongByte = Convert.ToInt64(r.GetValue(5));
             string trangThai = r.GetString(7);
             bool daSua = string.Equals(trangThai, "Đã khắc phục", StringComparison.OrdinalIgnoreCase);
 
             list.Add(new SupportTicketWireItem(
-                Id: r.GetInt64(0),
+                Id: Convert.ToInt64(r.GetValue(0)),
                 NguoiGui: r.GetString(1),
                 PhanLoai: r.GetString(2),
                 MoTa: r.GetString(3),
@@ -656,11 +671,11 @@ internal sealed class RealtimePushRepository
 
         int? ownerId = r.IsDBNull(1) ? null : r.GetInt32(1);
         string ownerName = r.GetString(2);
-        long tongByte = r.GetInt64(6);
+        long tongByte = Convert.ToInt64(r.GetValue(6));
         bool done = string.Equals(r.GetString(8), "Đã khắc phục", StringComparison.OrdinalIgnoreCase);
 
         var item = new SupportTicketWireItem(
-            Id: r.GetInt64(0),
+            Id: Convert.ToInt64(r.GetValue(0)),
             NguoiGui: ownerName,
             PhanLoai: r.GetString(3),
             MoTa: r.GetString(4),
@@ -797,6 +812,51 @@ internal sealed class RealtimePushRepository
         await auditCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    internal static (string? NhomMau, string? ThuocDangDung, string? SdtNguoiThan, string? LienHeKhanCap, string? DiaChiHienTai)
+        ParseEmergencyGhiChu(string? ghiChu)
+    {
+        if (string.IsNullOrWhiteSpace(ghiChu))
+            return (null, null, null, null, null);
+
+        string? nhomMau = null;
+        string? thuoc = null;
+        string? sdt = null;
+        string? lienHe = null;
+        string? diaChi = null;
+
+        foreach (string rawLine in ghiChu.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string s = rawLine.Trim();
+            if (s.StartsWith("Nhóm máu:", StringComparison.OrdinalIgnoreCase))
+            {
+                string v = s["Nhóm máu:".Length..].Trim();
+                if (!string.IsNullOrEmpty(v)) nhomMau = v;
+            }
+            else if (s.StartsWith("Thuốc đang dùng:", StringComparison.OrdinalIgnoreCase))
+            {
+                string v = s["Thuốc đang dùng:".Length..].Trim();
+                if (!string.IsNullOrEmpty(v)) thuoc = v;
+            }
+            else if (s.StartsWith("SĐT người thân:", StringComparison.OrdinalIgnoreCase))
+            {
+                string v = s["SĐT người thân:".Length..].Trim();
+                if (!string.IsNullOrEmpty(v)) sdt = v;
+            }
+            else if (s.StartsWith("Liên hệ khẩn cấp:", StringComparison.OrdinalIgnoreCase))
+            {
+                string v = s["Liên hệ khẩn cấp:".Length..].Trim();
+                if (!string.IsNullOrEmpty(v)) lienHe = v;
+            }
+            else if (s.StartsWith("Địa chỉ hiện tại:", StringComparison.OrdinalIgnoreCase))
+            {
+                string v = s["Địa chỉ hiện tại:".Length..].Trim();
+                if (!string.IsNullOrEmpty(v)) diaChi = v;
+            }
+        }
+
+        return (nhomMau, thuoc, sdt, lienHe, diaChi);
+    }
+
     internal sealed record EmergencyContactDto(
         int UserId,
         string TenDangNhap,
@@ -804,7 +864,12 @@ internal sealed class RealtimePushRepository
         string? Email,
         string? DiUng,
         string? BenhNen,
-        string? GhiChu);
+        string? GhiChu,
+        string? NhomMau = null,
+        string? ThuocDangDung = null,
+        string? SoDienThoaiNguoiThan = null,
+        string? LienHeKhanCap = null,
+        string? DiaChiHienTai = null);
 
     internal sealed record EmergencyAlertWireItem(
         long AlertId,

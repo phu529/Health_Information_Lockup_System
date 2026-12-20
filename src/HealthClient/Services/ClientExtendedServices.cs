@@ -978,6 +978,21 @@ public sealed class KhoTramTruc115
             int idx = _ds.FindIndex(x => x.AlertId == item.AlertId);
             if (idx >= 0) _ds[idx] = item;
             else _ds.Add(item);
+
+            var cu = KhoHoSoKhanCapUser.LayHoSo(item.TenDangNhap);
+            var moi = new HoSoKhanCapUserItem(
+                item.TenDangNhap,
+                string.IsNullOrWhiteSpace(item.HoTen) ? (cu?.HoTen ?? item.TenDangNhap) : item.HoTen,
+                string.IsNullOrWhiteSpace(item.NhomMau) ? cu?.NhomMau : item.NhomMau,
+                string.IsNullOrWhiteSpace(item.DiUng) ? cu?.DiUng : item.DiUng,
+                string.IsNullOrWhiteSpace(item.BenhNen) ? cu?.BenhNen : item.BenhNen,
+                string.IsNullOrWhiteSpace(item.ThuocDangDung) ? cu?.ThuocDangDung : item.ThuocDangDung,
+                string.IsNullOrWhiteSpace(item.SoDienThoaiNguoiThan) ? cu?.SoDienThoaiNguoiThan : item.SoDienThoaiNguoiThan,
+                string.IsNullOrWhiteSpace(item.LienHeKhanCap) ? cu?.LienHeKhanCap : item.LienHeKhanCap,
+                string.IsNullOrWhiteSpace(item.DiaChiHienTai) ? cu?.DiaChiHienTai : item.DiaChiHienTai,
+                local);
+            if (KhoHoSoKhanCapUser.CoThongTinLienHe(moi))
+                KhoHoSoKhanCapUser.LuuHoSo(moi);
         }
         ThayDoi?.Invoke();
     }
@@ -2918,6 +2933,56 @@ public sealed class SupportAdminClientService
             ct,
             TimeSpan.FromSeconds(5));
         return (res.ThanhCong, res.KhongHoTro, res.ThongBao);
+    }
+
+    public async Task<(bool ThanhCong, string ThongBao, HoSoKhanCapUserItem? HoSo)> LayHoSoKhanCapTuServerAsync(
+        int targetUserId, string username, string hoTen, CancellationToken ct = default)
+    {
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, "Đang dùng dữ liệu xem trước giao diện.", KhoHoSoKhanCapUser.LayHoSo(username));
+
+        var res = await GuiLenhThucThiAsync(
+            "EMERGENCY_CONTACT_VIEW",
+            ProtocolHelper.SerializeData(new { TargetUserId = targetUserId }),
+            "Mở khóa thông tin cứu hộ 115",
+            ct,
+            TimeSpan.FromSeconds(5));
+        if (!res.ThanhCong || res.Response == null || string.IsNullOrWhiteSpace(res.Response.Payload))
+            return (res.ThanhCong, res.ThongBao, null);
+
+        try
+        {
+            using var doc = JsonDocument.Parse(res.Response.Payload);
+            var root = doc.RootElement;
+            string? GetStr(string prop) =>
+                root.TryGetProperty(prop, out var p) && p.ValueKind == JsonValueKind.String
+                    ? p.GetString()
+                    : null;
+
+            string uname = GetStr("TenDangNhap") ?? username;
+            string full = GetStr("HoTen") ?? hoTen;
+            var cu = KhoHoSoKhanCapUser.LayHoSo(uname);
+            var hs = new HoSoKhanCapUserItem(
+                uname,
+                string.IsNullOrWhiteSpace(full) ? (cu?.HoTen ?? uname) : full,
+                GetStr("NhomMau") ?? cu?.NhomMau,
+                GetStr("DiUng") ?? cu?.DiUng,
+                GetStr("BenhNen") ?? cu?.BenhNen,
+                GetStr("ThuocDangDung") ?? cu?.ThuocDangDung,
+                GetStr("SoDienThoaiNguoiThan") ?? cu?.SoDienThoaiNguoiThan,
+                GetStr("LienHeKhanCap") ?? cu?.LienHeKhanCap,
+                GetStr("DiaChiHienTai") ?? cu?.DiaChiHienTai,
+                DateTime.Now);
+
+            if (KhoHoSoKhanCapUser.CoThongTinLienHe(hs))
+                KhoHoSoKhanCapUser.LuuHoSo(hs);
+
+            return (true, res.ThongBao, hs);
+        }
+        catch
+        {
+            return (false, "Không đọc được dữ liệu hồ sơ khẩn cấp từ máy chủ.", null);
+        }
     }
 
     public async Task DongBoBaoLoiAsync(CancellationToken ct = default)

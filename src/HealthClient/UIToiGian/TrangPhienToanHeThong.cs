@@ -363,6 +363,8 @@ namespace HealthClient.UIToiGian
                     dsTaiKhoanServer = dsServerTaiKhoan;
                     await _shell.SessionService.LayAuditLogServerAsync();
                     if (IsDisposed) return;
+                    await _shell.SupportAdminService.DongBoTramTruc115Async(_shell.KhoTramTruc115);
+                    if (IsDisposed) return;
                 }
             }
 
@@ -720,6 +722,28 @@ namespace HealthClient.UIToiGian
                 else
                 {
                     var hoSo = KhoHoSoKhanCapUser.LayHoSo(tk.TenDangNhap);
+                    var ca115MoiNhat = _shell.KhoTramTruc115.DanhSach
+                        .FirstOrDefault(x => x.UserId == tk.UserId ||
+                            string.Equals(x.TenDangNhap, tk.TenDangNhap, StringComparison.OrdinalIgnoreCase));
+                    if (!KhoHoSoKhanCapUser.CoThongTinLienHe(hoSo) && ca115MoiNhat != null)
+                    {
+                        var tu115 = new HoSoKhanCapUserItem(
+                            tk.TenDangNhap,
+                            tk.HoTen,
+                            ca115MoiNhat.NhomMau,
+                            ca115MoiNhat.DiUng,
+                            ca115MoiNhat.BenhNen,
+                            ca115MoiNhat.ThuocDangDung,
+                            ca115MoiNhat.SoDienThoaiNguoiThan,
+                            ca115MoiNhat.LienHeKhanCap,
+                            ca115MoiNhat.DiaChiHienTai,
+                            ca115MoiNhat.ThoiGian);
+                        if (KhoHoSoKhanCapUser.CoThongTinLienHe(tu115))
+                        {
+                            KhoHoSoKhanCapUser.LuuHoSo(tu115);
+                            hoSo = tu115;
+                        }
+                    }
                     bool coThongTin = KhoHoSoKhanCapUser.CoThongTinLienHe(hoSo);
                     bool daMo = _hanMoHoSoKhanCap.TryGetValue(tk.UserId, out DateTime han) && han > DateTime.Now;
                     int giayCon = daMo ? Math.Max(1, (int)Math.Ceiling((han - DateTime.Now).TotalSeconds)) : 0;
@@ -802,20 +826,13 @@ namespace HealthClient.UIToiGian
             }
         }
 
-        private void MoKhoaHoSoKhanCap(TaiKhoanPhienAdminItem tk)
+        private async void MoKhoaHoSoKhanCap(TaiKhoanPhienAdminItem tk)
         {
             if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.DaBietCoHoTro("EMERGENCY_LIST"))
             {
                 HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
                     SupportAdminClientService.ThongBaoChoHoanThienServer("Mở khóa hồ sơ khẩn cấp người dùng"),
                     LucideIconKind.Info, "Đã hiểu");
-                return;
-            }
-            var hoSo = KhoHoSoKhanCapUser.LayHoSo(tk.TenDangNhap);
-            if (!KhoHoSoKhanCapUser.CoThongTinLienHe(hoSo))
-            {
-                HopThoaiThongBao.HienCanhBao(FindForm(), "Chưa có dữ liệu khẩn cấp",
-                    "Người dùng chưa cập nhật thông tin liên hệ khẩn cấp.");
                 return;
             }
 
@@ -837,6 +854,31 @@ namespace HealthClient.UIToiGian
                 _shell.CheDoCapture,
                 _shell.KiemTraMatKhauHienTai))
             {
+                return;
+            }
+
+            if (!_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi)
+            {
+                var (okView, msgView, hsServer) = await _shell.SupportAdminService.LayHoSoKhanCapTuServerAsync(
+                    tk.UserId, tk.TenDangNhap, tk.HoTen);
+                if (IsDisposed) return;
+                if (!okView)
+                {
+                    HopThoaiThongBao.HienCanhBao(FindForm(), "Không mở khóa được hồ sơ khẩn cấp", msgView);
+                    return;
+                }
+                if (!KhoHoSoKhanCapUser.CoThongTinLienHe(hsServer) &&
+                    !KhoHoSoKhanCapUser.CoThongTinLienHe(KhoHoSoKhanCapUser.LayHoSo(tk.TenDangNhap)))
+                {
+                    HopThoaiThongBao.HienCanhBao(FindForm(), "Chưa có dữ liệu khẩn cấp",
+                        "Người dùng chưa cập nhật thông tin liên hệ khẩn cấp.");
+                    return;
+                }
+            }
+            else if (!KhoHoSoKhanCapUser.CoThongTinLienHe(KhoHoSoKhanCapUser.LayHoSo(tk.TenDangNhap)))
+            {
+                HopThoaiThongBao.HienCanhBao(FindForm(), "Chưa có dữ liệu khẩn cấp",
+                    "Người dùng chưa cập nhật thông tin liên hệ khẩn cấp.");
                 return;
             }
 
@@ -1501,7 +1543,7 @@ namespace HealthClient.UIToiGian
                     ? $"Tự che lại sau {Math.Max(1, giayCon)}s"
                     : "Mở khóa thông tin cứu hộ";
                 _btnMoKhoa.Kieu = daMoKhoa ? KieuNut.Vien : KieuNut.Chinh;
-                _btnMoKhoa.Enabled = !daMoKhoa && coThongTin && (coCa115 || daTickTest);
+                _btnMoKhoa.Enabled = !daMoKhoa && ((coThongTin && (coCa115 || daTickTest)) || coCa115);
                 _btnMoKhoa.BanKinhBo = 8;
                 _btnMoKhoa.LucideIcon = daMoKhoa ? LucideIconKind.ShieldCheck : LucideIconKind.Lock;
                 _btnMoKhoa.Font = AppTheme.ChuNhoDam;
