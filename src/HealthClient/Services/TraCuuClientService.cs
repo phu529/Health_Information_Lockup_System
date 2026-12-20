@@ -1346,6 +1346,43 @@ internal sealed class TraCuuClientService
                 _thuocServerCache[med.Id] = med;
 
             var docs = dto.BacSiLienQuan.Select(MapBacSi).ToList();
+
+            static bool LaChuyenKhoaPhuHop(string? docCk, string? diseaseCk, string? diseaseTenNhom)
+            {
+                if (string.IsNullOrWhiteSpace(docCk)) return false;
+                string dc = docCk.Trim();
+                bool matchDiseaseCk = !string.IsNullOrWhiteSpace(diseaseCk) &&
+                    (KhopTuKhoaChinhXac(dc, diseaseCk) || KhopTuKhoaChinhXac(diseaseCk, dc));
+                bool matchNhom = !string.IsNullOrWhiteSpace(diseaseTenNhom) &&
+                    (KhopTuKhoaChinhXac(dc, diseaseTenNhom) || KhopTuKhoaChinhXac(diseaseTenNhom, dc));
+                return matchDiseaseCk || matchNhom;
+            }
+
+            bool daCoBacSiChuyenKhoa = docs.Any(d => LaChuyenKhoaPhuHop(d.ChuyenKhoa, benh.ChuyenKhoa, benh.TenNhom));
+            if (!daCoBacSiChuyenKhoa)
+            {
+                bool choPhepBacSiMau = HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo;
+                var boSung = _bacSiCache.Where(bs =>
+                    bs.IsPublished &&
+                    (choPhepBacSiMau || !bs.LaBacSiAoHeThong) &&
+                    ((bs.BenhPhuHopIds is { Length: > 0 } && bs.BenhPhuHopIds.Contains(benh.Id)) ||
+                     LaChuyenKhoaPhuHop(bs.ChuyenKhoa, benh.ChuyenKhoa, benh.TenNhom)));
+
+                foreach (var bs in boSung)
+                {
+                    if (!docs.Any(x => x.Id == bs.Id || string.Equals(x.HoTen, bs.HoTen, StringComparison.OrdinalIgnoreCase)))
+                        docs.Add(bs);
+                }
+            }
+
+            docs = docs
+                .OrderBy(bs => LaChuyenKhoaPhuHop(bs.ChuyenKhoa, benh.ChuyenKhoa, benh.TenNhom) ? 0 : 1)
+                .ThenByDescending(bs => bs.LaBacSiAoHeThong)
+                .ThenBy(bs => bs.NoiCongTac.Contains("Tâm Anh", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                .ThenByDescending(bs => bs.DangRanh)
+                .ThenBy(bs => bs.Id)
+                .ToList();
+
             return (benh, meds, docs, true);
         }
         catch

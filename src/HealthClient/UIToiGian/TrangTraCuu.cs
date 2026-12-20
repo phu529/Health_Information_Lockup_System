@@ -69,6 +69,7 @@ namespace HealthClient.UIToiGian
         private int _mucNguyHiemMan7;
         private bool _dangBoTriMan6;
         private bool _dangBoTriMan7;
+        private bool _dangTaiChiTiet;
 
         // Popover bo loc gon gang co nguyen tac
         private readonly HopBoLocTraCuu _popoverBoLoc;
@@ -1196,23 +1197,54 @@ namespace HealthClient.UIToiGian
                     }
                     if (!string.IsNullOrWhiteSpace(_tuKhoaHienTai))
                     {
-                        var chipKw = new ChipDieuKien($"Từ khóa: {_tuKhoaHienTai}", false);
-                        chipKw.Click += (_, _) => ChaySauSuKien(() =>
+                        var tokens = TachTuKhoaHienThi(_tuKhoaHienTai);
+                        if (tokens.Count <= 1)
                         {
-                            _tuKhoaHienTai = string.Empty;
-                            _searchBarMan6.Text = string.Empty;
-                            if (_trieuChungChon.Count == 0 && string.IsNullOrEmpty(_nhomLocMan7))
+                            var chipKw = new ChipDieuKien($"Từ khóa: {_tuKhoaHienTai.Trim()}", false);
+                            chipKw.Click += (_, _) => ChaySauSuKien(() =>
                             {
-                                CapNhatChipMan6();
-                                CapNhatNhanNutBoLoc();
-                                ChuyenCheDo(CheDoManTraCuu.ChonTrieuChung);
-                            }
-                            else
+                                _tuKhoaHienTai = string.Empty;
+                                _searchBarMan6.Text = string.Empty;
+                                if (_trieuChungChon.Count == 0 && string.IsNullOrEmpty(_nhomLocMan7))
+                                {
+                                    CapNhatChipMan6();
+                                    CapNhatNhanNutBoLoc();
+                                    ChuyenCheDo(CheDoManTraCuu.ChonTrieuChung);
+                                }
+                                else
+                                {
+                                    _ = ChayAsyncAnToan(ThucHienTimKiemVaHienMan7Async);
+                                }
+                            });
+                            _flpChipMan7.Controls.Add(chipKw);
+                        }
+                        else
+                        {
+                            foreach (string tok in tokens)
                             {
-                                _ = ChayAsyncAnToan(ThucHienTimKiemVaHienMan7Async);
+                                string capTok = tok;
+                                var chipTok = new ChipDieuKien($"Từ khóa: {capTok}", false);
+                                chipTok.Click += (_, _) => ChaySauSuKien(() =>
+                                {
+                                    var conLai = TachTuKhoaHienThi(_tuKhoaHienTai)
+                                        .Where(t => !string.Equals(t, capTok, StringComparison.OrdinalIgnoreCase))
+                                        .ToList();
+                                    _tuKhoaHienTai = string.Join(", ", conLai);
+                                    _searchBarMan6.Text = _tuKhoaHienTai;
+                                    if (conLai.Count == 0 && _trieuChungChon.Count == 0 && string.IsNullOrEmpty(_nhomLocMan7))
+                                    {
+                                        CapNhatChipMan6();
+                                        CapNhatNhanNutBoLoc();
+                                        ChuyenCheDo(CheDoManTraCuu.ChonTrieuChung);
+                                    }
+                                    else
+                                    {
+                                        _ = ChayAsyncAnToan(ThucHienTimKiemVaHienMan7Async);
+                                    }
+                                });
+                                _flpChipMan7.Controls.Add(chipTok);
                             }
-                        });
-                        _flpChipMan7.Controls.Add(chipKw);
+                        }
                     }
                     if (_kieuSapXep != KieuSapXepTraCuu.MucKhopGiamDan)
                     {
@@ -1528,13 +1560,14 @@ namespace HealthClient.UIToiGian
                 return;
             }
 
-            var nhomChinh = _trieuChungChon.Count > 0 ? res.KetQua.Where(k => k.NhomMuc >= 2).ToList() : res.KetQua;
-            var nhomIt = _trieuChungChon.Count > 0 ? res.KetQua.Where(k => k.NhomMuc < 2).ToList() : new List<KetQuaTraCuuBenh>();
+            bool coPhanLoaiKhop = _trieuChungChon.Count > 0 || res.KetQua.Any(k => k.SoKhop > 0);
+            var nhomChinh = coPhanLoaiKhop ? res.KetQua.Where(k => k.NhomMuc >= 2).ToList() : res.KetQua;
+            var nhomIt = coPhanLoaiKhop ? res.KetQua.Where(k => k.NhomMuc < 2).ToList() : new List<KetQuaTraCuuBenh>();
 
             foreach (var kq in nhomChinh)
             {
                 int diseaseId = kq.Benh.Id;
-                var card = new TheKetQuaBenh(kq, _trieuChungChon.Count > 0, _locChiCanhBao115, _locChiBacSiDangRanh, _locChiThuocKhongKeDon);
+                var card = new TheKetQuaBenh(kq, coPhanLoaiKhop, _locChiCanhBao115, _locChiBacSiDangRanh, _locChiThuocKhongKeDon);
                 card.YeuCauXemChiTiet += () => _ = ChayAsyncAnToan(() => MoChiTietBenhAsync(diseaseId));
                 _pnlDanhSachKetQua.Controls.Add(card);
             }
@@ -1565,40 +1598,76 @@ namespace HealthClient.UIToiGian
                 foreach (var kq in nhomIt)
                 {
                     int diseaseId = kq.Benh.Id;
-                    var card = new TheKetQuaBenh(kq, _trieuChungChon.Count > 0, _locChiCanhBao115, _locChiBacSiDangRanh, _locChiThuocKhongKeDon);
+                    var card = new TheKetQuaBenh(kq, coPhanLoaiKhop, _locChiCanhBao115, _locChiBacSiDangRanh, _locChiThuocKhongKeDon);
                     card.YeuCauXemChiTiet += () => _ = ChayAsyncAnToan(() => MoChiTietBenhAsync(diseaseId));
                     _pnlDanhSachKetQua.Controls.Add(card);
                 }
             }
         }
 
+        private static List<string> TachTuKhoaHienThi(string? raw)
+        {
+            var list = new List<string>();
+            if (string.IsNullOrWhiteSpace(raw))
+                return list;
+
+            string normalized = raw
+                .Replace('\t', ' ')
+                .Replace("\r", ",")
+                .Replace("\n", ",")
+                .Replace(';', ',')
+                .Replace('+', ',')
+                .Replace('/', ',');
+
+            foreach (string piece in normalized.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                foreach (string sub in piece.Split(new[] { " và ", " VÀ ", " Và " }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    if (!string.IsNullOrWhiteSpace(sub) && !list.Contains(sub, StringComparer.OrdinalIgnoreCase))
+                        list.Add(sub);
+                }
+            }
+            return list;
+        }
+
         private async Task MoChiTietBenhAsync(int diseaseId, int tabIdx = 0)
         {
-            var detail = await _shell.TraCuuService.LayChiTietBenhAsync(diseaseId);
-            if (IsDisposed || detail.Benh == null) return;
-
-            await RunOnUiAsync(() =>
+            if (_dangTaiChiTiet) return;
+            _dangTaiChiTiet = true;
+            if (!IsDisposed) Cursor = Cursors.WaitCursor;
+            try
             {
-                if (IsDisposed) return;
-                _benhDangXem = detail.Benh;
-                _thuocBenhDangXem = detail.ThuocLienQuan;
-                _bacSiBenhDangXem = detail.BacSiLienQuan;
-                _idxBacSiMan8 = 0;
-                _tabMan8 = Math.Clamp(tabIdx, 0, 3);
+                var detail = await _shell.TraCuuService.LayChiTietBenhAsync(diseaseId);
+                if (IsDisposed || detail.Benh == null) return;
 
-                if (!_shell.CheDoCapture)
+                await RunOnUiAsync(() =>
                 {
-                    _shell.TraCuuService.GhiLichSuTraCuu(
-                        detail.Benh.TenBenh,
-                        "Bệnh",
-                        $"Xem chi tiết bệnh · Nhóm {detail.Benh.TenNhom}",
-                        detail.Benh.Id,
-                        1);
-                }
+                    if (IsDisposed) return;
+                    _benhDangXem = detail.Benh;
+                    _thuocBenhDangXem = detail.ThuocLienQuan;
+                    _bacSiBenhDangXem = detail.BacSiLienQuan;
+                    _idxBacSiMan8 = 0;
+                    _tabMan8 = Math.Clamp(tabIdx, 0, 3);
 
-                NapGiaoDienMan8();
-                ChuyenCheDo(CheDoManTraCuu.ChiTietBenh);
-            });
+                    if (!_shell.CheDoCapture)
+                    {
+                        _shell.TraCuuService.GhiLichSuTraCuu(
+                            detail.Benh.TenBenh,
+                            "Bệnh",
+                            $"Xem chi tiết bệnh · Nhóm {detail.Benh.TenNhom}",
+                            detail.Benh.Id,
+                            1);
+                    }
+
+                    NapGiaoDienMan8();
+                    ChuyenCheDo(CheDoManTraCuu.ChiTietBenh);
+                });
+            }
+            finally
+            {
+                _dangTaiChiTiet = false;
+                if (!IsDisposed) Cursor = Cursors.Default;
+            }
         }
 
         private void MoChiTietThuoc(int medicineId)
@@ -1634,6 +1703,7 @@ namespace HealthClient.UIToiGian
             if (IsDisposed || _benhDangXem == null) return;
             if (InvokeRequired) { BeginInvoke(NapGiaoDienMan8); return; }
             var b = _benhDangXem;
+            _viewMan8.SuspendLayout();
             _man8Inner.SuspendLayout();
             XoaVaHuyCon(_man8Inner);
 
@@ -1817,6 +1887,18 @@ namespace HealthClient.UIToiGian
                 });
 
                 int yt = this.Px(46);
+                if (_thuocBenhDangXem.Count == 0)
+                {
+                    cardThuoc.Controls.Add(new DoanChuThoang
+                    {
+                        Font = AppTheme.ChuThuong,
+                        ForeColor = AppTheme.ChuPhu,
+                        BackColor = AppTheme.NenTrang,
+                        Text = "Bệnh lý này cần bác sĩ thăm khám và chỉ định điều trị trực tiếp tại cơ sở y tế — không tự ý dùng thuốc tại nhà.",
+                        GianDongPx = this.Px(4),
+                        Bounds = new Rectangle(this.Px(16), yt, wHalf - this.Px(32), hBot - yt - this.Px(20))
+                    });
+                }
                 for (int i = 0; i < _thuocBenhDangXem.Count; i++)
                 {
                     var med = _thuocBenhDangXem[i];
@@ -2055,6 +2137,18 @@ namespace HealthClient.UIToiGian
 
                     cardBs.Controls.AddRange(new Control[] { btnCopy, btnChat });
                 }
+                else
+                {
+                    cardBs.Controls.Add(new DoanChuThoang
+                    {
+                        Font = AppTheme.ChuThuong,
+                        ForeColor = AppTheme.ChuPhu,
+                        BackColor = AppTheme.NenTrang,
+                        Text = "Vui lòng liên hệ cơ sở y tế hoặc mục Bác sĩ & Tư vấn để được hỗ trợ chuyên khoa.",
+                        GianDongPx = this.Px(4),
+                        Bounds = new Rectangle(this.Px(16), this.Px(46), cardBs.Width - this.Px(32), hBot - this.Px(66))
+                    });
+                }
 
                 _man8Inner.Controls.AddRange(new Control[] { cardThuoc, cardBs });
                 y = cardThuoc.Bottom + this.Px(18);
@@ -2131,7 +2225,8 @@ namespace HealthClient.UIToiGian
             }
 
             _viewMan8.CapNhatKhungCuon(_man8Inner, Math.Max(this.Px(22), (wClient - wTotal) / 2), wTotal, y);
-            _man8Inner.ResumeLayout();
+            _man8Inner.ResumeLayout(true);
+            _viewMan8.ResumeLayout(true);
         }
 
         // ==================== MAN 9: CHI TIET THUOC & DOI CHIEU HO SO ====================
@@ -2149,6 +2244,7 @@ namespace HealthClient.UIToiGian
             if (IsDisposed || _thuocDangXem == null) return;
             if (InvokeRequired) { BeginInvoke(NapGiaoDienMan9); return; }
             var m = _thuocDangXem;
+            _viewMan9.SuspendLayout();
             _man9Inner.SuspendLayout();
             XoaVaHuyCon(_man9Inner);
 
@@ -2393,7 +2489,8 @@ namespace HealthClient.UIToiGian
 
             int hTong9 = cardDoiChieu.Bottom + this.Px(20);
             _viewMan9.CapNhatKhungCuon(_man9Inner, Math.Max(this.Px(22), (wClient - wTotal) / 2), wTotal, hTong9);
-            _man9Inner.ResumeLayout();
+            _man9Inner.ResumeLayout(true);
+            _viewMan9.ResumeLayout(true);
         }
 
         private Panel TaoTheThuocCoTieuDe(string tieuDe, string doanChinh, string[] mucDuoi, int width, int height, int yDivider)

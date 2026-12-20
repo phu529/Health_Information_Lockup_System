@@ -1116,9 +1116,8 @@ namespace HealthClient.UIToiGian
                         $"Phiên đăng nhập mới trên {Environment.MachineName} lúc {nowLogin:HH:mm}",
                         $"Tài khoản @{TenDangNhapHienTai} vừa bắt đầu phiên làm việc trên thiết bị {Environment.MachineName} lúc {nowLogin:HH:mm:ss dd/MM/yyyy}.");
                 }
-
-                KiemTraNhacThietLapSauDangNhap(kiemTraHoSo: !TcpClientHelper.Shared.DangNoi);
             }
+            KiemTraNhacThietLapSauDangNhap(kiemTraHoSo: !TcpClientHelper.Shared.DangNoi);
 
             if (!CheDoCapture && TcpClientHelper.Shared.DangNoi)
             {
@@ -1206,8 +1205,7 @@ namespace HealthClient.UIToiGian
                     }
                     if (tb != null && !ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
                         KhoThongBaoHeThong.NapTuServer(tb);
-                    if (LaCheDoGiaoDienThuan)
-                        KiemTraNhacThietLapSauDangNhap(kiemTraHoSo: true);
+                    KiemTraNhacThietLapSauDangNhap(kiemTraHoSo: true);
                 }
 
                 if (IsHandleCreated) BeginInvoke(new Action(CapNhatUi));

@@ -1036,21 +1036,23 @@ internal sealed class AdminContentRepository
             foreach (var sym in symptomList)
             {
                 string normSymTen = TextNormalizer.RemoveDiacritics(sym.Ten);
-                bool directHit = (normTok.Length >= 2 && normSymTen.Contains(normTok, StringComparison.OrdinalIgnoreCase)) ||
-                                 normTerms.Any(term => term.Length >= 2 && normSymTen.Contains(term, StringComparison.OrdinalIgnoreCase));
+                bool directHit = (normTok.Length >= 2 && ContainsTokenSafe(normSymTen, normTok)) ||
+                                 normTerms.Any(term => term.Length >= 2 && ContainsTokenSafe(normSymTen, term));
                 bool synHit = sym.TuDongNghia.Any(s =>
                 {
                     string normSyn = TextNormalizer.RemoveDiacritics(s);
                     return string.Equals(normSyn, normTok, StringComparison.OrdinalIgnoreCase) ||
-                           (normTok.Length >= 4 && normSyn.Contains(normTok, StringComparison.OrdinalIgnoreCase)) ||
-                           normTerms.Any(term => string.Equals(normSyn, term, StringComparison.OrdinalIgnoreCase));
+                           (normTok.Length >= 4 && ContainsTokenSafe(normSyn, normTok)) ||
+                           normTerms.Any(term =>
+                               string.Equals(normSyn, term, StringComparison.OrdinalIgnoreCase) ||
+                               (term.Length >= 4 && ContainsTokenSafe(normSyn, term)));
                 });
 
                 if (directHit || synHit)
                 {
                     tokenSymIds.Add(sym.Id);
                     selectedSymptomIds.Add(sym.Id);
-                    if (synHit && !normSymTen.Contains(normTok, StringComparison.OrdinalIgnoreCase) && synonymNotes.Count < 3)
+                    if (synHit && !ContainsTokenSafe(normSymTen, normTok) && synonymNotes.Count < 3)
                     {
                         string noteItem = $"\"{rawTok}\" → \"{sym.Ten}\"";
                         if (!synonymNotes.Contains(noteItem, StringComparer.OrdinalIgnoreCase))
@@ -1074,8 +1076,8 @@ internal sealed class AdminContentRepository
                 string normTen = TextNormalizer.RemoveDiacritics(m.TenThuoc);
                 string normHc = TextNormalizer.RemoveDiacritics(m.HoatChat);
                 return tok.NormTerms.Any(term =>
-                    normTen.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                    normHc.Contains(term, StringComparison.OrdinalIgnoreCase));
+                    ContainsTokenSafe(normTen, term) ||
+                    ContainsTokenSafe(normHc, term));
             }))
             .Take(10)
             .ToArray();
@@ -1148,8 +1150,8 @@ internal sealed class AdminContentRepository
                             string nt = TextNormalizer.RemoveDiacritics(m.TenThuoc);
                             string nh = TextNormalizer.RemoveDiacritics(m.HoatChat);
                             return tok.NormTerms.Any(term =>
-                                nt.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                                nh.Contains(term, StringComparison.OrdinalIgnoreCase));
+                                ContainsTokenSafe(nt, term) ||
+                                ContainsTokenSafe(nh, term));
                         }))
                         .Select(m => m.TenThuoc)
                         .ToArray();
@@ -1167,16 +1169,16 @@ internal sealed class AdminContentRepository
                     {
                         bool tokHit = symIds.Any(tokenSymIds.Contains) ||
                             normTerms.Any(term =>
-                                normBenh.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                                normIcd.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                                normNhom.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                                normTongQuan.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                                ContainsTokenSafe(normBenh, term) ||
+                                ContainsTokenSafe(normIcd, term) ||
+                                ContainsTokenSafe(normNhom, term) ||
+                                ContainsTokenSafe(normTongQuan, term) ||
                                 relMeds.Any(m =>
-                                    TextNormalizer.RemoveDiacritics(m.TenThuoc).Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                                    TextNormalizer.RemoveDiacritics(m.HoatChat).Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                                    ContainsTokenSafe(TextNormalizer.RemoveDiacritics(m.TenThuoc), term) ||
+                                    ContainsTokenSafe(TextNormalizer.RemoveDiacritics(m.HoatChat), term)) ||
                                 diseaseSymptoms.Any(s =>
-                                    TextNormalizer.RemoveDiacritics(s.Ten).Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                                    s.TuDongNghia.Any(syn => TextNormalizer.RemoveDiacritics(syn).Contains(term, StringComparison.OrdinalIgnoreCase))));
+                                    ContainsTokenSafe(TextNormalizer.RemoveDiacritics(s.Ten), term) ||
+                                    s.TuDongNghia.Any(syn => ContainsTokenSafe(TextNormalizer.RemoveDiacritics(syn), term))));
                         if (tokHit)
                             matchedTokenCount++;
                     }
@@ -1220,11 +1222,26 @@ internal sealed class AdminContentRepository
         int highestRisk = finalList.Length > 0 ? finalList.Max(x => x.MucNguyHiemMax) : 0;
         int duVuaCount = finalList.Count(x => x.NhomMuc >= 2);
 
+        SymptomDto[] goiYPheu = Array.Empty<SymptomDto>();
+        if (finalList.Length > 0 && selectedSymptomIds.Count < 3 && !finalList.Any(item => item.NhomMuc >= 3))
+        {
+            goiYPheu = finalList
+                .SelectMany(item => item.TrieuChungIds)
+                .Where(id => !selectedSymptomIds.Contains(id))
+                .GroupBy(id => id)
+                .OrderByDescending(g => g.Count())
+                .Select(g => symptomById.TryGetValue(g.Key, out var s) ? s : null)
+                .Where(s => s is not null)
+                .Cast<SymptomDto>()
+                .Take(4)
+                .ToArray();
+        }
+
         return new SearchResponsePayload(
             finalList,
             matchedMedicines,
             ghiChuDongNghia,
-            symptomList.Take(8).ToArray(),
+            goiYPheu,
             highestRisk,
             duVuaCount,
             doctors.FirstOrDefault(d => d.DangRanh) ?? doctors.FirstOrDefault());
@@ -1286,9 +1303,65 @@ internal sealed class AdminContentRepository
                 BuildRefLinks(nguon));
         }
 
-        var (symptomIdsByDisease, medicineIdsByDisease) = await LoadDiseaseRelationsAsync(conn, ct).ConfigureAwait(false);
-        symIds = symptomIdsByDisease.TryGetValue(diseaseId, out var sl) ? sl.ToArray() : Array.Empty<int>();
-        medIds = medicineIdsByDisease.TryGetValue(diseaseId, out var ml) ? ml.ToArray() : Array.Empty<int>();
+        var symIdList = new List<int>();
+        using (var sCmd = conn.CreateCommand())
+        {
+            sCmd.CommandText = """
+                SELECT SymptomID
+                FROM dbo.DiseaseSymptoms
+                WHERE DiseaseID = @Id
+                ORDER BY MucDoLienQuan DESC, SymptomID ASC;
+                """;
+            sCmd.Parameters.Add("@Id", SqlDbType.Int).Value = diseaseId;
+            await using var sr = await sCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await sr.ReadAsync(ct).ConfigureAwait(false))
+                symIdList.Add(sr.GetInt32(0));
+        }
+
+        var relMedsList = new List<MedicineSummaryDto>();
+        using (var mCmd = conn.CreateCommand())
+        {
+            mCmd.CommandText = """
+                SELECT m.MedicineID, m.TenThuoc, ISNULL(m.HoatChat, N''), ISNULL(m.DangBaoChe, N''),
+                       ISNULL(m.ChiDinh, N''), ISNULL(m.ChongChiDinh, N''), ISNULL(m.CanhBao, N''),
+                       m.CanKeDon, ISNULL(m.Nguon, N''), m.NgayTruyCap
+                FROM dbo.DiseaseMedicines dm
+                INNER JOIN dbo.Medicines m ON m.MedicineID = dm.MedicineID
+                WHERE dm.DiseaseID = @Id AND m.IsActive = 1
+                ORDER BY m.MedicineID ASC;
+                """;
+            mCmd.Parameters.Add("@Id", SqlDbType.Int).Value = diseaseId;
+            await using var mr = await mCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await mr.ReadAsync(ct).ConfigureAwait(false))
+            {
+                string luuY = mr.GetString(6);
+                string medNguon = mr.GetString(8);
+                string medNgay = mr.IsDBNull(9) ? DateTime.Now.ToString("dd/MM/yyyy") : mr.GetDateTime(9).ToString("dd/MM/yyyy");
+                string[] diUngKeywords = string.IsNullOrWhiteSpace(luuY)
+                    ? Array.Empty<string>()
+                    : luuY.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+                relMedsList.Add(new MedicineSummaryDto(
+                    mr.GetInt32(0),
+                    mr.GetString(1),
+                    mr.GetString(2),
+                    mr.GetString(3),
+                    mr.GetString(4),
+                    mr.GetString(5),
+                    luuY,
+                    mr.GetBoolean(7),
+                    diUngKeywords,
+                    string.Empty,
+                    string.Empty,
+                    Array.Empty<string>(),
+                    medNguon,
+                    medNgay,
+                    BuildRefLinks(medNguon)));
+            }
+        }
+
+        symIds = symIdList.ToArray();
+        medIds = relMedsList.Select(m => m.Id).ToArray();
         detail = detail with
         {
             SoTrieuChungDu = Math.Clamp(symIds.Length, 1, 5),
@@ -1296,15 +1369,56 @@ internal sealed class AdminContentRepository
             ThuocIds = medIds
         };
 
-        var allMeds = (await LoadAllMedicinesAsync(conn, ct).ConfigureAwait(false)).ToDictionary(m => m.Id);
-        var relMeds = medIds
-            .Select(id => allMeds.TryGetValue(id, out var m) ? m : null)
-            .Where(m => m is not null)
-            .Cast<MedicineSummaryDto>()
+        string normDetailNhom = TextNormalizer.RemoveDiacritics(detail.TenNhom);
+        var allDoctors = await LoadActiveDoctorsAsync(conn, ct).ConfigureAwait(false);
+        var orderedDoctors = allDoctors
+            .Select(d =>
+            {
+                string docMa = MapCategoryNameToCode(d.ChuyenKhoa);
+                string normCk = TextNormalizer.RemoveDiacritics(d.ChuyenKhoa);
+                bool exactSpec = string.Equals(docMa, detail.MaNhom, StringComparison.OrdinalIgnoreCase) ||
+                                 (!string.IsNullOrWhiteSpace(normCk) && !string.IsNullOrWhiteSpace(normDetailNhom) &&
+                                  (normDetailNhom.Contains(normCk, StringComparison.OrdinalIgnoreCase) ||
+                                   normCk.Contains(normDetailNhom, StringComparison.OrdinalIgnoreCase)));
+                bool isGeneral = normCk.Contains("da khoa", StringComparison.OrdinalIgnoreCase) ||
+                                 normCk.Contains("tu van chung", StringComparison.OrdinalIgnoreCase);
+                return (Doc: d, Exact: exactSpec, General: isGeneral);
+            })
+            .Where(x => x.Exact || x.General)
+            .OrderBy(x => x.Exact ? 0 : 1)
+            .ThenByDescending(x => x.Doc.DangRanh)
+            .ThenBy(x => x.Doc.Id)
+            .Select(x => x.Doc)
             .ToArray();
 
-        var doctors = await LoadActiveDoctorsAsync(conn, ct).ConfigureAwait(false);
-        return new GetDetailResponsePayload(detail, relMeds, doctors.ToArray());
+        return new GetDetailResponsePayload(detail, relMedsList.ToArray(), orderedDoctors);
+    }
+
+    private static bool ContainsTokenSafe(string normalizedHaystack, string normalizedToken)
+    {
+        if (string.IsNullOrWhiteSpace(normalizedHaystack) || string.IsNullOrWhiteSpace(normalizedToken))
+            return false;
+
+        if (normalizedToken.Length <= 4 && !normalizedToken.Contains(' '))
+        {
+            int start = 0;
+            while (start <= normalizedHaystack.Length - normalizedToken.Length)
+            {
+                int idx = normalizedHaystack.IndexOf(normalizedToken, start, StringComparison.OrdinalIgnoreCase);
+                if (idx < 0) return false;
+
+                bool leftOk = idx == 0 || !char.IsLetterOrDigit(normalizedHaystack[idx - 1]);
+                int end = idx + normalizedToken.Length;
+                bool rightOk = end == normalizedHaystack.Length || !char.IsLetterOrDigit(normalizedHaystack[end]);
+                if (leftOk && rightOk)
+                    return true;
+
+                start = idx + 1;
+            }
+            return false;
+        }
+
+        return normalizedHaystack.Contains(normalizedToken, StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<MedicineSummaryDto?> GetMedicineDetailAsync(int medicineId, CancellationToken ct = default)
