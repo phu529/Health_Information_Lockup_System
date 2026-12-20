@@ -506,6 +506,86 @@ BEGIN TRY
         EXEC(N'ALTER TABLE dbo.AuditLogs ALTER COLUMN HanhDong nvarchar(60) NOT NULL;');
     END;
 
+    -- Bổ sung từ đồng nghĩa y khoa tiếng Việt mặc định (idempotent) vào dbo.TuDongNghia
+    IF OBJECT_ID(N'dbo.TuDongNghia', N'U') IS NOT NULL
+    BEGIN
+        DECLARE @SynSeed TABLE (
+            TuKhoaGoc nvarchar(200) NOT NULL,
+            TuDongNghia nvarchar(200) NOT NULL,
+            LoaiDoiTuong varchar(30) NOT NULL
+        );
+
+        INSERT INTO @SynSeed (TuKhoaGoc, TuDongNghia, LoaiDoiTuong)
+        VALUES
+            (N'Đau rát họng', N'đau họng', 'Symptom'),
+            (N'Đau rát họng', N'rát họng', 'Symptom'),
+            (N'Đau rát họng', N'ngứa họng', 'Symptom'),
+            (N'Đau họng, nuốt đau', N'nuốt đau', 'Symptom'),
+            (N'Ho khan, ho có đờm', N'ho đờm', 'Symptom'),
+            (N'Ho khan, ho có đờm', N'ho có đờm', 'Symptom'),
+            (N'Ho khan, ho có đờm', N'ho khan', 'Symptom'),
+            (N'Ho khan, ho có đờm', N'ho ra đờm', 'Symptom'),
+            (N'Ho kéo dài', N'ho lâu ngày', 'Symptom'),
+            (N'Khạc đờm xanh hoặc vàng', N'khạc đờm', 'Symptom'),
+            (N'Sổ mũi, nghẹt mũi', N'sổ mũi', 'Symptom'),
+            (N'Sổ mũi, nghẹt mũi', N'chảy nước mũi', 'Symptom'),
+            (N'Sổ mũi, nghẹt mũi', N'nghẹt mũi', 'Symptom'),
+            (N'Sổ mũi, nghẹt mũi', N'tắc mũi', 'Symptom'),
+            (N'Khó thở, thở khò khè', N'khó thở', 'Symptom'),
+            (N'Khó thở, thở khò khè', N'thở khò khè', 'Symptom'),
+            (N'Khó thở, thở khò khè', N'hụt hơi', 'Symptom'),
+            (N'Khó thở, thở khò khè', N'thở gấp', 'Symptom'),
+            (N'Khàn tiếng, mất tiếng', N'khàn giọng', 'Symptom'),
+            (N'Khàn tiếng, mất tiếng', N'mất giọng', 'Symptom'),
+            (N'Hắt hơi liên tục', N'nhảy mũi', 'Symptom'),
+            (N'Sốt cao', N'sốt', 'Symptom'),
+            (N'Sốt cao', N'nóng sốt', 'Symptom'),
+            (N'Sốt cao', N'ớn lạnh', 'Symptom'),
+            (N'Mệt mỏi, suy nhược', N'mệt mỏi', 'Symptom'),
+            (N'Mệt mỏi, suy nhược', N'uể oải', 'Symptom'),
+            (N'Mệt mỏi, suy nhược', N'suy nhược', 'Symptom'),
+            (N'Đau bụng', N'đau dạ dày', 'Symptom'),
+            (N'Đau bụng', N'đau bao tử', 'Symptom'),
+            (N'Đau bụng', N'đau thượng vị', 'Symptom'),
+            (N'Buồn nôn, nôn', N'buồn nôn', 'Symptom'),
+            (N'Buồn nôn, nôn', N'mắc ói', 'Symptom'),
+            (N'Buồn nôn, nôn', N'nôn ói', 'Symptom'),
+            (N'Tiêu chảy', N'đi ngoài', 'Symptom'),
+            (N'Tiêu chảy', N'đi phân lỏng', 'Symptom'),
+            (N'Ợ chua, ợ nóng', N'trào ngược', 'Symptom'),
+            (N'Vàng da, vàng mắt', N'vàng da', 'Symptom'),
+            (N'Đau đầu, nhức mỏi cơ khớp', N'đau đầu', 'Symptom'),
+            (N'Đau đầu, nhức mỏi cơ khớp', N'nhức đầu', 'Symptom'),
+            (N'Chóng mặt', N'hoa mắt', 'Symptom'),
+            (N'Chóng mặt', N'choáng váng', 'Symptom'),
+            (N'Đau tức ngực', N'tức ngực', 'Symptom'),
+            (N'Đau tức ngực', N'đau ngực', 'Symptom'),
+            (N'Hồi hộp, đánh trống ngực', N'tim đập nhanh', 'Symptom'),
+            (N'Phát ban, nổi mẩn', N'phát ban', 'Symptom'),
+            (N'Phát ban, nổi mẩn', N'nổi mẩn đỏ', 'Symptom'),
+            (N'Phát ban, nổi mẩn', N'mề đay', 'Symptom'),
+            (N'Ngứa da', N'ngứa ngáy', 'Symptom'),
+            (N'Đau khớp', N'nhức khớp', 'Symptom'),
+            (N'Đau khớp', N'mỏi khớp', 'Symptom'),
+            (N'Đau lưng', N'nhức lưng', 'Symptom'),
+            (N'Cảm cúm mùa', N'cúm', 'Disease'),
+            (N'Viêm họng cấp', N'viêm họng', 'Disease'),
+            (N'Viêm xoang cấp', N'viêm xoang', 'Disease'),
+            (N'Trào ngược dạ dày thực quản (GERD)', N'đau bao tử', 'Disease'),
+            (N'Paracetamol', N'thuốc hạ sốt', 'Medicine'),
+            (N'Paracetamol', N'thuốc giảm đau', 'Medicine');
+
+        INSERT INTO dbo.TuDongNghia (TuKhoaGoc, TuDongNghia, LoaiDoiTuong, IsActive)
+        SELECT s.TuKhoaGoc, s.TuDongNghia, s.LoaiDoiTuong, 1
+        FROM @SynSeed AS s
+        WHERE NOT EXISTS (
+            SELECT 1
+            FROM dbo.TuDongNghia AS t
+            WHERE t.TuKhoaGoc = s.TuKhoaGoc
+              AND t.TuDongNghia = s.TuDongNghia
+        );
+    END;
+
     COMMIT TRANSACTION;
 END TRY
 BEGIN CATCH

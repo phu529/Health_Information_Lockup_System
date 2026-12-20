@@ -2314,11 +2314,29 @@ public sealed class SupportAdminClientService
         _lenhDaHoTro.Clear();
     }
 
+    private static bool LaLenhCongKhaiTuKetNoi(string command) => command switch
+    {
+        "CATALOG_GET" or
+        "CATALOG_EXTRAS_GET" or
+        "SEARCH_SYMPTOMS" or
+        "GET_DETAIL" or
+        "GET_MEDICINE" or
+        "FAQ_LIST" or
+        "HEALTH_CORNER_LIST" or
+        "BROADCAST_LIST" => true,
+        _ => false
+    };
+
     internal static async Task<BaseResponse?> GuiLenhNenNeuCoAsync(
         string command, string? payload, CancellationToken ct, TimeSpan timeout)
     {
-        if (!TcpClientHelper.Shared.DangNoi || DaBietChuaHoTro(command))
+        if (DaBietChuaHoTro(command))
             return null;
+        if (!TcpClientHelper.Shared.DangNoi &&
+            (!LaLenhCongKhaiTuKetNoi(command) || HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo))
+        {
+            return null;
+        }
         try
         {
             var resp = await TcpClientHelper.Shared.SendAsync(command, payload, ct, timeout);
@@ -2339,8 +2357,6 @@ public sealed class SupportAdminClientService
     internal static async Task<(bool ThanhCong, bool KhongHoTro, string ThongBao, BaseResponse? Response)> GuiLenhThucThiAsync(
         string command, string? payload, string tenChucNang, CancellationToken ct, TimeSpan timeout)
     {
-        if (!TcpClientHelper.Shared.DangNoi)
-            return (false, false, "Chưa kết nối tới máy chủ.", null);
         try
         {
             var resp = await TcpClientHelper.Shared.SendAsync(command, payload, ct, timeout);

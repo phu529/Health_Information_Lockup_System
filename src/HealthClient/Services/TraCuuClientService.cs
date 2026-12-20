@@ -145,11 +145,11 @@ internal sealed class TraCuuClientService
 
     public async Task<bool> NapDanhMucTuServerAsync(KhoFaqHeThong? khoFaq, CancellationToken ct = default)
     {
-        if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi) return false;
+        if (!ChoPhepKetNoiServer) return false;
         try
         {
             var resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
-                LookupCommands.CatalogGet, null, ct, TimeSpan.FromSeconds(3));
+                LookupCommands.CatalogGet, null, ct, TimeSpan.FromSeconds(6));
             if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
                 return false;
 
@@ -485,7 +485,7 @@ internal sealed class TraCuuClientService
         string rawKeyword = (tuKhoa ?? string.Empty).Trim();
         var chonIdsList = trieuChungIds.Distinct().ToArray();
 
-        if (ChoPhepKetNoiServer && TcpClientHelper.Shared.DangNoi)
+        if (ChoPhepKetNoiServer)
         {
             var serverResult = await ThuTimKiemQuaTcpAsync(
                 rawKeyword, chonIdsList, maNhomLoc, kieuSapXep,
@@ -494,32 +494,54 @@ internal sealed class TraCuuClientService
                 return serverResult;
         }
 
-        bool coDauKeyword = CoDauTiengViet(rawKeyword);
+        string[] tokens = TachTuKhoaTraCuu(rawKeyword);
         var chonIds = new HashSet<int>(chonIdsList);
 
-        // 1) Thu gom tu dong nghia (KHONG tu sua chinh ta - Muc 2.3)
-        string? ghiChuDongNghia = null;
-        if (!string.IsNullOrWhiteSpace(rawKeyword))
+        // 1) Tach nhieu tu khoa & gom tu dong nghia du phong (offline)
+        var expandedTokens = new List<(string RawTok, bool CoDau, List<string> Terms, HashSet<int> MatchedSymIds)>();
+        var synNotes = new List<string>();
+        foreach (string rawTok in tokens)
         {
-            var matchedSyn = _tcCache.FirstOrDefault(tc =>
-                tc.TuDongNghia.Any(syn => KhopChuoiChinhXac(syn, rawKeyword, coDauKeyword)));
-            if (matchedSyn != null)
+            bool coDauTok = CoDauTiengViet(rawTok);
+            var terms = MoRongTuDongNghiaOffline(rawTok);
+            var tokenSymIds = new HashSet<int>();
+
+            foreach (var tc in _tcCache)
             {
-                chonIds.Add(matchedSyn.Id);
-                if (!KhopTuKhoaChinhXac(matchedSyn.Ten, rawKeyword))
-                    ghiChuDongNghia = $"Đã gom \"{rawKeyword}\" theo từ đồng nghĩa sang triệu chứng \"{matchedSyn.Ten}\".";
+                bool directHit = terms.Any(t => KhopTuKhoaChinhXac(tc.Ten, t));
+                bool synHit = tc.TuDongNghia.Any(s => terms.Any(t => KhopChuoiChinhXac(s, t, CoDauTiengViet(t))));
+                if (directHit || synHit)
+                {
+                    tokenSymIds.Add(tc.Id);
+                    chonIds.Add(tc.Id);
+                    if (!KhopTuKhoaChinhXac(tc.Ten, rawTok) && synNotes.Count < 3)
+                    {
+                        string note = $"\"{rawTok}\" → \"{tc.Ten}\"";
+                        if (!synNotes.Contains(note, StringComparer.OrdinalIgnoreCase))
+                            synNotes.Add(note);
+                    }
+                }
             }
+
+            expandedTokens.Add((rawTok, coDauTok, terms, tokenSymIds));
         }
 
-        // 2) Tim thuoc khop chinh xac theo tu/cum tu voi tu khoa (VD: Paracetamol, Amoxicillin, Oresol...)
+        string? ghiChuDongNghia = synNotes.Count > 0
+            ? (tokens.Length > 1
+                ? $"Đã tách {tokens.Length} từ khóa; gom đồng nghĩa {string.Join(", ", synNotes)}."
+                : $"Đã gom từ đồng nghĩa {synNotes[0]}.")
+            : (tokens.Length > 1 ? $"Đang lọc theo {tokens.Length} từ khóa triệu chứng nhập vào." : null);
+
+        // 2) Tim thuoc khop chinh xac theo tung tu khoa / tu dong nghia
         var thuocKhopTuKhoa = new List<ThuocThamKhaoItem>();
-        if (!string.IsNullOrWhiteSpace(rawKeyword))
+        if (expandedTokens.Count > 0)
         {
             foreach (var med in _thuocCache)
             {
-                bool matchMed = KhopTuKhoaChinhXac(med.TenThuoc, rawKeyword)
-                             || KhopTuKhoaChinhXac(med.HoatChat, rawKeyword)
-                             || med.TuKhoaDiUng.Any(k => KhopTuKhoaChinhXac(k, rawKeyword));
+                bool matchMed = expandedTokens.Any(tok => tok.Terms.Any(term =>
+                    KhopTuKhoaChinhXac(med.TenThuoc, term)
+                    || KhopTuKhoaChinhXac(med.HoatChat, term)
+                    || med.TuKhoaDiUng.Any(k => KhopTuKhoaChinhXac(k, term))));
                 if (matchMed)
                     thuocKhopTuKhoa.Add(med);
             }
@@ -529,8 +551,8 @@ internal sealed class TraCuuClientService
         string serverNote = "Chế độ giao diện cục bộ (chưa kết nối máy chủ)";
 
         // 3) Tinh diem khop r = x / SoTrieuChungDu tren danh muc du phong offline
-        var matches = new List<KetQuaTraCuuBenh>();
-        bool hasQuery = !string.IsNullOrWhiteSpace(rawKeyword) || chonIds.Count > 0 || !string.IsNullOrWhiteSpace(maNhomLoc);
+        var matches = new List<(KetQuaTraCuuBenh Item, int SoTuKhoaKhop)>();
+        bool hasQuery = expandedTokens.Count > 0 || chonIds.Count > 0 || !string.IsNullOrWhiteSpace(maNhomLoc);
         int soBenhAnDoLocDuVua = 0;
 
         foreach (var benh in _benhCache)
@@ -551,33 +573,55 @@ internal sealed class TraCuuClientService
                 bs.HopLeNhanPhieu && bs.DangRanh && string.Equals(bs.ChuyenKhoa, benh.ChuyenKhoa, StringComparison.OrdinalIgnoreCase));
 
             string[] thuocKhopTrenBenh = Array.Empty<string>();
-            if (!string.IsNullOrWhiteSpace(rawKeyword))
+            if (expandedTokens.Count > 0)
             {
                 thuocKhopTrenBenh = thuocBenh
-                    .Where(m => KhopTuKhoaChinhXac(m.TenThuoc, rawKeyword)
-                             || KhopTuKhoaChinhXac(m.HoatChat, rawKeyword)
-                             || m.TuKhoaDiUng.Any(k => KhopTuKhoaChinhXac(k, rawKeyword)))
+                    .Where(m => expandedTokens.Any(tok => tok.Terms.Any(term =>
+                        KhopTuKhoaChinhXac(m.TenThuoc, term)
+                        || KhopTuKhoaChinhXac(m.HoatChat, term)
+                        || m.TuKhoaDiUng.Any(k => KhopTuKhoaChinhXac(k, term)))))
                     .Select(m => m.TenThuoc)
                     .ToArray();
             }
 
-            bool matchKeyword = true;
-            if (!string.IsNullOrWhiteSpace(rawKeyword))
-            {
-                bool inName = KhopTuKhoaChinhXac(benh.TenBenh, rawKeyword)
-                           || KhopChuoiChinhXac(benh.MaIcd, rawKeyword, coDauKeyword);
-                bool inSpecialty = KhopTuKhoaChinhXac(benh.ChuyenKhoa, rawKeyword)
-                                || KhopTuKhoaChinhXac(benh.TenNhom, rawKeyword);
-                bool inMed = thuocKhopTrenBenh.Length > 0;
-                bool inSym = chonIds.Any(id => benh.TrieuChungIds.Contains(id)) ||
-                    benh.TrieuChungIds
-                        .Select(TimTrieuChungTheoId)
-                        .Any(tc => tc != null && (KhopTuKhoaChinhXac(tc.Ten, rawKeyword)
-                                               || tc.TuDongNghia.Any(s => KhopChuoiChinhXac(s, rawKeyword, coDauKeyword))));
+            var benhSymptoms = benh.TrieuChungIds
+                .Select(TimTrieuChungTheoId)
+                .Where(tc => tc != null)
+                .Cast<TrieuChungItem>()
+                .ToArray();
 
-                matchKeyword = inName || inSpecialty || inMed || inSym;
+            int soTuKhoaKhop = 0;
+            bool matchTenTrucTiep = false;
+            if (expandedTokens.Count > 0)
+            {
+                foreach (var (rawTok, coDauTok, terms, tokenSymIds) in expandedTokens)
+                {
+                    bool tokDirect = terms.Any(term =>
+                    {
+                        bool coDauTerm = CoDauTiengViet(term);
+                        return KhopTuKhoaChinhXac(benh.TenBenh, term)
+                            || KhopChuoiChinhXac(benh.MaIcd, term, coDauTerm)
+                            || KhopTuKhoaChinhXac(benh.ChuyenKhoa, term)
+                            || KhopTuKhoaChinhXac(benh.TenNhom, term)
+                            || thuocBenh.Any(m =>
+                                KhopTuKhoaChinhXac(m.TenThuoc, term)
+                                || KhopTuKhoaChinhXac(m.HoatChat, term)
+                                || m.TuKhoaDiUng.Any(k => KhopTuKhoaChinhXac(k, term)));
+                    });
+                    if (tokDirect)
+                        matchTenTrucTiep = true;
+
+                    bool tokSym = benh.TrieuChungIds.Any(tokenSymIds.Contains) ||
+                        benhSymptoms.Any(tc => terms.Any(term =>
+                            KhopTuKhoaChinhXac(tc.Ten, term) ||
+                            tc.TuDongNghia.Any(s => KhopChuoiChinhXac(s, term, CoDauTiengViet(term)))));
+
+                    if (tokDirect || tokSym)
+                        soTuKhoaKhop++;
+                }
             }
 
+            bool matchKeyword = expandedTokens.Count == 0 || soTuKhoaKhop > 0;
             if (!matchKeyword) continue;
 
             if (chiThuocKhongKeDon && !coOtc)
@@ -609,13 +653,7 @@ internal sealed class TraCuuClientService
                 }
                 soKhop = Math.Min(soKhop, tongTcBenh);
 
-                bool matchTenTrucTiep = !string.IsNullOrWhiteSpace(rawKeyword) &&
-                    (KhopTuKhoaChinhXac(benh.TenBenh, rawKeyword) ||
-                     KhopTuKhoaChinhXac(benh.ChuyenKhoa, rawKeyword) ||
-                     KhopChuoiChinhXac(benh.MaIcd, rawKeyword, coDauKeyword) ||
-                     thuocKhopTrenBenh.Length > 0);
-
-                if (soKhop == 0 && !matchTenTrucTiep)
+                if (soKhop == 0 && !matchTenTrucTiep && soTuKhoaKhop == 0)
                     continue;
             }
             else if (!hasQuery || thuocKhopTrenBenh.Length > 0)
@@ -638,47 +676,50 @@ internal sealed class TraCuuClientService
             if (chiCanhBao115 && mucNguyBenhMax == 0)
                 continue;
 
-            matches.Add(new KetQuaTraCuuBenh(
+            matches.Add((new KetQuaTraCuuBenh(
                 item, soKhop, soDu, tongTcBenh, nhomMuc, tyLe, doPhu, nhan, mucNguyMaxBenh, thuocKhopTrenBenh,
-                mucNguyBenhMax, soTcNguyCo, tyLeNguyCo, coBsRanh, coOtc));
+                mucNguyBenhMax, soTcNguyCo, tyLeNguyCo, coBsRanh, coOtc), soTuKhoaKhop));
         }
 
-        IOrderedEnumerable<KetQuaTraCuuBenh> ordered = kieuSapXep switch
+        IOrderedEnumerable<(KetQuaTraCuuBenh Item, int SoTuKhoaKhop)> ordered = kieuSapXep switch
         {
             KieuSapXepTraCuu.PhoBienNhat => chiCanhBao115
-                ? matches.OrderByDescending(x => x.MucNguyHiemBenhMax)
-                    .ThenByDescending(x => x.TyLeTrieuChungNguyCo)
-                    .ThenByDescending(x => x.Benh.DiemPhoBien)
-                    .ThenByDescending(x => x.SoKhop)
-                : matches.OrderByDescending(x => x.Benh.DiemPhoBien)
-                    .ThenByDescending(x => x.NhomMuc)
-                    .ThenByDescending(x => x.SoKhop),
+                ? matches.OrderByDescending(x => x.Item.MucNguyHiemBenhMax)
+                    .ThenByDescending(x => x.SoTuKhoaKhop)
+                    .ThenByDescending(x => x.Item.TyLeTrieuChungNguyCo)
+                    .ThenByDescending(x => x.Item.Benh.DiemPhoBien)
+                    .ThenByDescending(x => x.Item.SoKhop)
+                : matches.OrderByDescending(x => x.Item.Benh.DiemPhoBien)
+                    .ThenByDescending(x => x.SoTuKhoaKhop)
+                    .ThenByDescending(x => x.Item.NhomMuc)
+                    .ThenByDescending(x => x.Item.SoKhop),
             KieuSapXepTraCuu.MoiNhat =>
-                matches.OrderByDescending(x => x.Benh.NgayCapNhat).ThenByDescending(x => x.Benh.DiemPhoBien),
+                matches.OrderByDescending(x => x.Item.Benh.NgayCapNhat).ThenByDescending(x => x.SoTuKhoaKhop).ThenByDescending(x => x.Item.Benh.DiemPhoBien),
             KieuSapXepTraCuu.TenBenhAZ =>
-                matches.OrderBy(x => x.Benh.TenBenh, StringComparer.Create(new CultureInfo("vi-VN"), true)),
-            _ => chonIds.Count > 0
+                matches.OrderBy(x => x.Item.Benh.TenBenh, StringComparer.Create(new CultureInfo("vi-VN"), true)),
+            _ => chonIds.Count > 0 || expandedTokens.Count > 0
                 ? matches
-                    .OrderByDescending(x => x.NhomMuc)
-                    .ThenByDescending(x => x.MucNguyHiemMax)
-                    .ThenByDescending(x => x.SoKhop)
-                    .ThenByDescending(x => x.DoPhu)
-                    .ThenByDescending(x => x.MucNguyHiemBenhMax)
-                    .ThenByDescending(x => x.TyLeTrieuChungNguyCo)
-                    .ThenByDescending(x => x.Benh.DiemPhoBien)
+                    .OrderByDescending(x => x.SoTuKhoaKhop)
+                    .ThenByDescending(x => x.Item.NhomMuc)
+                    .ThenByDescending(x => x.Item.MucNguyHiemMax)
+                    .ThenByDescending(x => x.Item.SoKhop)
+                    .ThenByDescending(x => x.Item.DoPhu)
+                    .ThenByDescending(x => x.Item.MucNguyHiemBenhMax)
+                    .ThenByDescending(x => x.Item.TyLeTrieuChungNguyCo)
+                    .ThenByDescending(x => x.Item.Benh.DiemPhoBien)
                 : (chiCanhBao115
                     ? matches
-                        .OrderByDescending(x => x.MucNguyHiemBenhMax)
-                        .ThenByDescending(x => x.TyLeTrieuChungNguyCo)
-                        .ThenByDescending(x => x.SoTrieuChungNguyCo)
-                        .ThenByDescending(x => x.Benh.DiemPhoBien)
+                        .OrderByDescending(x => x.Item.MucNguyHiemBenhMax)
+                        .ThenByDescending(x => x.Item.TyLeTrieuChungNguyCo)
+                        .ThenByDescending(x => x.Item.SoTrieuChungNguyCo)
+                        .ThenByDescending(x => x.Item.Benh.DiemPhoBien)
                     : matches
-                        .OrderByDescending(x => x.NhomMuc)
-                        .ThenByDescending(x => x.MucNguyHiemBenhMax)
-                        .ThenByDescending(x => x.Benh.DiemPhoBien))
+                        .OrderByDescending(x => x.Item.NhomMuc)
+                        .ThenByDescending(x => x.Item.MucNguyHiemBenhMax)
+                        .ThenByDescending(x => x.Item.Benh.DiemPhoBien))
         };
 
-        var ketQua = ordered.ToList();
+        var ketQua = ordered.Select(x => x.Item).ToList();
 
         // 5) Loc pheu dong khi nhap it trieu chung (<= 1 trieu chung hoac muc cao nhat chua dat Du)
         var goiYPheu = new List<TrieuChungItem>();
@@ -708,7 +749,7 @@ internal sealed class TraCuuClientService
     public async Task<(BenhLyItem? Benh, List<ThuocThamKhaoItem> ThuocLienQuan, List<BacSiGoiYItem> BacSiLienQuan, bool TuServer)> LayChiTietBenhAsync(
         int diseaseId, CancellationToken ct = default)
     {
-        if (ChoPhepKetNoiServer && TcpClientHelper.Shared.DangNoi)
+        if (ChoPhepKetNoiServer)
         {
             var fromServer = await ThuLayChiTietQuaTcpAsync(diseaseId, ct);
             if (fromServer != null)
@@ -801,7 +842,7 @@ internal sealed class TraCuuClientService
 
     public async Task<ThuocThamKhaoItem?> LayThuocTuServerAsync(int medicineId, CancellationToken ct = default)
     {
-        if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
+        if (!ChoPhepKetNoiServer)
             return LayThuocTheoId(medicineId);
 
         try
@@ -1102,7 +1143,7 @@ internal sealed class TraCuuClientService
 
     public async Task<List<BroadcastItemDto>?> TaiThongBaoHeThongAsync(CancellationToken ct = default)
     {
-        if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi) return null;
+        if (!ChoPhepKetNoiServer) return null;
         try
         {
             var resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
@@ -1116,6 +1157,73 @@ internal sealed class TraCuuClientService
         {
             return null;
         }
+    }
+
+    private static readonly (string Goc, string DongNghia)[] _tuDongNghiaOfflineMacDinh =
+    [
+        ("Đau rát họng", "đau họng"),
+        ("Đau họng, nuốt đau", "nuốt đau"),
+        ("Ho khan, ho có đờm", "ho đờm"),
+        ("Ho khan, ho có đờm", "ho có đờm"),
+        ("Ho khan, ho có đờm", "ho khan"),
+        ("Sổ mũi, nghẹt mũi", "sổ mũi"),
+        ("Sổ mũi, nghẹt mũi", "chảy nước mũi"),
+        ("Sổ mũi, nghẹt mũi", "nghẹt mũi"),
+        ("Khó thở, thở khò khè", "khó thở"),
+        ("Sốt cao", "sốt"),
+        ("Mệt mỏi, suy nhược", "mệt mỏi"),
+        ("Đau bụng", "đau dạ dày"),
+        ("Đau bụng", "đau bao tử"),
+        ("Buồn nôn, nôn", "buồn nôn"),
+        ("Buồn nôn, nôn", "mắc ói"),
+        ("Tiêu chảy", "đi ngoài"),
+        ("Đau đầu, nhức mỏi cơ khớp", "đau đầu"),
+        ("Đau đầu, nhức mỏi cơ khớp", "nhức đầu"),
+        ("Chóng mặt", "hoa mắt"),
+        ("Đau tức ngực", "tức ngực"),
+        ("Phát ban, nổi mẩn", "phát ban"),
+        ("Cảm cúm mùa", "cúm"),
+        ("Viêm họng cấp", "viêm họng"),
+        ("Paracetamol", "thuốc hạ sốt")
+    ];
+
+    private static string[] TachTuKhoaTraCuu(string? rawKeyword)
+    {
+        if (string.IsNullOrWhiteSpace(rawKeyword))
+            return Array.Empty<string>();
+
+        string normalized = rawKeyword
+            .Replace('\t', ' ')
+            .Replace("\r", ",")
+            .Replace("\n", ",")
+            .Replace(';', ',')
+            .Replace('+', ',')
+            .Replace('/', ',');
+
+        var list = new List<string>();
+        foreach (string piece in normalized.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            foreach (string sub in piece.Split([" và ", " VÀ ", " Và "], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (!string.IsNullOrWhiteSpace(sub) && !list.Contains(sub, StringComparer.OrdinalIgnoreCase))
+                    list.Add(sub);
+            }
+        }
+        return list.ToArray();
+    }
+
+    private static List<string> MoRongTuDongNghiaOffline(string rawTok)
+    {
+        var terms = new List<string> { rawTok };
+        bool coDau = CoDauTiengViet(rawTok);
+        foreach (var (goc, dn) in _tuDongNghiaOfflineMacDinh)
+        {
+            if (KhopChuoiChinhXac(dn, rawTok, coDau) && !terms.Contains(goc, StringComparer.OrdinalIgnoreCase))
+                terms.Add(goc);
+            if (KhopChuoiChinhXac(goc, rawTok, coDau) && !terms.Contains(dn, StringComparer.OrdinalIgnoreCase))
+                terms.Add(dn);
+        }
+        return terms;
     }
 
     private async Task<KetQuaTraCuuTongHop?> ThuTimKiemQuaTcpAsync(

@@ -10,6 +10,69 @@ namespace HealthServer;
 internal sealed class AdminContentRepository
 {
     private readonly DatabaseHelper _database;
+    private static volatile bool _synonymsSeeded;
+    private static readonly SemaphoreSlim SynonymSeedGate = new(1, 1);
+
+    private static readonly (string Goc, string DongNghia, string Loai)[] DefaultSynonyms =
+    [
+        ("Đau rát họng", "đau họng", "Symptom"),
+        ("Đau rát họng", "rát họng", "Symptom"),
+        ("Đau rát họng", "ngứa họng", "Symptom"),
+        ("Đau họng, nuốt đau", "nuốt đau", "Symptom"),
+        ("Ho khan, ho có đờm", "ho đờm", "Symptom"),
+        ("Ho khan, ho có đờm", "ho có đờm", "Symptom"),
+        ("Ho khan, ho có đờm", "ho khan", "Symptom"),
+        ("Ho khan, ho có đờm", "ho ra đờm", "Symptom"),
+        ("Ho kéo dài", "ho lâu ngày", "Symptom"),
+        ("Khạc đờm xanh hoặc vàng", "khạc đờm", "Symptom"),
+        ("Sổ mũi, nghẹt mũi", "sổ mũi", "Symptom"),
+        ("Sổ mũi, nghẹt mũi", "chảy nước mũi", "Symptom"),
+        ("Sổ mũi, nghẹt mũi", "nghẹt mũi", "Symptom"),
+        ("Sổ mũi, nghẹt mũi", "tắc mũi", "Symptom"),
+        ("Khó thở, thở khò khè", "khó thở", "Symptom"),
+        ("Khó thở, thở khò khè", "thở khò khè", "Symptom"),
+        ("Khó thở, thở khò khè", "hụt hơi", "Symptom"),
+        ("Khó thở, thở khò khè", "thở gấp", "Symptom"),
+        ("Khàn tiếng, mất tiếng", "khàn giọng", "Symptom"),
+        ("Khàn tiếng, mất tiếng", "mất giọng", "Symptom"),
+        ("Hắt hơi liên tục", "nhảy mũi", "Symptom"),
+        ("Sốt cao", "sốt", "Symptom"),
+        ("Sốt cao", "nóng sốt", "Symptom"),
+        ("Sốt cao", "ớn lạnh", "Symptom"),
+        ("Mệt mỏi, suy nhược", "mệt mỏi", "Symptom"),
+        ("Mệt mỏi, suy nhược", "uể oải", "Symptom"),
+        ("Mệt mỏi, suy nhược", "suy nhược", "Symptom"),
+        ("Đau bụng", "đau dạ dày", "Symptom"),
+        ("Đau bụng", "đau bao tử", "Symptom"),
+        ("Đau bụng", "đau thượng vị", "Symptom"),
+        ("Buồn nôn, nôn", "buồn nôn", "Symptom"),
+        ("Buồn nôn, nôn", "mắc ói", "Symptom"),
+        ("Buồn nôn, nôn", "nôn ói", "Symptom"),
+        ("Tiêu chảy", "đi ngoài", "Symptom"),
+        ("Tiêu chảy", "đi phân lỏng", "Symptom"),
+        ("Ợ chua, ợ nóng", "trào ngược", "Symptom"),
+        ("Vàng da, vàng mắt", "vàng da", "Symptom"),
+        ("Đau đầu, nhức mỏi cơ khớp", "đau đầu", "Symptom"),
+        ("Đau đầu, nhức mỏi cơ khớp", "nhức đầu", "Symptom"),
+        ("Chóng mặt", "hoa mắt", "Symptom"),
+        ("Chóng mặt", "choáng váng", "Symptom"),
+        ("Đau tức ngực", "tức ngực", "Symptom"),
+        ("Đau tức ngực", "đau ngực", "Symptom"),
+        ("Hồi hộp, đánh trống ngực", "tim đập nhanh", "Symptom"),
+        ("Phát ban, nổi mẩn", "phát ban", "Symptom"),
+        ("Phát ban, nổi mẩn", "nổi mẩn đỏ", "Symptom"),
+        ("Phát ban, nổi mẩn", "mề đay", "Symptom"),
+        ("Ngứa da", "ngứa ngáy", "Symptom"),
+        ("Đau khớp", "nhức khớp", "Symptom"),
+        ("Đau khớp", "mỏi khớp", "Symptom"),
+        ("Đau lưng", "nhức lưng", "Symptom"),
+        ("Cảm cúm mùa", "cúm", "Disease"),
+        ("Viêm họng cấp", "viêm họng", "Disease"),
+        ("Viêm xoang cấp", "viêm xoang", "Disease"),
+        ("Trào ngược dạ dày thực quản (GERD)", "đau bao tử", "Disease"),
+        ("Paracetamol", "thuốc hạ sốt", "Medicine"),
+        ("Paracetamol", "thuốc giảm đau", "Medicine")
+    ];
 
     public AdminContentRepository(DatabaseHelper database)
     {
@@ -640,6 +703,7 @@ internal sealed class AdminContentRepository
     {
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
+        await EnsureDefaultSynonymsSeededAsync(conn, ct).ConfigureAwait(false);
 
         var synByTerm = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         using (var synCmd = conn.CreateCommand())
@@ -927,8 +991,10 @@ internal sealed class AdminContentRepository
     {
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
+        await EnsureDefaultSynonymsSeededAsync(conn, ct).ConfigureAwait(false);
 
-        var synByTerm = await LoadSynonymLookupAsync(conn, ct).ConfigureAwait(false);
+        var allSynonyms = await LoadAllSynonymsAsync(conn, ct).ConfigureAwait(false);
+        var synByTerm = BuildSymptomSynonymLookup(allSynonyms);
         var symptomList = await LoadSymptomsListAsync(conn, synByTerm, ct).ConfigureAwait(false);
         var symptomById = symptomList.ToDictionary(s => s.Id);
 
@@ -937,33 +1003,84 @@ internal sealed class AdminContentRepository
         var doctors = await LoadActiveDoctorsAsync(conn, ct).ConfigureAwait(false);
 
         string keyword = (req.Keyword ?? string.Empty).Trim();
-        string normKeyword = TextNormalizer.RemoveDiacritics(keyword);
+        string[] tokens = SplitSearchTokens(keyword);
         var selectedSymptomIds = new HashSet<int>(req.SymptomIds ?? Array.Empty<int>());
 
-        string? ghiChuDongNghia = null;
-        if (!string.IsNullOrWhiteSpace(normKeyword))
+        var expandedTermsPerToken = new List<(string RawToken, HashSet<string> NormTerms, HashSet<int> MatchedSymptomIds)>();
+        var synonymNotes = new List<string>();
+
+        foreach (string rawTok in tokens)
         {
-            foreach (var sym in symptomList)
+            string normTok = TextNormalizer.RemoveDiacritics(rawTok).Trim();
+            if (string.IsNullOrWhiteSpace(normTok)) continue;
+
+            var normTerms = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { normTok };
+            foreach (var (goc, dn, _) in allSynonyms)
             {
-                bool matchedSyn = sym.TuDongNghia.Any(s =>
-                    string.Equals(TextNormalizer.RemoveDiacritics(s), normKeyword, StringComparison.OrdinalIgnoreCase));
-                if (matchedSyn)
+                string normGoc = TextNormalizer.RemoveDiacritics(goc).Trim();
+                string normDn = TextNormalizer.RemoveDiacritics(dn).Trim();
+                if (string.IsNullOrWhiteSpace(normGoc) || string.IsNullOrWhiteSpace(normDn)) continue;
+
+                if (string.Equals(normDn, normTok, StringComparison.OrdinalIgnoreCase) ||
+                    (normTok.Length >= 4 && normDn.Contains(normTok, StringComparison.OrdinalIgnoreCase)))
                 {
-                    selectedSymptomIds.Add(sym.Id);
-                    if (!TextNormalizer.RemoveDiacritics(sym.Ten).Contains(normKeyword, StringComparison.OrdinalIgnoreCase))
-                        ghiChuDongNghia ??= $"Đã gom \"{keyword}\" theo từ đồng nghĩa sang triệu chứng \"{sym.Ten}\".";
+                    normTerms.Add(normGoc);
+                }
+                if (string.Equals(normGoc, normTok, StringComparison.OrdinalIgnoreCase))
+                {
+                    normTerms.Add(normDn);
                 }
             }
+
+            var tokenSymIds = new HashSet<int>();
+            foreach (var sym in symptomList)
+            {
+                string normSymTen = TextNormalizer.RemoveDiacritics(sym.Ten);
+                bool directHit = (normTok.Length >= 2 && normSymTen.Contains(normTok, StringComparison.OrdinalIgnoreCase)) ||
+                                 normTerms.Any(term => term.Length >= 2 && normSymTen.Contains(term, StringComparison.OrdinalIgnoreCase));
+                bool synHit = sym.TuDongNghia.Any(s =>
+                {
+                    string normSyn = TextNormalizer.RemoveDiacritics(s);
+                    return string.Equals(normSyn, normTok, StringComparison.OrdinalIgnoreCase) ||
+                           (normTok.Length >= 4 && normSyn.Contains(normTok, StringComparison.OrdinalIgnoreCase)) ||
+                           normTerms.Any(term => string.Equals(normSyn, term, StringComparison.OrdinalIgnoreCase));
+                });
+
+                if (directHit || synHit)
+                {
+                    tokenSymIds.Add(sym.Id);
+                    selectedSymptomIds.Add(sym.Id);
+                    if (synHit && !normSymTen.Contains(normTok, StringComparison.OrdinalIgnoreCase) && synonymNotes.Count < 3)
+                    {
+                        string noteItem = $"\"{rawTok}\" → \"{sym.Ten}\"";
+                        if (!synonymNotes.Contains(noteItem, StringComparer.OrdinalIgnoreCase))
+                            synonymNotes.Add(noteItem);
+                    }
+                }
+            }
+
+            expandedTermsPerToken.Add((rawTok, normTerms, tokenSymIds));
         }
 
+        string? ghiChuDongNghia = synonymNotes.Count > 0
+            ? (tokens.Length > 1
+                ? $"Đã tách {tokens.Length} từ khóa; gom đồng nghĩa {string.Join(", ", synonymNotes)}."
+                : $"Đã gom từ đồng nghĩa {synonymNotes[0]}.")
+            : (tokens.Length > 1 ? $"Đang tra cứu kết hợp {tokens.Length} triệu chứng/từ khóa nhập vào." : null);
+
         var matchedMedicines = medicinesById.Values
-            .Where(m => !string.IsNullOrWhiteSpace(normKeyword) &&
-                        (TextNormalizer.RemoveDiacritics(m.TenThuoc).Contains(normKeyword, StringComparison.OrdinalIgnoreCase) ||
-                         TextNormalizer.RemoveDiacritics(m.HoatChat).Contains(normKeyword, StringComparison.OrdinalIgnoreCase)))
+            .Where(m => expandedTermsPerToken.Count > 0 && expandedTermsPerToken.Any(tok =>
+            {
+                string normTen = TextNormalizer.RemoveDiacritics(m.TenThuoc);
+                string normHc = TextNormalizer.RemoveDiacritics(m.HoatChat);
+                return tok.NormTerms.Any(term =>
+                    normTen.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    normHc.Contains(term, StringComparison.OrdinalIgnoreCase));
+            }))
             .Take(10)
             .ToArray();
 
-        var results = new List<SearchDiseaseItemDto>();
+        var results = new List<(SearchDiseaseItemDto Item, int MatchedTokenCount)>();
         using (var cmd = conn.CreateCommand())
         {
             cmd.CommandText = """
@@ -1013,40 +1130,63 @@ internal sealed class AdminContentRepository
                                    d.ChuyenKhoa.Contains("chung", StringComparison.OrdinalIgnoreCase)));
                 if (req.OnlyAvailableDoctor && !hasAvailDoc) continue;
 
-                string[] medMatchNames = string.IsNullOrWhiteSpace(normKeyword)
-                    ? Array.Empty<string>()
-                    : relMeds.Where(m =>
-                            TextNormalizer.RemoveDiacritics(m.TenThuoc).Contains(normKeyword, StringComparison.OrdinalIgnoreCase) ||
-                            TextNormalizer.RemoveDiacritics(m.HoatChat).Contains(normKeyword, StringComparison.OrdinalIgnoreCase))
-                        .Select(m => m.TenThuoc)
-                        .ToArray();
-
                 var diseaseSymptoms = symIds
                     .Select(id => symptomById.TryGetValue(id, out var s) ? s : null)
                     .Where(s => s is not null)
                     .Cast<SymptomDto>()
                     .ToArray();
 
+                string normBenh = TextNormalizer.RemoveDiacritics(tenBenh);
+                string normIcd = TextNormalizer.RemoveDiacritics(maIcd);
+                string normNhom = TextNormalizer.RemoveDiacritics(tenNhom);
+                string normTongQuan = TextNormalizer.RemoveDiacritics(tongQuan);
+
+                string[] medMatchNames = expandedTermsPerToken.Count == 0
+                    ? Array.Empty<string>()
+                    : relMeds.Where(m => expandedTermsPerToken.Any(tok =>
+                        {
+                            string nt = TextNormalizer.RemoveDiacritics(m.TenThuoc);
+                            string nh = TextNormalizer.RemoveDiacritics(m.HoatChat);
+                            return tok.NormTerms.Any(term =>
+                                nt.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                                nh.Contains(term, StringComparison.OrdinalIgnoreCase));
+                        }))
+                        .Select(m => m.TenThuoc)
+                        .ToArray();
+
                 int maxRisk = diseaseSymptoms.Length > 0 ? diseaseSymptoms.Max(s => s.MucNguyHiem) : 0;
                 int riskCount = diseaseSymptoms.Count(s => s.MucNguyHiem >= 2);
                 if (req.OnlyEmergency && maxRisk < 2) continue;
 
                 int x = symIds.Count(selectedSymptomIds.Contains);
-                bool matchKeyword = string.IsNullOrWhiteSpace(normKeyword) ||
-                    TextNormalizer.RemoveDiacritics(tenBenh).Contains(normKeyword, StringComparison.OrdinalIgnoreCase) ||
-                    TextNormalizer.RemoveDiacritics(maIcd).Contains(normKeyword, StringComparison.OrdinalIgnoreCase) ||
-                    TextNormalizer.RemoveDiacritics(tenNhom).Contains(normKeyword, StringComparison.OrdinalIgnoreCase) ||
-                    TextNormalizer.RemoveDiacritics(tongQuan).Contains(normKeyword, StringComparison.OrdinalIgnoreCase) ||
-                    medMatchNames.Length > 0 ||
-                    x > 0 ||
-                    diseaseSymptoms.Any(s =>
-                        TextNormalizer.RemoveDiacritics(s.Ten).Contains(normKeyword, StringComparison.OrdinalIgnoreCase) ||
-                        s.TuDongNghia.Any(syn => TextNormalizer.RemoveDiacritics(syn).Contains(normKeyword, StringComparison.OrdinalIgnoreCase)));
+                int matchedTokenCount = 0;
 
+                if (expandedTermsPerToken.Count > 0)
+                {
+                    foreach (var (_, normTerms, tokenSymIds) in expandedTermsPerToken)
+                    {
+                        bool tokHit = symIds.Any(tokenSymIds.Contains) ||
+                            normTerms.Any(term =>
+                                normBenh.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                                normIcd.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                                normNhom.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                                normTongQuan.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                                relMeds.Any(m =>
+                                    TextNormalizer.RemoveDiacritics(m.TenThuoc).Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                                    TextNormalizer.RemoveDiacritics(m.HoatChat).Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                                diseaseSymptoms.Any(s =>
+                                    TextNormalizer.RemoveDiacritics(s.Ten).Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                                    s.TuDongNghia.Any(syn => TextNormalizer.RemoveDiacritics(syn).Contains(term, StringComparison.OrdinalIgnoreCase))));
+                        if (tokHit)
+                            matchedTokenCount++;
+                    }
+                }
+
+                bool matchKeyword = expandedTermsPerToken.Count == 0 || matchedTokenCount > 0 || x > 0;
                 if (!matchKeyword) continue;
 
                 int y = Math.Clamp(symIds.Length, 1, 5);
-                if (selectedSymptomIds.Count > 0 && x == 0 && string.IsNullOrWhiteSpace(normKeyword))
+                if (selectedSymptomIds.Count > 0 && x == 0 && expandedTermsPerToken.Count == 0)
                     continue;
 
                 double tyLe = selectedSymptomIds.Count > 0 ? (double)x / y : (matchKeyword ? 1.0 : 0.0);
@@ -1057,24 +1197,26 @@ internal sealed class AdminContentRepository
                 int maxMatchedRisk = diseaseSymptoms.Where(s => selectedSymptomIds.Contains(s.Id)).Select(s => s.MucNguyHiem).DefaultIfEmpty(maxRisk).Max();
                 double tyLeNguyCo = diseaseSymptoms.Length == 0 ? 0.0 : Math.Round((double)riskCount / diseaseSymptoms.Length, 2);
 
-                results.Add(new SearchDiseaseItemDto(
+                var dto = new SearchDiseaseItemDto(
                     did, maNhom, tenNhom, tenBenh, maIcd, mucDo, MapDiemPhoBien(mucDo),
                     ngayCapNhat, tongQuan, canhBao, y, symIds.Length, symIds, medIds,
                     tenNhom, nguon, ngayTruyCap, x, nhomMuc, Math.Round(tyLe, 2),
                     symIds.Length == 0 ? 0.0 : Math.Round((double)x / symIds.Length, 2),
                     nhanMuc, maxMatchedRisk, maxRisk, riskCount, tyLeNguyCo,
-                    medMatchNames, hasAvailDoc, hasOtc));
+                    medMatchNames, hasAvailDoc, hasOtc);
+
+                results.Add((dto, matchedTokenCount));
             }
         }
 
-        IOrderedEnumerable<SearchDiseaseItemDto> ordered = req.SortBy switch
+        IOrderedEnumerable<(SearchDiseaseItemDto Item, int MatchedTokenCount)> ordered = req.SortBy switch
         {
-            "PhoBienGiamDan" => results.OrderByDescending(x => x.DiemPhoBien).ThenByDescending(x => x.TyLe),
-            "NguyHiemGiamDan" => results.OrderByDescending(x => x.MucNguyHiemBenhMax).ThenByDescending(x => x.TyLe),
-            _ => results.OrderByDescending(x => x.TyLe).ThenByDescending(x => x.SoKhop).ThenByDescending(x => x.DiemPhoBien)
+            "PhoBienGiamDan" => results.OrderByDescending(x => x.Item.DiemPhoBien).ThenByDescending(x => x.MatchedTokenCount).ThenByDescending(x => x.Item.TyLe),
+            "NguyHiemGiamDan" => results.OrderByDescending(x => x.Item.MucNguyHiemBenhMax).ThenByDescending(x => x.MatchedTokenCount).ThenByDescending(x => x.Item.TyLe),
+            _ => results.OrderByDescending(x => x.MatchedTokenCount).ThenByDescending(x => x.Item.TyLe).ThenByDescending(x => x.Item.SoKhop).ThenByDescending(x => x.Item.DiemPhoBien)
         };
 
-        var finalList = ordered.Take(30).ToArray();
+        var finalList = ordered.Select(x => x.Item).Take(30).ToArray();
         int highestRisk = finalList.Length > 0 ? finalList.Max(x => x.MucNguyHiemMax) : 0;
         int duVuaCount = finalList.Count(x => x.NhomMuc >= 2);
 
@@ -1174,20 +1316,125 @@ internal sealed class AdminContentRepository
         return allMeds.FirstOrDefault(m => m.Id == medicineId);
     }
 
-    private static async Task<Dictionary<string, List<string>>> LoadSynonymLookupAsync(SqlConnection conn, CancellationToken ct)
+    private static string[] SplitSearchTokens(string? rawKeyword)
+    {
+        if (string.IsNullOrWhiteSpace(rawKeyword))
+            return Array.Empty<string>();
+
+        string normalized = rawKeyword
+            .Replace('\t', ' ')
+            .Replace("\r", ",")
+            .Replace("\n", ",")
+            .Replace(';', ',')
+            .Replace('+', ',')
+            .Replace('/', ',');
+
+        var list = new List<string>();
+        foreach (string piece in normalized.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            foreach (string sub in piece.Split([" và ", " VÀ ", " Và "], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (!string.IsNullOrWhiteSpace(sub) && !list.Contains(sub, StringComparer.OrdinalIgnoreCase))
+                    list.Add(sub);
+            }
+        }
+        return list.ToArray();
+    }
+
+    private static async Task EnsureDefaultSynonymsSeededAsync(SqlConnection conn, CancellationToken ct)
+    {
+        if (_synonymsSeeded) return;
+
+        await SynonymSeedGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_synonymsSeeded) return;
+
+            int existingCount = -1;
+            using (var countCmd = conn.CreateCommand())
+            {
+                countCmd.CommandText = "IF OBJECT_ID(N'dbo.TuDongNghia', N'U') IS NULL SELECT -1 ELSE SELECT COUNT(1) FROM dbo.TuDongNghia WHERE IsActive = 1;";
+                object? res = await countCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+                if (res is int c) existingCount = c;
+            }
+
+            if (existingCount >= 20 || existingCount < 0)
+            {
+                _synonymsSeeded = true;
+                return;
+            }
+
+            foreach (var (goc, dn, loai) in DefaultSynonyms)
+            {
+                using var insCmd = conn.CreateCommand();
+                insCmd.CommandText = """
+                    IF NOT EXISTS (SELECT 1 FROM dbo.TuDongNghia WHERE TuKhoaGoc = @goc AND TuDongNghia = @dn)
+                    BEGIN
+                        INSERT INTO dbo.TuDongNghia (TuKhoaGoc, TuDongNghia, LoaiDoiTuong, IsActive)
+                        VALUES (@goc, @dn, @loai, 1);
+                    END;
+                    """;
+                insCmd.Parameters.AddWithValue("@goc", goc);
+                insCmd.Parameters.AddWithValue("@dn", dn);
+                insCmd.Parameters.AddWithValue("@loai", loai);
+                await insCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+
+            _synonymsSeeded = true;
+        }
+        catch (SqlException)
+        {
+            // Giữ ổn định khi tài khoản DB chỉ có quyền đọc; tra cứu vẫn tự kết hợp DefaultSynonyms trong bộ nhớ.
+        }
+        finally
+        {
+            SynonymSeedGate.Release();
+        }
+    }
+
+    private static async Task<List<(string Goc, string DongNghia, string Loai)>> LoadAllSynonymsAsync(SqlConnection conn, CancellationToken ct)
+    {
+        var items = new List<(string Goc, string DongNghia, string Loai)>();
+        try
+        {
+            using var synCmd = conn.CreateCommand();
+            synCmd.CommandText = """
+                SELECT TuKhoaGoc, TuDongNghia, ISNULL(LoaiDoiTuong, 'General')
+                FROM dbo.TuDongNghia
+                WHERE IsActive = 1;
+                """;
+            await using var r = await synCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await r.ReadAsync(ct).ConfigureAwait(false))
+            {
+                string goc = r.GetString(0).Trim();
+                string dn = r.GetString(1).Trim();
+                string loai = r.GetString(2).Trim();
+                if (!string.IsNullOrWhiteSpace(goc) && !string.IsNullOrWhiteSpace(dn))
+                    items.Add((goc, dn, loai));
+            }
+        }
+        catch (SqlException)
+        {
+        }
+
+        if (items.Count == 0)
+            items.AddRange(DefaultSynonyms);
+
+        return items;
+    }
+
+    private static Dictionary<string, List<string>> BuildSymptomSynonymLookup(
+        IEnumerable<(string Goc, string DongNghia, string Loai)> rows)
     {
         var synByTerm = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-        using var synCmd = conn.CreateCommand();
-        synCmd.CommandText = """
-            SELECT TuKhoaGoc, TuDongNghia
-            FROM dbo.TuDongNghia
-            WHERE IsActive = 1 AND LoaiDoiTuong IN ('General', 'Symptom');
-            """;
-        await using var r = await synCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        foreach (var (goc, dn, loai) in rows)
         {
-            string goc = r.GetString(0).Trim();
-            string dn = r.GetString(1).Trim();
+            if (!string.Equals(loai, "General", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(loai, "Symptom", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             if (!synByTerm.TryGetValue(goc, out var list))
             {
                 list = new List<string>();
@@ -1197,6 +1444,12 @@ internal sealed class AdminContentRepository
                 list.Add(dn);
         }
         return synByTerm;
+    }
+
+    private static async Task<Dictionary<string, List<string>>> LoadSynonymLookupAsync(SqlConnection conn, CancellationToken ct)
+    {
+        var all = await LoadAllSynonymsAsync(conn, ct).ConfigureAwait(false);
+        return BuildSymptomSynonymLookup(all);
     }
 
     private static async Task<List<SymptomDto>> LoadSymptomsListAsync(

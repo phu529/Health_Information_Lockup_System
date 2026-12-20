@@ -832,7 +832,7 @@ namespace HealthClient.UIToiGian
                 TrinhPhatAmThanh.PhatThuCanhBao115();
 
             string statusText;
-            if (!LaCheDoGiaoDienThuan && !CheDoCapture && TcpClientHelper.Shared.DangNoi)
+            if (!LaCheDoGiaoDienThuan && !CheDoCapture)
             {
                 var (ok, statusCode, msg, _) = await TraCuuService.GuiCanhBaoKhanCapAsync("Khẩn cấp 115", 2);
                 if (IsDisposed) return;
