@@ -240,7 +240,7 @@ namespace HealthClient.UIToiGian
                     if (ketNoiServer)
                     {
                         var tuTao = _shell.KhoNhacTaiKham.LayTheoUser(uName)
-                            .Where(x => !string.Equals(x.NguonTao, "BacSiDat", StringComparison.OrdinalIgnoreCase))
+                            .Where(x => !KhoNhacTaiKham.LaDoBacSiDat(x.NguonTao))
                             .ToList();
                         if (tuTao.Count == 0)
                         {
@@ -1552,7 +1552,9 @@ namespace HealthClient.UIToiGian
                 int wIn = w - pad * 2;
                 int half = (wIn - this.Px(12)) / 2;
 
-                DateTime macDinh = banCu?.ThoiGian ?? DateTime.Now.Date.AddDays(3).AddHours(8).AddMinutes(30);
+                DateTime macDinh = banCu != null
+                    ? UserProfileHistoryService.ChuanHoaGioDiaPhuong(banCu.ThoiGian)
+                    : DateTime.Now.Date.AddDays(3).AddHours(8).AddMinutes(30);
                 _txtNgay.Text = macDinh.ToString("dd/MM/yyyy");
                 _txtGio.Text = macDinh.ToString("HH:mm");
                 if (banCu != null)
@@ -1638,7 +1640,7 @@ namespace HealthClient.UIToiGian
                     $"{_txtNgay.Text.Trim()} {_txtGio.Text.Trim()}",
                     new[] { "dd/MM/yyyy HH:mm", "d/M/yyyy H:mm" },
                     System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.None,
+                    System.Globalization.DateTimeStyles.AssumeLocal,
                     out DateTime dt))
                 {
                     HopThoaiThongBao.HienCanhBao(this, "Sai ngày giờ", "Vui lòng nhập ngày dd/MM/yyyy và giờ HH:mm hợp lệ.");

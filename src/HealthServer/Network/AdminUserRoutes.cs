@@ -24,7 +24,8 @@ internal static partial class AdminUserRoutes
         string? Email,
         string? VaiTro,
         string? MatKhau,
-        string? LyDo = null);
+        string? LyDo = null,
+        string? ChuyenKhoa = null);
 
     private sealed record SetUserRoleRequest(
         int UserId,
@@ -165,14 +166,40 @@ internal static partial class AdminUserRoutes
             return RequestRouter.Reply(request.Command, ErrorCode.Conflict, "Tên đăng nhập hoặc email đã tồn tại trên hệ thống.");
         }
 
+        string doctorSpecialty = string.IsNullOrWhiteSpace(dto.ChuyenKhoa) ? "Đa khoa" : dto.ChuyenKhoa.Trim();
+        if (doctorSpecialty.Length > 150)
+            doctorSpecialty = doctorSpecialty[..150];
+
+        if (string.Equals(normalizedRole, UserRoles.ContentAdmin, StringComparison.OrdinalIgnoreCase))
+        {
+            await using var bsConn = dbHelper.CreateConnection();
+            await bsConn.OpenAsync(ct).ConfigureAwait(false);
+            using var bsCmd = bsConn.CreateCommand();
+            bsCmd.CommandText = """
+                IF NOT EXISTS (SELECT 1 FROM dbo.BacSi WHERE UserID = @Uid)
+                BEGIN
+                    INSERT INTO dbo.BacSi (UserID, HoTen, ChuyenKhoa, Email, TrangThai, IsActive)
+                    VALUES (@Uid, @HoTen, @ChuyenKhoa, @Email, N'Sẵn sàng', 1);
+                END;
+                """;
+            bsCmd.Parameters.Add("@Uid", SqlDbType.Int).Value = newUserId;
+            bsCmd.Parameters.Add("@HoTen", SqlDbType.NVarChar, 100).Value = fullName.Length > 100 ? fullName[..100] : fullName;
+            bsCmd.Parameters.Add("@ChuyenKhoa", SqlDbType.NVarChar, 150).Value = doctorSpecialty;
+            bsCmd.Parameters.Add("@Email", SqlDbType.NVarChar, 100).Value = email.Length > 100 ? email[..100] : email;
+            await bsCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
         string clientIp = (session.DiaChiClient as IPEndPoint)?.Address.ToString() ?? session.DiaChiClient?.ToString() ?? string.Empty;
+        string specialtyNote = string.Equals(normalizedRole, UserRoles.ContentAdmin, StringComparison.OrdinalIgnoreCase)
+            ? $" · Chuyên khoa: {doctorSpecialty}"
+            : string.Empty;
         string lyDo = string.IsNullOrWhiteSpace(dto.LyDo) ? string.Empty : $" · Lý do: {dto.LyDo.Trim()}";
         await dbHelper.WriteAuditLogAsync(
             adminId,
             CreateUserCommand,
             "Users",
             newUserId.ToString(),
-            $"Cấp tài khoản {username} ({normalizedRole}){lyDo}",
+            $"Cấp tài khoản {username} ({normalizedRole}{specialtyNote}){lyDo}",
             clientIp,
             success: true,
             ct).ConfigureAwait(false);

@@ -86,6 +86,9 @@ namespace HealthClient.UIToiGian
         private string _selectedPatientUsername = string.Empty;
         private int _selectedPatientDoctorId;
         private bool _dangBoTri;
+        private string _chuyenKhoaBacSiCuaToi = "Đa khoa";
+        private bool _laBacSiTong = true;
+        private bool _daTaiChuyenKhoaBacSi;
 
         public IButtonControl? NutMacDinh => null;
         public FormField? OBatDau => null;
@@ -167,6 +170,8 @@ namespace HealthClient.UIToiGian
             _cuonGrid.CanBoTriLai += () => { if (!IsDisposed && !_dangMoChat) BoTriGrid(); };
             _cuonChat.Resize += (_, _) => BoTriKhungChat();
             _cuonChat.CanBoTriLai += () => { if (!IsDisposed && _dangMoChat) BoTriKhungChat(); };
+            if (_shell.LaContentAdmin)
+                HandleCreated += (_, _) => { if (!_daTaiChuyenKhoaBacSi) _ = TaiChuyenKhoaBacSiCuaToiAsync(); };
 
             CapNhatHienThiTheoVaiTro();
         }
@@ -184,14 +189,71 @@ namespace HealthClient.UIToiGian
             base.Dispose(disposing);
         }
 
+        private static bool LaCungChuyenKhoa(string? a, string? b)
+        {
+            if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b))
+                return false;
+            string ta = a.Trim();
+            string tb = b.Trim();
+            return ta.Contains(tb, StringComparison.OrdinalIgnoreCase) ||
+                   tb.Contains(ta, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private bool LaHoiThoaiThuocPhamViBacSi(string? chuyenKhoa)
+        {
+            if (_laBacSiTong) return true;
+            if (string.IsNullOrWhiteSpace(chuyenKhoa)) return true;
+            string ck = chuyenKhoa.Trim();
+            if (ck.Contains("Tư vấn chung", StringComparison.OrdinalIgnoreCase) ||
+                ck.Contains("Đa khoa", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            return LaCungChuyenKhoa(ck, _chuyenKhoaBacSiCuaToi);
+        }
+
+        private async Task TaiChuyenKhoaBacSiCuaToiAsync()
+        {
+            if (!_shell.LaContentAdmin || _shell.LaCheDoGiaoDienThuan || _shell.CheDoCapture)
+                return;
+            _daTaiChuyenKhoaBacSi = true;
+
+            var (ck, laTong) = await _shell.SupportAdminService.LayChuyenKhoaBacSiHienTaiAsync();
+            if (IsDisposed) return;
+
+            _chuyenKhoaBacSiCuaToi = string.IsNullOrWhiteSpace(ck) ? "Đa khoa" : ck.Trim();
+            _laBacSiTong = laTong;
+
+            if (!_laBacSiTong)
+            {
+                _khoaDangLoc = _chuyenKhoaBacSiCuaToi;
+                var dau = _shell.KhoChatBacSi.LayHopThuChoBacSi(_shell.TenDangNhapHienTai)
+                    .FirstOrDefault(h => LaHoiThoaiThuocPhamViBacSi(h.ChuyenKhoa));
+                if (dau != null && (_selectedPatientUserId <= 0 || !LaHoiThoaiThuocPhamViBacSi(LayHoiThoaiDangChonChoBacSi()?.ChuyenKhoa)))
+                {
+                    _selectedPatientUserId = dau.UserId;
+                    _selectedPatientUsername = dau.TenDangNhap;
+                    _selectedPatientDoctorId = dau.DoctorId;
+                }
+            }
+
+            if (IsHandleCreated)
+                BeginInvoke(CapNhatHienThiTheoVaiTro);
+            else
+                CapNhatHienThiTheoVaiTro();
+        }
+
         private HoiThoaiBenhNhanItem? LayHoiThoaiDangChonChoBacSi()
         {
-            var ds = _shell.KhoChatBacSi.LayHopThuChoBacSi(_shell.TenDangNhapHienTai);
+            var ds = _shell.KhoChatBacSi.LayHopThuChoBacSi(_shell.TenDangNhapHienTai)
+                .Where(h => LaHoiThoaiThuocPhamViBacSi(h.ChuyenKhoa))
+                .ToList();
             return ds.FirstOrDefault(x =>
                 !string.IsNullOrEmpty(_selectedPatientUsername) &&
                 string.Equals(x.TenDangNhap, _selectedPatientUsername, StringComparison.OrdinalIgnoreCase) &&
                 (_selectedPatientDoctorId <= 0 || x.DoctorId == _selectedPatientDoctorId))
-                ?? ds.FirstOrDefault(x => x.UserId == _selectedPatientUserId);
+                ?? ds.FirstOrDefault(x => x.UserId == _selectedPatientUserId)
+                ?? ds.FirstOrDefault();
         }
 
         private void OnKhoChatThayDoi()
@@ -419,6 +481,7 @@ namespace HealthClient.UIToiGian
                 ("Da liễu", false),
                 ("Thần kinh – Đột quỵ", false),
                 ("Cơ xương khớp", false),
+                ("Tư vấn chung", false),
                 ("Nhi – Sản", true)
             };
             foreach (var (k, chiDanhBa) in khoas)
@@ -785,10 +848,28 @@ namespace HealthClient.UIToiGian
             if ((laAdmin || _tabUser == 0) && _khoaDangLoc == "Nhi – Sản")
                 _khoaDangLoc = string.Empty;
 
+            bool gioiHanKhoaBacSi = laAdmin && _tabBacSi == 0 && !_laBacSiTong;
+            if (gioiHanKhoaBacSi && !string.IsNullOrEmpty(_khoaDangLoc) &&
+                !string.Equals(_khoaDangLoc, "Tư vấn chung", StringComparison.OrdinalIgnoreCase) &&
+                !LaCungChuyenKhoa(_khoaDangLoc, _chuyenKhoaBacSiCuaToi))
+            {
+                _khoaDangLoc = _chuyenKhoaBacSiCuaToi;
+            }
+
             foreach (var (pill, maKhoa, chiDanhBa) in _pillsKhoa)
             {
-                pill.Visible = !chiDanhBa || (!laAdmin && _tabUser == 1);
-                pill.DangChon = maKhoa == _khoaDangLoc;
+                bool choPhep = !chiDanhBa || (!laAdmin && _tabUser == 1);
+                if (choPhep && string.Equals(maKhoa, "Tư vấn chung", StringComparison.OrdinalIgnoreCase))
+                    choPhep = (laAdmin && _tabBacSi == 0) || (!laAdmin && _tabUser == 0);
+                if (choPhep && gioiHanKhoaBacSi)
+                {
+                    choPhep = string.IsNullOrEmpty(maKhoa)
+                        || string.Equals(maKhoa, "Tư vấn chung", StringComparison.OrdinalIgnoreCase)
+                        || LaCungChuyenKhoa(maKhoa, _chuyenKhoaBacSiCuaToi);
+                }
+                pill.Visible = choPhep;
+                pill.DangChon = string.Equals(maKhoa, _khoaDangLoc, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrEmpty(maKhoa) && !string.IsNullOrEmpty(_khoaDangLoc) && LaCungChuyenKhoa(maKhoa, _khoaDangLoc));
             }
 
             if (_dangMoChat)
@@ -1039,15 +1120,21 @@ namespace HealthClient.UIToiGian
                 {
                     _shell.KhoChatBacSi.DongBoNeuCoThayDoiTuBenNgoai();
                     var dsBn = _shell.KhoChatBacSi.LayHopThuChoBacSi(_shell.TenDangNhapHienTai)
+                        .Where(h => LaHoiThoaiThuocPhamViBacSi(h.ChuyenKhoa))
                         .Where(h =>
-                            (string.IsNullOrEmpty(_khoaDangLoc) || h.ChuyenKhoa.Contains(_khoaDangLoc, StringComparison.OrdinalIgnoreCase)) &&
+                            (string.IsNullOrEmpty(_khoaDangLoc) ||
+                             string.Equals(h.ChuyenKhoa, _khoaDangLoc, StringComparison.OrdinalIgnoreCase) ||
+                             h.ChuyenKhoa.Contains(_khoaDangLoc, StringComparison.OrdinalIgnoreCase) ||
+                             _khoaDangLoc.Contains(h.ChuyenKhoa, StringComparison.OrdinalIgnoreCase)) &&
                             (string.IsNullOrEmpty(q) ||
                              h.TenBenhNhan.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                              h.TenDangNhap.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                              h.ChuyenKhoa.Contains(q, StringComparison.OrdinalIgnoreCase)))
                         .ToList();
 
-                    _lblDemDanhSach.Text = $"Đang có {dsBn.Count} hội thoại người dùng cần theo dõi";
+                    _lblDemDanhSach.Text = _laBacSiTong
+                        ? $"Bác sĩ tổng · Đang có {dsBn.Count} hội thoại người dùng cần theo dõi"
+                        : $"Chuyên khoa {_chuyenKhoaBacSiCuaToi} (+ Tư vấn chung) · Đang có {dsBn.Count} hội thoại";
 
                     if (dsBn.Count == 0)
                     {
@@ -2610,7 +2697,9 @@ namespace HealthClient.UIToiGian
                 int wIn = w - pad * 2;
                 int half = (wIn - this.Px(12)) / 2;
 
-                DateTime macDinh = banCu?.ThoiGian ?? DateTime.Now.Date.AddDays(7).AddHours(8).AddMinutes(30);
+                DateTime macDinh = banCu != null
+                    ? UserProfileHistoryService.ChuanHoaGioDiaPhuong(banCu.ThoiGian)
+                    : DateTime.Now.Date.AddDays(7).AddHours(8).AddMinutes(30);
                 _txtNgay.Text = macDinh.ToString("dd/MM/yyyy");
                 _txtGio.Text = macDinh.ToString("HH:mm");
                 if (banCu != null)
@@ -2698,7 +2787,7 @@ namespace HealthClient.UIToiGian
                     $"{_txtNgay.Text.Trim()} {_txtGio.Text.Trim()}",
                     new[] { "dd/MM/yyyy HH:mm", "d/M/yyyy H:mm" },
                     System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.None,
+                    System.Globalization.DateTimeStyles.AssumeLocal,
                     out DateTime dt))
                 {
                     HopThoaiThongBao.HienCanhBao(this, "Sai ngày giờ", "Vui lòng nhập ngày dd/MM/yyyy và giờ HH:mm hợp lệ.");

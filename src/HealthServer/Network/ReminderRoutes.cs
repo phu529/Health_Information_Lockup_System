@@ -86,6 +86,7 @@ internal static class ReminderRoutes
               FROM dbo.NhacNho n
               INNER JOIN dbo.Users un ON un.UserID = n.NguoiNhanID
               INNER JOIN dbo.Users ut ON ut.UserID = n.NguoiTaoID
+              WHERE ut.VaiTro <> 'User'
               ORDER BY n.ThoiGianNhac DESC, n.NhacNhoID DESC;
               """
             : """
@@ -220,8 +221,19 @@ internal static class ReminderRoutes
         if (ownership is null)
             return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy lịch nhắc cần cập nhật.");
 
-        if (!CanMutate(actorId, session.Role, ownership.Value))
-            return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Bạn không có quyền sửa lịch nhắc này.");
+        bool isDoctorReminder = !string.Equals(ownership.Value.CreatorRole, UserRoles.User, StringComparison.OrdinalIgnoreCase);
+        bool isStaff = UserRoles.CanManageContent(session.Role);
+        bool isMutatingSchedule = dto.ThoiGian.HasValue || !string.IsNullOrWhiteSpace(dto.TieuDe) || dto.DiaDiem is not null;
+
+        if (isDoctorReminder)
+        {
+            if (!isStaff && (actorId != ownership.Value.NguoiNhanId || isMutatingSchedule))
+                return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Lịch tái khám do bác sĩ đặt — chỉ bác sĩ mới có quyền đổi giờ hoặc chỉnh sửa.");
+        }
+        else if (actorId != ownership.Value.NguoiTaoId)
+        {
+            return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Bạn không có quyền sửa lịch nhắc cá nhân này.");
+        }
 
         string? newTitle = string.IsNullOrWhiteSpace(dto.TieuDe) ? null : dto.TieuDe.Trim();
         if (newTitle is { Length: > 200 }) newTitle = newTitle[..200];
@@ -258,9 +270,12 @@ internal static class ReminderRoutes
             $"Cập nhật lịch nhắc #{reminderId} ({newDbStatus ?? "Giữ trạng thái"})",
             session.DiaChiClient?.ToString(), true, ct).ConfigureAwait(false);
 
+        string pushAction = (isDoctorReminder && isStaff && isMutatingSchedule)
+            ? "Update"
+            : (isMutatingSchedule ? "SelfUpdate" : "StatusUpdate");
         var updatedItem = await GetByIdAsync(conn, reminderId, ct).ConfigureAwait(false);
         if (updatedItem is not null)
-            await PushReminderEventAsync(tcpServer, "Update", updatedItem, ownership.Value.NguoiNhanId, ownership.Value.NguoiTaoId, ct).ConfigureAwait(false);
+            await PushReminderEventAsync(tcpServer, pushAction, updatedItem, ownership.Value.NguoiNhanId, ownership.Value.NguoiTaoId, ct).ConfigureAwait(false);
 
         return RequestRouter.Reply(
             request.Command,
@@ -295,8 +310,12 @@ internal static class ReminderRoutes
         if (ownership is null)
             return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy lịch nhắc cần hủy.");
 
-        if (!CanMutate(actorId, session.Role, ownership.Value))
-            return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Bạn không có quyền hủy lịch nhắc này.");
+        bool isDoctorReminder = !string.Equals(ownership.Value.CreatorRole, UserRoles.User, StringComparison.OrdinalIgnoreCase);
+        bool isStaff = UserRoles.CanManageContent(session.Role);
+        if (isDoctorReminder && !isStaff)
+            return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Lịch tái khám do bác sĩ đặt — chỉ bác sĩ mới có quyền hủy.");
+        if (!isDoctorReminder && actorId != ownership.Value.NguoiTaoId)
+            return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Bạn không có quyền hủy lịch nhắc cá nhân này.");
 
         using (var cmd = conn.CreateCommand())
         {
@@ -362,22 +381,22 @@ internal static class ReminderRoutes
         return await r.ReadAsync(ct).ConfigureAwait(false) ? ReadWireItem(r) : null;
     }
 
-    private static async Task<(int NguoiTaoId, int NguoiNhanId)?> GetOwnershipAsync(
+    private static async Task<(int NguoiTaoId, int NguoiNhanId, string CreatorRole)?> GetOwnershipAsync(
         SqlConnection conn, int reminderId, CancellationToken ct)
     {
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT NguoiTaoID, NguoiNhanID FROM dbo.NhacNho WHERE NhacNhoID = @Id;";
+        cmd.CommandText = """
+            SELECT n.NguoiTaoID, n.NguoiNhanID, ut.VaiTro
+            FROM dbo.NhacNho n
+            INNER JOIN dbo.Users ut ON ut.UserID = n.NguoiTaoID
+            WHERE n.NhacNhoID = @Id;
+            """;
         cmd.Parameters.Add("@Id", SqlDbType.Int).Value = reminderId;
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await r.ReadAsync(ct).ConfigureAwait(false))
             return null;
-        return (r.GetInt32(0), r.GetInt32(1));
+        return (r.GetInt32(0), r.GetInt32(1), r.GetString(2));
     }
-
-    private static bool CanMutate(int actorId, string? role, (int NguoiTaoId, int NguoiNhanId) ownership) =>
-        actorId == ownership.NguoiTaoId ||
-        actorId == ownership.NguoiNhanId ||
-        UserRoles.CanManageContent(role);
 
     private static ReminderWireItem ReadWireItem(SqlDataReader r)
     {
@@ -398,7 +417,7 @@ internal static class ReminderRoutes
             UserTenDangNhap: r.GetString(6),
             HoTenUser: r.GetString(7),
             CreatedByUsername: r.GetString(8),
-            NguonTao: isDoctorCreator ? "BacSi" : "TuTao",
+            NguonTao: isDoctorCreator ? "BacSiDat" : "NguoiDungTuDat",
             TenBacSi: isDoctorCreator ? r.GetString(9) : string.Empty,
             TrangThai: status,
             UpdatedAtUtc: DateTime.SpecifyKind(r.GetDateTime(5), DateTimeKind.Utc));

@@ -417,7 +417,8 @@ namespace HealthClient.UIToiGian
                     tkMoi.Email,
                     tkMoi.VaiTro,
                     dlg.MatKhauVuaTao,
-                    dlg.LyDoAudit);
+                    dlg.LyDoAudit,
+                    dlg.ChuyenKhoaChon);
                 if (IsDisposed) return;
                 if (!okCreate)
                 {

@@ -370,6 +370,7 @@ public sealed class KhoNhacTaiKham
     }
 
     public static bool LaDoBacSiDat(string? nguonTao) =>
+        string.Equals(nguonTao, "BacSi", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(nguonTao, "BacSiDat", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(nguonTao, "DoBacSiDat", StringComparison.OrdinalIgnoreCase);
 
@@ -465,9 +466,15 @@ public sealed class KhoNhacTaiKham
             if (idx >= 0)
             {
                 var cur = _ds[idx];
+                DateTime tgLocal = thoiGianMoi.Kind switch
+                {
+                    DateTimeKind.Utc => thoiGianMoi.ToLocalTime(),
+                    DateTimeKind.Local => thoiGianMoi,
+                    _ => DateTime.SpecifyKind(thoiGianMoi, DateTimeKind.Local)
+                };
                 _ds[idx] = cur with
                 {
-                    ThoiGian = thoiGianMoi,
+                    ThoiGian = tgLocal,
                     TieuDe = string.IsNullOrWhiteSpace(tieuDeMoi) ? cur.TieuDe : tieuDeMoi.Trim(),
                     DiaDiem = string.IsNullOrWhiteSpace(diaDiemMoi) ? cur.DiaDiem : diaDiemMoi.Trim(),
                     DaThongBao = false,
@@ -2203,14 +2210,24 @@ public sealed class SessionClientService
     }
 
     public async Task<(bool ThanhCong, string ThongBao, int NewUserId)> TaoTaiKhoanNoiBoServerAsync(
-        string username, string hoTen, string email, string vaiTro, string matKhau, string lyDo, CancellationToken ct = default)
+        string username, string hoTen, string email, string vaiTro, string matKhau, string lyDo,
+        string? chuyenKhoa = null, CancellationToken ct = default)
     {
         if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
             return (true, "Đã tạo tài khoản trong chế độ xem trước giao diện.", 0);
 
         var res = await SupportAdminClientService.GuiLenhThucThiAsync(
             "ADMIN_USER_CREATE",
-            ProtocolHelper.SerializeData(new { TenDangNhap = username, HoTen = hoTen, Email = email, VaiTro = vaiTro, MatKhau = matKhau, LyDo = lyDo }),
+            ProtocolHelper.SerializeData(new
+            {
+                TenDangNhap = username,
+                HoTen = hoTen,
+                Email = email,
+                VaiTro = vaiTro,
+                MatKhau = matKhau,
+                LyDo = lyDo,
+                ChuyenKhoa = chuyenKhoa
+            }),
             "Cấp tài khoản nội bộ",
             ct,
             TimeSpan.FromSeconds(6));
@@ -2696,6 +2713,29 @@ public sealed class SupportAdminClientService
         }
         catch
         {
+        }
+    }
+
+    public async Task<(string ChuyenKhoa, bool LaBacSiTong)> LayChuyenKhoaBacSiHienTaiAsync(CancellationToken ct = default)
+    {
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return ("Đa khoa", true);
+
+        var resp = await GuiLenhNenNeuCoAsync("DOCTOR_SPECIALTY_GET", null, ct, TimeSpan.FromSeconds(4));
+        if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
+            return ("Đa khoa", true);
+
+        try
+        {
+            using var doc = JsonDocument.Parse(resp.Payload);
+            var root = doc.RootElement;
+            string ck = root.TryGetProperty("ChuyenKhoa", out var pCk) ? (pCk.GetString() ?? "Đa khoa") : "Đa khoa";
+            bool laTong = !root.TryGetProperty("LaBacSiTong", out var pTong) || pTong.GetBoolean();
+            return (string.IsNullOrWhiteSpace(ck) ? "Đa khoa" : ck.Trim(), laTong);
+        }
+        catch
+        {
+            return ("Đa khoa", true);
         }
     }
 

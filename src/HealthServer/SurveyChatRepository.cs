@@ -300,10 +300,67 @@ internal sealed class SurveyChatRepository
         return (sendResponse, pushPayload, pushTargetUserId, null);
     }
 
+    public static bool IsGeneralDoctorSpecialty(string? ck)
+    {
+        if (string.IsNullOrWhiteSpace(ck)) return true;
+        string s = ck.Trim();
+        return s.Contains("Đa khoa", StringComparison.OrdinalIgnoreCase) ||
+               s.Contains("Tư vấn chung", StringComparison.OrdinalIgnoreCase) ||
+               s.Contains("Tổng quát", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool CanDoctorAccessSpecialty(string? doctorSpecialty, string? msgSpecialty)
+    {
+        if (IsGeneralDoctorSpecialty(doctorSpecialty)) return true;
+        if (string.IsNullOrWhiteSpace(msgSpecialty)) return true;
+
+        string m = msgSpecialty.Trim();
+        if (m.Contains("Tư vấn chung", StringComparison.OrdinalIgnoreCase) ||
+            m.Contains("Đa khoa", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        string d = doctorSpecialty!.Trim();
+        return m.Contains(d, StringComparison.OrdinalIgnoreCase) ||
+               d.Contains(m, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public async Task<(int BacSiId, string ChuyenKhoa, bool LaBacSiTong)> GetDoctorSpecialtyProfileAsync(
+        int userId, CancellationToken ct = default)
+    {
+        if (userId <= 0)
+            return (0, "Đa khoa", true);
+
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT TOP 1 BacSiID, ISNULL(ChuyenKhoa, N'Đa khoa')
+            FROM dbo.BacSi
+            WHERE UserID = @Uid AND IsActive = 1
+            ORDER BY BacSiID ASC;
+            """;
+        cmd.Parameters.Add("@Uid", SqlDbType.Int).Value = userId;
+
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            int bid = r.GetInt32(0);
+            string ck = string.IsNullOrWhiteSpace(r.GetString(1)) ? "Đa khoa" : r.GetString(1).Trim();
+            return (bid, ck, IsGeneralDoctorSpecialty(ck));
+        }
+
+        return (0, "Đa khoa", true);
+    }
+
     public async Task<List<ChatRecvPayload>> GetPendingMessagesAsync(
         int userId, string role, CancellationToken ct = default)
     {
         bool isDoctor = string.Equals(role, "ContentAdmin", StringComparison.OrdinalIgnoreCase);
+        var (_, docSpecialty, isGeneralDoc) = isDoctor
+            ? await GetDoctorSpecialtyProfileAsync(userId, ct).ConfigureAwait(false)
+            : (0, "Đa khoa", true);
         string sql = isDoctor
             ? """
               SELECT m.TinNhanID,
@@ -357,10 +414,14 @@ internal sealed class SurveyChatRepository
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
+                string itemCk = reader.GetString(2);
+                if (isDoctor && !isGeneralDoc && !CanDoctorAccessSpecialty(docSpecialty, itemCk))
+                    continue;
+
                 rawItems.Add((
                     reader.GetInt64(0),
                     reader.GetInt32(1),
-                    reader.GetString(2),
+                    itemCk,
                     reader.GetInt32(3),
                     reader.GetString(4),
                     reader.GetString(5),
@@ -499,8 +560,15 @@ internal sealed class SurveyChatRepository
     }
 
     public async Task<List<ChatSyncWireItem>> SyncChatMessagesAsync(
-        int userId, bool isStaff, CancellationToken ct = default)
+        int userId, bool isStaff, string? role = null, CancellationToken ct = default)
     {
+        bool restrictByDoctorSpecialty = isStaff &&
+            string.Equals(role, UserRoles.ContentAdmin, StringComparison.OrdinalIgnoreCase);
+        string docSpecialty = "Đa khoa";
+        bool isGeneralDoc = true;
+        if (restrictByDoctorSpecialty)
+            (_, docSpecialty, isGeneralDoc) = await GetDoctorSpecialtyProfileAsync(userId, ct).ConfigureAwait(false);
+
         var raw = new List<(long Id, int DocId, string ChuyenKhoa, int PatientUid, string PatientUsername, string PatientHoTen, string NguoiGui, bool LaBenhNhan, string NoiDung, DateTime ThoiGian, bool TinCho)>();
 
         await using var conn = _database.CreateConnection();
@@ -555,10 +623,14 @@ internal sealed class SurveyChatRepository
             await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await r.ReadAsync(ct).ConfigureAwait(false))
             {
+                string itemCk = r.GetString(2);
+                if (restrictByDoctorSpecialty && !isGeneralDoc && !CanDoctorAccessSpecialty(docSpecialty, itemCk))
+                    continue;
+
                 raw.Add((
                     r.GetInt64(0),
                     r.GetInt32(1),
-                    r.GetString(2),
+                    itemCk,
                     r.GetInt32(3),
                     r.GetString(4),
                     r.GetString(5),

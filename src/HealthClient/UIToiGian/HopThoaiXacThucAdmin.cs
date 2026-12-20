@@ -1706,6 +1706,17 @@ namespace HealthClient.UIToiGian
             Text = "Vai trò *"
         };
         private readonly NhomNutChonDon _chonVaiTro = new("Bác sĩ / Biên tập y khoa", "Quản trị viên hệ thống");
+        private readonly Label _lblChuyenKhoa = new()
+        {
+            AutoSize = false,
+            UseMnemonic = false,
+            Text = "Chuyên khoa phụ trách *"
+        };
+        private readonly ComboBox _cboChuyenKhoa = new()
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat
+        };
         private readonly FormField _fMatKhau = new() { ThuGon = true, LaMatKhau = true };
         private readonly FormField _fXacNhanMk = new() { ThuGon = true, LaMatKhau = true };
         private readonly FlatButton _btnTaoMkNgauNhien = new();
@@ -1718,6 +1729,7 @@ namespace HealthClient.UIToiGian
 
         public TaiKhoanQuanTriItem? TaiKhoanMoi { get; private set; }
         public string LyDoAudit { get; private set; } = string.Empty;
+        public string ChuyenKhoaChon { get; private set; } = "Đa khoa";
         internal string MatKhauVuaTao { get; private set; } = string.Empty;
 
         public HopThoaiCapTaiKhoanAdmin(
@@ -1737,7 +1749,7 @@ namespace HealthClient.UIToiGian
             StartPosition = FormStartPosition.CenterParent;
             BackColor = AppTheme.NenTrang;
             Font = AppTheme.ChuThuong;
-            ClientSize = new Size(this.Px(620), this.Px(542));
+            ClientSize = new Size(this.Px(620), this.Px(612));
 
             TaoGiaoDien();
         }
@@ -1826,6 +1838,24 @@ namespace HealthClient.UIToiGian
             _lblVaiTro.ForeColor = AppTheme.TieuDeMau;
             _chonVaiTro.AccentColor = AppTheme.Chinh;
             _chonVaiTro.AccentBg = AppTheme.ChipXanh;
+            _chonVaiTro.SelectedIndexChanged += (_, _) => BoTriTabTaoMoi();
+
+            _lblChuyenKhoa.Font = AppTheme.ChuNhoDam;
+            _lblChuyenKhoa.ForeColor = AppTheme.TieuDeMau;
+            _cboChuyenKhoa.Font = AppTheme.ChuThuong;
+            _cboChuyenKhoa.BackColor = AppTheme.NenTrang;
+            _cboChuyenKhoa.ForeColor = AppTheme.TieuDeMau;
+            _cboChuyenKhoa.Items.AddRange(new object[]
+            {
+                "Đa khoa (Quản lý tổng)",
+                "Hô hấp",
+                "Tiêu hóa",
+                "Tim mạch",
+                "Da liễu",
+                "Thần kinh – Đột quỵ",
+                "Cơ xương khớp"
+            });
+            _cboChuyenKhoa.SelectedIndex = 0;
 
             _fMatKhau.Nhan = "Mật khẩu *";
             _fMatKhau.PlaceholderText = "8–64 ký tự (chữ + số)";
@@ -1880,6 +1910,7 @@ namespace HealthClient.UIToiGian
             _pnlTaoMoi.Controls.AddRange(new Control[]
             {
                 _fHoTen, _fTenDangNhap, _fEmail, _lblVaiTro, _chonVaiTro,
+                _lblChuyenKhoa, _cboChuyenKhoa,
                 _fMatKhau, _fXacNhanMk, _btnTaoMkNgauNhien, _btnCopyMkMoi, _lblMkGoiY, _lblLoiTao
             });
 
@@ -1909,6 +1940,16 @@ namespace HealthClient.UIToiGian
             _lblVaiTro.Bounds = new Rectangle(0, y, w, this.Px(20));
             _chonVaiTro.Bounds = new Rectangle(0, y + this.Px(22), w, this.Px(38));
             y = _chonVaiTro.Bottom + this.Px(8);
+
+            bool laBacSi = _chonVaiTro.SelectedIndex != 1;
+            _lblChuyenKhoa.Visible = laBacSi;
+            _cboChuyenKhoa.Visible = laBacSi;
+            if (laBacSi)
+            {
+                _lblChuyenKhoa.Bounds = new Rectangle(0, y, w, this.Px(20));
+                _cboChuyenKhoa.Bounds = new Rectangle(0, y + this.Px(22), w, this.Px(32));
+                y = _cboChuyenKhoa.Bottom + this.Px(8);
+            }
 
             _fMatKhau.Location = new Point(0, y);
             _fMatKhau.Width = halfW;
@@ -2018,8 +2059,14 @@ namespace HealthClient.UIToiGian
                 return;
             }
 
+            string rawKhoa = _cboChuyenKhoa.SelectedItem?.ToString() ?? "Đa khoa (Quản lý tổng)";
+            string khoaChon = _chonVaiTro.SelectedIndex == 1
+                ? "Đa khoa"
+                : (rawKhoa.StartsWith("Đa khoa", StringComparison.OrdinalIgnoreCase) ? "Đa khoa" : rawKhoa.Trim());
+
             TaiKhoanMoi = moi;
             LyDoAudit = lyDo;
+            ChuyenKhoaChon = khoaChon;
             MatKhauVuaTao = mk1;
             DialogResult = DialogResult.OK;
             Close();

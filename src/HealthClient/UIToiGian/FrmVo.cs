@@ -641,7 +641,12 @@ namespace HealthClient.UIToiGian
                         if (item != null)
                         {
                             KhoNhacTaiKham.ApDungPushTuServer(action, item);
-                            if (string.Equals(item.UserTenDangNhap, TenDangNhapHienTai, StringComparison.OrdinalIgnoreCase) &&
+                            bool laLichBsDat = KhoNhacTaiKham.LaDoBacSiDat(item.NguonTao);
+                            bool laSuKienThongBaoBs = string.Equals(action, "Create", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(action, "Update", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(action, "Cancel", StringComparison.OrdinalIgnoreCase);
+                            if (laLichBsDat && laSuKienThongBaoBs &&
+                                string.Equals(item.UserTenDangNhap, TenDangNhapHienTai, StringComparison.OrdinalIgnoreCase) &&
                                 !string.Equals(item.CreatedByUsername, TenDangNhapHienTai, StringComparison.OrdinalIgnoreCase))
                             {
                                 string tenBs = string.IsNullOrWhiteSpace(item.TenBacSi) ? "Bác sĩ tư vấn" : item.TenBacSi;
