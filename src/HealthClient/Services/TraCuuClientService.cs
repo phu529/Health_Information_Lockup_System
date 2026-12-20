@@ -1028,7 +1028,7 @@ internal sealed class TraCuuClientService
         if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
             return (true, ErrorCode.Success, "Đã ghi nhận tin nhắn tư vấn trong chế độ xem trước giao diện.", null);
 
-        if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
+        if (!ChoPhepKetNoiServer)
             return (false, ErrorCode.InternalServerError, "Không kết nối được với máy chủ.", null);
 
         try
@@ -1069,7 +1069,7 @@ internal sealed class TraCuuClientService
         if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
             return (true, ErrorCode.Success, "Đã kích hoạt cảnh báo 115 trên chế độ xem trước giao diện.", null);
 
-        if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
+        if (!ChoPhepKetNoiServer)
             return (false, ErrorCode.InternalServerError, "Không kết nối được với máy chủ.", null);
 
         try

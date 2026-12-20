@@ -728,7 +728,7 @@ internal sealed class AdminContentRepository
                     string hoTen = r.GetString(1);
                     string trangThai = r.GetString(6);
                     string moTa = r.GetString(7);
-                    bool laAo = id == 1 || hoTen.Contains("hệ thống", StringComparison.OrdinalIgnoreCase);
+                    bool laAo = true;
 
                     doctors.Add(new
                     {
@@ -921,6 +921,452 @@ internal sealed class AdminContentRepository
         }
 
         return ProtocolHelper.SerializeData(new { });
+    }
+
+    public async Task<SearchResponsePayload> SearchSymptomsAsync(SearchRequestPayload req, CancellationToken ct = default)
+    {
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+
+        var synByTerm = await LoadSynonymLookupAsync(conn, ct).ConfigureAwait(false);
+        var symptomList = await LoadSymptomsListAsync(conn, synByTerm, ct).ConfigureAwait(false);
+        var symptomById = symptomList.ToDictionary(s => s.Id);
+
+        var (symptomIdsByDisease, medicineIdsByDisease) = await LoadDiseaseRelationsAsync(conn, ct).ConfigureAwait(false);
+        var medicinesById = (await LoadAllMedicinesAsync(conn, ct).ConfigureAwait(false)).ToDictionary(m => m.Id);
+        var doctors = await LoadActiveDoctorsAsync(conn, ct).ConfigureAwait(false);
+
+        string keyword = (req.Keyword ?? string.Empty).Trim();
+        string normKeyword = TextNormalizer.RemoveDiacritics(keyword);
+        var selectedSymptomIds = new HashSet<int>(req.SymptomIds ?? Array.Empty<int>());
+
+        string? ghiChuDongNghia = null;
+        if (!string.IsNullOrWhiteSpace(normKeyword))
+        {
+            foreach (var sym in symptomList)
+            {
+                bool matchedSyn = sym.TuDongNghia.Any(s =>
+                    string.Equals(TextNormalizer.RemoveDiacritics(s), normKeyword, StringComparison.OrdinalIgnoreCase));
+                if (matchedSyn)
+                {
+                    selectedSymptomIds.Add(sym.Id);
+                    if (!TextNormalizer.RemoveDiacritics(sym.Ten).Contains(normKeyword, StringComparison.OrdinalIgnoreCase))
+                        ghiChuDongNghia ??= $"Đã gom \"{keyword}\" theo từ đồng nghĩa sang triệu chứng \"{sym.Ten}\".";
+                }
+            }
+        }
+
+        var matchedMedicines = medicinesById.Values
+            .Where(m => !string.IsNullOrWhiteSpace(normKeyword) &&
+                        (TextNormalizer.RemoveDiacritics(m.TenThuoc).Contains(normKeyword, StringComparison.OrdinalIgnoreCase) ||
+                         TextNormalizer.RemoveDiacritics(m.HoatChat).Contains(normKeyword, StringComparison.OrdinalIgnoreCase)))
+            .Take(10)
+            .ToArray();
+
+        var results = new List<SearchDiseaseItemDto>();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT d.DiseaseID, c.TenDanhMuc, d.TenBenh, ISNULL(d.MaICD, ''),
+                       d.MucDoPhoBien, d.NgayCapNhat, d.TongQuan,
+                       ISNULL(d.CanhBao, N''), ISNULL(d.Nguon, N''), d.NgayTruyCap
+                FROM dbo.Diseases d
+                INNER JOIN dbo.Categories c ON c.CategoryID = d.CategoryID
+                WHERE d.IsPublished = 1;
+                """;
+            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await r.ReadAsync(ct).ConfigureAwait(false))
+            {
+                int did = r.GetInt32(0);
+                string tenNhom = r.GetString(1);
+                string maNhom = MapCategoryNameToCode(tenNhom);
+
+                if (!string.IsNullOrWhiteSpace(req.CategoryCode) &&
+                    !string.Equals(maNhom, req.CategoryCode.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string tenBenh = r.GetString(2);
+                string maIcd = r.GetString(3);
+                string mucDo = r.GetString(4);
+                DateTime ngayCapNhat = r.GetDateTime(5);
+                string tongQuan = r.GetString(6);
+                string canhBao = r.GetString(7);
+                string nguon = r.GetString(8);
+                string ngayTruyCap = r.IsDBNull(9) ? DateTime.Now.ToString("dd/MM/yyyy") : r.GetDateTime(9).ToString("dd/MM/yyyy");
+
+                int[] symIds = symptomIdsByDisease.TryGetValue(did, out var sl) ? sl.ToArray() : Array.Empty<int>();
+                int[] medIds = medicineIdsByDisease.TryGetValue(did, out var ml) ? ml.ToArray() : Array.Empty<int>();
+
+                var relMeds = medIds
+                    .Select(id => medicinesById.TryGetValue(id, out var m) ? m : null)
+                    .Where(m => m is not null)
+                    .Cast<MedicineSummaryDto>()
+                    .ToArray();
+
+                bool hasOtc = relMeds.Any(m => !m.CanKeDon);
+                if (req.OnlyOtc && !hasOtc) continue;
+
+                bool hasAvailDoc = doctors.Any(d =>
+                    d.DangRanh && (TextNormalizer.RemoveDiacritics(d.ChuyenKhoa).Contains(TextNormalizer.RemoveDiacritics(tenNhom), StringComparison.OrdinalIgnoreCase) ||
+                                   d.ChuyenKhoa.Contains("chung", StringComparison.OrdinalIgnoreCase)));
+                if (req.OnlyAvailableDoctor && !hasAvailDoc) continue;
+
+                string[] medMatchNames = string.IsNullOrWhiteSpace(normKeyword)
+                    ? Array.Empty<string>()
+                    : relMeds.Where(m =>
+                            TextNormalizer.RemoveDiacritics(m.TenThuoc).Contains(normKeyword, StringComparison.OrdinalIgnoreCase) ||
+                            TextNormalizer.RemoveDiacritics(m.HoatChat).Contains(normKeyword, StringComparison.OrdinalIgnoreCase))
+                        .Select(m => m.TenThuoc)
+                        .ToArray();
+
+                var diseaseSymptoms = symIds
+                    .Select(id => symptomById.TryGetValue(id, out var s) ? s : null)
+                    .Where(s => s is not null)
+                    .Cast<SymptomDto>()
+                    .ToArray();
+
+                int maxRisk = diseaseSymptoms.Length > 0 ? diseaseSymptoms.Max(s => s.MucNguyHiem) : 0;
+                int riskCount = diseaseSymptoms.Count(s => s.MucNguyHiem >= 2);
+                if (req.OnlyEmergency && maxRisk < 2) continue;
+
+                int x = symIds.Count(selectedSymptomIds.Contains);
+                bool matchKeyword = string.IsNullOrWhiteSpace(normKeyword) ||
+                    TextNormalizer.RemoveDiacritics(tenBenh).Contains(normKeyword, StringComparison.OrdinalIgnoreCase) ||
+                    TextNormalizer.RemoveDiacritics(maIcd).Contains(normKeyword, StringComparison.OrdinalIgnoreCase) ||
+                    TextNormalizer.RemoveDiacritics(tenNhom).Contains(normKeyword, StringComparison.OrdinalIgnoreCase) ||
+                    TextNormalizer.RemoveDiacritics(tongQuan).Contains(normKeyword, StringComparison.OrdinalIgnoreCase) ||
+                    medMatchNames.Length > 0 ||
+                    x > 0 ||
+                    diseaseSymptoms.Any(s =>
+                        TextNormalizer.RemoveDiacritics(s.Ten).Contains(normKeyword, StringComparison.OrdinalIgnoreCase) ||
+                        s.TuDongNghia.Any(syn => TextNormalizer.RemoveDiacritics(syn).Contains(normKeyword, StringComparison.OrdinalIgnoreCase)));
+
+                if (!matchKeyword) continue;
+
+                int y = Math.Clamp(symIds.Length, 1, 5);
+                if (selectedSymptomIds.Count > 0 && x == 0 && string.IsNullOrWhiteSpace(normKeyword))
+                    continue;
+
+                double tyLe = selectedSymptomIds.Count > 0 ? (double)x / y : (matchKeyword ? 1.0 : 0.0);
+                int nhomMuc = tyLe >= 1.0 ? 3 : (tyLe >= 0.5 ? 2 : 1);
+                if (req.OnlySufficientOrMedium && nhomMuc < 2) continue;
+
+                string nhanMuc = nhomMuc == 3 ? "Đủ" : (nhomMuc == 2 ? "Vừa" : "Ít");
+                int maxMatchedRisk = diseaseSymptoms.Where(s => selectedSymptomIds.Contains(s.Id)).Select(s => s.MucNguyHiem).DefaultIfEmpty(maxRisk).Max();
+                double tyLeNguyCo = diseaseSymptoms.Length == 0 ? 0.0 : Math.Round((double)riskCount / diseaseSymptoms.Length, 2);
+
+                results.Add(new SearchDiseaseItemDto(
+                    did, maNhom, tenNhom, tenBenh, maIcd, mucDo, MapDiemPhoBien(mucDo),
+                    ngayCapNhat, tongQuan, canhBao, y, symIds.Length, symIds, medIds,
+                    tenNhom, nguon, ngayTruyCap, x, nhomMuc, Math.Round(tyLe, 2),
+                    symIds.Length == 0 ? 0.0 : Math.Round((double)x / symIds.Length, 2),
+                    nhanMuc, maxMatchedRisk, maxRisk, riskCount, tyLeNguyCo,
+                    medMatchNames, hasAvailDoc, hasOtc));
+            }
+        }
+
+        IOrderedEnumerable<SearchDiseaseItemDto> ordered = req.SortBy switch
+        {
+            "PhoBienGiamDan" => results.OrderByDescending(x => x.DiemPhoBien).ThenByDescending(x => x.TyLe),
+            "NguyHiemGiamDan" => results.OrderByDescending(x => x.MucNguyHiemBenhMax).ThenByDescending(x => x.TyLe),
+            _ => results.OrderByDescending(x => x.TyLe).ThenByDescending(x => x.SoKhop).ThenByDescending(x => x.DiemPhoBien)
+        };
+
+        var finalList = ordered.Take(30).ToArray();
+        int highestRisk = finalList.Length > 0 ? finalList.Max(x => x.MucNguyHiemMax) : 0;
+        int duVuaCount = finalList.Count(x => x.NhomMuc >= 2);
+
+        return new SearchResponsePayload(
+            finalList,
+            matchedMedicines,
+            ghiChuDongNghia,
+            symptomList.Take(8).ToArray(),
+            highestRisk,
+            duVuaCount,
+            doctors.FirstOrDefault(d => d.DangRanh) ?? doctors.FirstOrDefault());
+    }
+
+    public async Task<GetDetailResponsePayload?> GetDiseaseDetailAsync(int diseaseId, CancellationToken ct = default)
+    {
+        if (diseaseId <= 0) return null;
+
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+
+        DiseaseDetailDto? detail = null;
+        int[] symIds = Array.Empty<int>();
+        int[] medIds = Array.Empty<int>();
+
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT TOP 1
+                       d.DiseaseID, c.TenDanhMuc, d.TenBenh, ISNULL(d.MaICD, ''),
+                       d.MucDoPhoBien, d.NgayCapNhat, d.TongQuan,
+                       ISNULL(d.NguyenNhan, N''), ISNULL(d.PhongNgua, N''), ISNULL(d.CanhBao, N''),
+                       ISNULL(d.Nguon, N''), d.NgayTruyCap
+                FROM dbo.Diseases d
+                INNER JOIN dbo.Categories c ON c.CategoryID = d.CategoryID
+                WHERE d.DiseaseID = @Id AND d.IsPublished = 1;
+                """;
+            cmd.Parameters.Add("@Id", SqlDbType.Int).Value = diseaseId;
+
+            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (!await r.ReadAsync(ct).ConfigureAwait(false))
+                return null;
+
+            string tenNhom = r.GetString(1);
+            string mucDo = r.GetString(4);
+            string nguon = r.GetString(10);
+            string ngayTruyCap = r.IsDBNull(11) ? DateTime.Now.ToString("dd/MM/yyyy") : r.GetDateTime(11).ToString("dd/MM/yyyy");
+
+            detail = new DiseaseDetailDto(
+                r.GetInt32(0),
+                MapCategoryNameToCode(tenNhom),
+                tenNhom,
+                r.GetString(2),
+                r.GetString(3),
+                mucDo,
+                MapDiemPhoBien(mucDo),
+                r.GetDateTime(5),
+                r.GetString(6),
+                r.GetString(7),
+                r.GetString(8),
+                r.GetString(9),
+                1,
+                symIds,
+                medIds,
+                tenNhom,
+                nguon,
+                ngayTruyCap,
+                BuildRefLinks(nguon));
+        }
+
+        var (symptomIdsByDisease, medicineIdsByDisease) = await LoadDiseaseRelationsAsync(conn, ct).ConfigureAwait(false);
+        symIds = symptomIdsByDisease.TryGetValue(diseaseId, out var sl) ? sl.ToArray() : Array.Empty<int>();
+        medIds = medicineIdsByDisease.TryGetValue(diseaseId, out var ml) ? ml.ToArray() : Array.Empty<int>();
+        detail = detail with
+        {
+            SoTrieuChungDu = Math.Clamp(symIds.Length, 1, 5),
+            TrieuChungIds = symIds,
+            ThuocIds = medIds
+        };
+
+        var allMeds = (await LoadAllMedicinesAsync(conn, ct).ConfigureAwait(false)).ToDictionary(m => m.Id);
+        var relMeds = medIds
+            .Select(id => allMeds.TryGetValue(id, out var m) ? m : null)
+            .Where(m => m is not null)
+            .Cast<MedicineSummaryDto>()
+            .ToArray();
+
+        var doctors = await LoadActiveDoctorsAsync(conn, ct).ConfigureAwait(false);
+        return new GetDetailResponsePayload(detail, relMeds, doctors.ToArray());
+    }
+
+    public async Task<MedicineSummaryDto?> GetMedicineDetailAsync(int medicineId, CancellationToken ct = default)
+    {
+        if (medicineId <= 0) return null;
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+        var allMeds = await LoadAllMedicinesAsync(conn, ct).ConfigureAwait(false);
+        return allMeds.FirstOrDefault(m => m.Id == medicineId);
+    }
+
+    private static async Task<Dictionary<string, List<string>>> LoadSynonymLookupAsync(SqlConnection conn, CancellationToken ct)
+    {
+        var synByTerm = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        using var synCmd = conn.CreateCommand();
+        synCmd.CommandText = """
+            SELECT TuKhoaGoc, TuDongNghia
+            FROM dbo.TuDongNghia
+            WHERE IsActive = 1 AND LoaiDoiTuong IN ('General', 'Symptom');
+            """;
+        await using var r = await synCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            string goc = r.GetString(0).Trim();
+            string dn = r.GetString(1).Trim();
+            if (!synByTerm.TryGetValue(goc, out var list))
+            {
+                list = new List<string>();
+                synByTerm[goc] = list;
+            }
+            if (!list.Contains(dn, StringComparer.OrdinalIgnoreCase))
+                list.Add(dn);
+        }
+        return synByTerm;
+    }
+
+    private static async Task<List<SymptomDto>> LoadSymptomsListAsync(
+        SqlConnection conn, Dictionary<string, List<string>> synByTerm, CancellationToken ct)
+    {
+        var symptoms = new List<SymptomDto>();
+        using var symCmd = conn.CreateCommand();
+        symCmd.CommandText = """
+            SELECT s.SymptomID,
+                   s.TenTrieuChung,
+                   ISNULL(s.MoTa, N''),
+                   ISNULL(s.MucNguyHiem, N'Thấp'),
+                   ISNULL(s.HuongDanSoCuu, N''),
+                   ISNULL(cat.TenDanhMuc, N'Hô hấp')
+            FROM dbo.Symptoms s
+            OUTER APPLY (
+                SELECT TOP 1 c.TenDanhMuc
+                FROM dbo.DiseaseSymptoms ds
+                INNER JOIN dbo.Diseases d ON d.DiseaseID = ds.DiseaseID
+                INNER JOIN dbo.Categories c ON c.CategoryID = d.CategoryID
+                WHERE ds.SymptomID = s.SymptomID AND d.IsPublished = 1
+                ORDER BY ds.MucDoLienQuan DESC, d.DiseaseID ASC
+            ) cat
+            WHERE s.IsActive = 1
+            ORDER BY s.SymptomID ASC;
+            """;
+        await using var r = await symCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            string ten = r.GetString(1);
+            string[] syns = synByTerm.TryGetValue(ten, out var sl) ? sl.ToArray() : Array.Empty<string>();
+            symptoms.Add(new SymptomDto(
+                r.GetInt32(0),
+                MapCategoryNameToCode(r.GetString(5)),
+                ten,
+                r.GetString(2),
+                MapSeverityDbToInt(r.GetString(3)),
+                r.GetString(4),
+                syns));
+        }
+        return symptoms;
+    }
+
+    private static async Task<(Dictionary<int, List<int>> Symptoms, Dictionary<int, List<int>> Medicines)> LoadDiseaseRelationsAsync(
+        SqlConnection conn, CancellationToken ct)
+    {
+        var symptomMap = new Dictionary<int, List<int>>();
+        using (var sCmd = conn.CreateCommand())
+        {
+            sCmd.CommandText = "SELECT DiseaseID, SymptomID FROM dbo.DiseaseSymptoms;";
+            await using var sr = await sCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await sr.ReadAsync(ct).ConfigureAwait(false))
+            {
+                int did = sr.GetInt32(0);
+                if (!symptomMap.TryGetValue(did, out var lst))
+                {
+                    lst = new List<int>();
+                    symptomMap[did] = lst;
+                }
+                lst.Add(sr.GetInt32(1));
+            }
+        }
+
+        var medicineMap = new Dictionary<int, List<int>>();
+        using (var mCmd = conn.CreateCommand())
+        {
+            mCmd.CommandText = "SELECT DiseaseID, MedicineID FROM dbo.DiseaseMedicines;";
+            await using var mr = await mCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await mr.ReadAsync(ct).ConfigureAwait(false))
+            {
+                int did = mr.GetInt32(0);
+                if (!medicineMap.TryGetValue(did, out var lst))
+                {
+                    lst = new List<int>();
+                    medicineMap[did] = lst;
+                }
+                lst.Add(mr.GetInt32(1));
+            }
+        }
+
+        return (symptomMap, medicineMap);
+    }
+
+    private static async Task<List<MedicineSummaryDto>> LoadAllMedicinesAsync(SqlConnection conn, CancellationToken ct)
+    {
+        var medicines = new List<MedicineSummaryDto>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT MedicineID, TenThuoc, ISNULL(HoatChat, N''), ISNULL(DangBaoChe, N''),
+                   ISNULL(ChiDinh, N''), ISNULL(ChongChiDinh, N''), ISNULL(CanhBao, N''),
+                   CanKeDon, ISNULL(Nguon, N''), NgayTruyCap
+            FROM dbo.Medicines
+            WHERE IsActive = 1
+            ORDER BY MedicineID ASC;
+            """;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            string luuY = r.GetString(6);
+            string nguon = r.GetString(8);
+            string ngayTruyCap = r.IsDBNull(9) ? DateTime.Now.ToString("dd/MM/yyyy") : r.GetDateTime(9).ToString("dd/MM/yyyy");
+            string[] diUngKeywords = string.IsNullOrWhiteSpace(luuY)
+                ? Array.Empty<string>()
+                : luuY.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+            medicines.Add(new MedicineSummaryDto(
+                r.GetInt32(0),
+                r.GetString(1),
+                r.GetString(2),
+                r.GetString(3),
+                r.GetString(4),
+                r.GetString(5),
+                luuY,
+                r.GetBoolean(7),
+                diUngKeywords,
+                string.Empty,
+                string.Empty,
+                Array.Empty<string>(),
+                nguon,
+                ngayTruyCap,
+                BuildRefLinks(nguon)));
+        }
+        return medicines;
+    }
+
+    private static async Task<List<DoctorDto>> LoadActiveDoctorsAsync(SqlConnection conn, CancellationToken ct)
+    {
+        var doctors = new List<DoctorDto>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT BacSiID, HoTen, ChuyenKhoa, ISNULL(HocVi, N''), ISNULL(BenhVien, N''),
+                   ISNULL(SoDienThoai, ''), TrangThai, ISNULL(MoTa, N'')
+            FROM dbo.BacSi
+            WHERE IsActive = 1
+            ORDER BY BacSiID ASC;
+            """;
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            string trangThai = r.GetString(6);
+            doctors.Add(new DoctorDto(
+                r.GetInt32(0),
+                r.GetString(1),
+                r.GetString(2),
+                r.GetString(3),
+                r.GetString(4),
+                r.GetString(5),
+                string.Empty,
+                string.Equals(trangThai, "Sẵn sàng", StringComparison.OrdinalIgnoreCase),
+                DateTime.Now.ToString("dd/MM/yyyy"),
+                r.GetString(7),
+                string.Empty,
+                string.Empty,
+                true,
+                true,
+                false,
+                null));
+        }
+        return doctors;
+    }
+
+    private static ReferenceLinkDto[] BuildRefLinks(string? rawNguon)
+    {
+        if (string.IsNullOrWhiteSpace(rawNguon))
+            return Array.Empty<ReferenceLinkDto>();
+
+        string trimmed = rawNguon.Trim();
+        return trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            ? new[] { new ReferenceLinkDto("Nguồn tham khảo", trimmed, "Chính thống") }
+            : Array.Empty<ReferenceLinkDto>();
     }
 
     private static async Task<int> ResolveCategoryIdAsync(

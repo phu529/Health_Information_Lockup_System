@@ -2607,8 +2607,6 @@ public sealed class SupportAdminClientService
         if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
             return (true, ErrorCode.Success, "Đã gửi phản hồi tư vấn trong chế độ xem trước giao diện.", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 
-        if (!TcpClientHelper.Shared.DangNoi)
-            return (false, ErrorCode.InternalServerError, "Chưa kết nối máy chủ.", 0);
         try
         {
             var resp = await TcpClientHelper.Shared.SendAsync(

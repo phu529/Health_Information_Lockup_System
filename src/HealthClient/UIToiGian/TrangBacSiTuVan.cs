@@ -1404,7 +1404,7 @@ namespace HealthClient.UIToiGian
                 try
                 {
                     bool chiThuCucBo = false;
-                    bool ketNoiServer = !_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi;
+                    bool ketNoiServer = !_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture;
                     if (ketNoiServer)
                     {
                         var (ok, status, msg, _) = await _shell.SupportAdminService.GuiTraLoiTuVanAsync(
@@ -1456,7 +1456,7 @@ namespace HealthClient.UIToiGian
             try
             {
                 bool chiThuCucBo = false;
-                bool ketNoiServer = !_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture && TcpClientHelper.Shared.DangNoi;
+                bool ketNoiServer = !_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture;
                 if (ketNoiServer)
                 {
                     var (ok, status, msg, _) = await _shell.TraCuuService.GuiTinBacSiAsync(

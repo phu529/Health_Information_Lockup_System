@@ -113,6 +113,51 @@ internal static class AdminContentRoutes
             string payload = await repo.GetCatalogExtrasJsonAsync(section, ct).ConfigureAwait(false);
             return Ok(req.Command, "Lấy dữ liệu mở rộng thành công.", payload);
         });
+
+        router.Register(LookupCommands.SearchSymptoms, async (_, req, ct) =>
+        {
+            SearchRequestPayload? query = null;
+            if (!string.IsNullOrWhiteSpace(req.Payload))
+            {
+                try { query = ProtocolHelper.DeserializeData<SearchRequestPayload>(req.Payload); } catch { }
+            }
+            query ??= new SearchRequestPayload(null);
+
+            var result = await repo.SearchSymptomsAsync(query, ct).ConfigureAwait(false);
+            return Ok(req.Command, "Tra cứu từ máy chủ thành công.", ProtocolHelper.SerializeData(result));
+        });
+
+        router.Register(LookupCommands.GetDetail, async (_, req, ct) =>
+        {
+            GetDetailRequestPayload? dto = null;
+            if (!string.IsNullOrWhiteSpace(req.Payload))
+            {
+                try { dto = ProtocolHelper.DeserializeData<GetDetailRequestPayload>(req.Payload); } catch { }
+            }
+            if (dto is null || dto.DiseaseId <= 0)
+                return Fail(req.Command, ErrorCode.BadRequest, "DiseaseId không hợp lệ.");
+
+            var detail = await repo.GetDiseaseDetailAsync(dto.DiseaseId, ct).ConfigureAwait(false);
+            return detail is null
+                ? Fail(req.Command, ErrorCode.NotFound, "Không tìm thấy thông tin bệnh.")
+                : Ok(req.Command, "Lấy chi tiết bệnh thành công.", ProtocolHelper.SerializeData(detail));
+        });
+
+        router.Register(LookupCommands.GetMedicine, async (_, req, ct) =>
+        {
+            GetMedicineRequestPayload? dto = null;
+            if (!string.IsNullOrWhiteSpace(req.Payload))
+            {
+                try { dto = ProtocolHelper.DeserializeData<GetMedicineRequestPayload>(req.Payload); } catch { }
+            }
+            if (dto is null || dto.MedicineId <= 0)
+                return Fail(req.Command, ErrorCode.BadRequest, "MedicineId không hợp lệ.");
+
+            var med = await repo.GetMedicineDetailAsync(dto.MedicineId, ct).ConfigureAwait(false);
+            return med is null
+                ? Fail(req.Command, ErrorCode.NotFound, "Không tìm thấy thông tin thuốc.")
+                : Ok(req.Command, "Lấy thông tin thuốc thành công.", ProtocolHelper.SerializeData(med));
+        });
     }
 
     private static async Task<BaseResponse> HandleGenericUpsertAsync(

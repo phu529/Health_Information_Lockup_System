@@ -1693,6 +1693,7 @@ namespace HealthClient.UIToiGian
     internal sealed class HopThoaiCapTaiKhoanAdmin : Form
     {
         private readonly string _nguoiCap;
+        private readonly Func<string, bool>? _kiemTraMatKhau;
         private readonly Panel _pnlHeader = new();
         private readonly Panel _pnlTaoMoi = new();
         private readonly FormField _fHoTen = new() { ThuGon = true };
@@ -1719,10 +1720,14 @@ namespace HealthClient.UIToiGian
         public string LyDoAudit { get; private set; } = string.Empty;
         internal string MatKhauVuaTao { get; private set; } = string.Empty;
 
-        public HopThoaiCapTaiKhoanAdmin(bool tuCongDangNhap = false, string? nguoiCap = null)
+        public HopThoaiCapTaiKhoanAdmin(
+            bool tuCongDangNhap = false,
+            string? nguoiCap = null,
+            Func<string, bool>? kiemTraMatKhau = null)
         {
             _ = tuCongDangNhap;
             _nguoiCap = string.IsNullOrWhiteSpace(nguoiCap) ? "SystemAdmin" : nguoiCap.Trim();
+            _kiemTraMatKhau = kiemTraMatKhau;
 
             Text = "Cấp tài khoản nhân sự nội bộ";
             AutoScaleMode = AutoScaleMode.None;
@@ -1992,7 +1997,9 @@ namespace HealthClient.UIToiGian
                 _nguoiCap,
                 $"Cấp tài khoản {tenCap} ({tenVaiTro})?",
                 "Tài khoản nội bộ mới sẽ đăng nhập ngay ở màn hình đăng nhập chính và nhận mã OTP qua email đã cấp.",
-                out string lyDo))
+                out string lyDo,
+                boQuaNeuCapture: false,
+                kiemTraMatKhau: _kiemTraMatKhau))
             {
                 return;
             }

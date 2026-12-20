@@ -400,7 +400,10 @@ namespace HealthClient.UIToiGian
         private async Task MoCapTaiKhoanAdminAsync()
         {
             string actor = _shell.TenDangNhapHienTai ?? "admin01";
-            using var dlg = new HopThoaiCapTaiKhoanAdmin(tuCongDangNhap: false, nguoiCap: actor);
+            using var dlg = new HopThoaiCapTaiKhoanAdmin(
+                tuCongDangNhap: false,
+                nguoiCap: actor,
+                kiemTraMatKhau: _shell.KiemTraMatKhauHienTai);
             if (dlg.ShowDialog(FindForm()) != DialogResult.OK || dlg.TaiKhoanMoi == null)
                 return;
 
