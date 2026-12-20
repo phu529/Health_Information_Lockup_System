@@ -25,7 +25,7 @@ namespace HealthClient.UIToiGian
         private TheBoGocPanel _cardPrintable = new();
         private QrPreviewPanel? _qrPanel;
 
-        private sealed class MucChonTinhTrang
+        internal sealed class MucChonTinhTrang
         {
             public TrieuChungItem? TrieuChung { get; }
             public string HienThi { get; }
@@ -836,7 +836,7 @@ namespace HealthClient.UIToiGian
         }
 
         // Khung chon trieu chung bo goc vien dam + danh sach tha xuong tu ve DoubleBuffered (khong ListBox -> KHONG giat nhay)
-        private sealed class HopChonTrieuChungControl : Control
+        internal sealed class HopChonTrieuChungControl : Control
         {
             private static readonly Font FontMuc = new("Segoe UI", 10.25F, FontStyle.Bold);
             private static readonly Font FontItem = new("Segoe UI", 10.5F, FontStyle.Regular);
@@ -1171,7 +1171,9 @@ namespace HealthClient.UIToiGian
                         using (var b = new SolidBrush(bg)) g.FillRectangle(b, rRow);
 
                         int x = this.Px(10);
-                        string badge = it.TrieuChung == null ? "Chung" : $"Mức {it.TrieuChung.MucNguyHiem}";
+                        string badge = it.TrieuChung == null
+                            ? (it.HienThi.StartsWith("--", StringComparison.Ordinal) ? "Chọn" : "Chung")
+                            : $"Mức {it.TrieuChung.MucNguyHiem}";
                         Color bgB = it.TrieuChung == null ? AppTheme.ChipXanh
                             : (it.TrieuChung.MucNguyHiem >= 2 ? Color.FromArgb(254, 226, 226) : Color.FromArgb(255, 243, 224));
                         Color fgB = it.TrieuChung == null ? AppTheme.Chinh
@@ -1188,7 +1190,9 @@ namespace HealthClient.UIToiGian
 
                         int xTxt = rB.Right + this.Px(10);
                         string label = it.TrieuChung == null
-                            ? "Chưa rõ / Không thấy triệu chứng — Xem sơ cứu chung"
+                            ? (string.IsNullOrWhiteSpace(it.HienThi)
+                                ? "Chưa rõ / Không thấy triệu chứng — Xem sơ cứu chung"
+                                : it.HienThi)
                             : it.TrieuChung.Ten;
                         TextRenderer.DrawText(g, label, _fontItem,
                             new Rectangle(xTxt, yRow, Math.Max(40, wContent - xTxt - this.Px(10)), _itemH),
@@ -1234,9 +1238,13 @@ namespace HealthClient.UIToiGian
                 var rChev = new RectangleF(Width - this.Px(12) - szChevron, (Height - szChevron) / 2f, szChevron, szChevron);
                 LucideIcons.Draw(g, LucideIconKind.ChevronDown, rChev, _dangMo ? AppTheme.Chinh : AppTheme.ChuPhu, 2.1f);
 
-                string text = _items.Count > 0 ? _items[_selectedIndex].HienThi : string.Empty;
+                var selectedItem = _items.Count > 0 ? _items[_selectedIndex] : null;
+                string text = selectedItem?.HienThi ?? string.Empty;
+                Color fgText = (selectedItem?.TrieuChung == null && text.StartsWith("--", StringComparison.Ordinal))
+                    ? AppTheme.ChuPhu
+                    : AppTheme.TieuDeMau;
                 var rTxt = new Rectangle(this.Px(12), 0, Math.Max(40, (int)rChev.Left - this.Px(18)), Height);
-                TextRenderer.DrawText(g, text, FontMuc, rTxt, AppTheme.TieuDeMau,
+                TextRenderer.DrawText(g, text, FontMuc, rTxt, fgText,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
         }
@@ -1321,7 +1329,10 @@ namespace HealthClient.UIToiGian
     {
         private readonly Rectangle _workArea;
 
-        private HopThoaiXacNhanKhanCap115(int soGiayChoChongSpam, IWin32Window? owner = null)
+        private HopThoaiXacNhanKhanCap115(
+            int soGiayChoChongSpam,
+            IWin32Window? owner = null,
+            IReadOnlyList<TrieuChungItem>? dsTrieuChungNguyHiem = null)
         {
             _workArea = (owner is Control oc ? Screen.FromControl(oc) : Screen.PrimaryScreen)?.WorkingArea
                 ?? new Rectangle(0, 0, 1280, 720);
@@ -1393,6 +1404,58 @@ namespace HealthClient.UIToiGian
             });
             y += hNd + this.Px(12);
 
+            bool coDanhSach = dsTrieuChungNguyHiem is { Count: > 0 };
+            Label? lblLoiChon = null;
+            if (coDanhSach)
+            {
+                var lblChonTinhTrang = new Label
+                {
+                    AutoSize = false,
+                    UseMnemonic = false,
+                    Font = AppTheme.ChuDam,
+                    ForeColor = AppTheme.TieuDeMau,
+                    BackColor = AppTheme.NenTrang,
+                    Text = "Tình trạng / triệu chứng nguy hiểm đang gặp (*)",
+                    Bounds = new Rectangle(pad, y, wContent, this.Px(22))
+                };
+                Controls.Add(lblChonTinhTrang);
+                y = lblChonTinhTrang.Bottom + this.Px(6);
+
+                var itemsChon = new List<HopThoaiCanhBaoYTe.MucChonTinhTrang>
+                {
+                    new(null, "-- Chọn tình trạng / triệu chứng nguy hiểm đang gặp --")
+                };
+                foreach (var tc in dsTrieuChungNguyHiem!)
+                    itemsChon.Add(new HopThoaiCanhBaoYTe.MucChonTinhTrang(tc, $"[Mức {tc.MucNguyHiem}] {tc.Ten}"));
+
+                var cboTinhTrang = new HopThoaiCanhBaoYTe.HopChonTrieuChungControl(itemsChon, 0)
+                {
+                    Bounds = new Rectangle(pad, y, wContent, this.Px(38))
+                };
+                Controls.Add(cboTinhTrang);
+                y = cboTinhTrang.Bottom + this.Px(4);
+
+                lblLoiChon = new Label
+                {
+                    AutoSize = false,
+                    UseMnemonic = false,
+                    Font = AppTheme.ChuNhoDam,
+                    ForeColor = AppTheme.Loi,
+                    BackColor = AppTheme.NenTrang,
+                    Text = string.Empty,
+                    Bounds = new Rectangle(pad, y, wContent, this.Px(22))
+                };
+                Controls.Add(lblLoiChon);
+                y = lblLoiChon.Bottom + this.Px(6);
+
+                cboTinhTrang.ChonThayDoi += m =>
+                {
+                    TrieuChungChon = m.TrieuChung;
+                    if (m.TrieuChung != null && lblLoiChon != null)
+                        lblLoiChon.Text = string.Empty;
+                };
+            }
+
             if (soGiayChoChongSpam > 0)
             {
                 string spamTxt =
@@ -1452,6 +1515,16 @@ namespace HealthClient.UIToiGian
             };
             btnTiepTuc.Click += (_, _) =>
             {
+                if (coDanhSach && TrieuChungChon == null)
+                {
+                    if (lblLoiChon != null)
+                        lblLoiChon.Text = "* Bắt buộc chọn tình trạng nguy hiểm tương ứng trước khi gửi báo động 115.";
+                    HopThoaiThongBao.HienCanhBao(
+                        this,
+                        "Chưa chọn tình trạng khẩn cấp",
+                        "Vui lòng chọn loại bệnh lý / triệu chứng nguy hiểm tương ứng bạn đang gặp trước khi gửi báo động Khẩn cấp 115 để Quản trị viên biết chính xác tình huống và hỗ trợ kịp thời.");
+                    return;
+                }
                 PhatAmThanh115 = chkPhatAm115.Checked;
                 DialogResult = DialogResult.OK;
                 Close();
@@ -1496,15 +1569,25 @@ namespace HealthClient.UIToiGian
         }
 
         public bool PhatAmThanh115 { get; private set; }
+        public TrieuChungItem? TrieuChungChon { get; private set; }
 
         public static bool HienXacNhan(IWin32Window? owner, int soGiayChoChongSpam = 0) =>
-            HienXacNhan(owner, soGiayChoChongSpam, out _);
+            HienXacNhan(owner, soGiayChoChongSpam, null, out _, out _);
 
-        public static bool HienXacNhan(IWin32Window? owner, int soGiayChoChongSpam, out bool phatAmThanh115)
+        public static bool HienXacNhan(IWin32Window? owner, int soGiayChoChongSpam, out bool phatAmThanh115) =>
+            HienXacNhan(owner, soGiayChoChongSpam, null, out phatAmThanh115, out _);
+
+        public static bool HienXacNhan(
+            IWin32Window? owner,
+            int soGiayChoChongSpam,
+            IReadOnlyList<TrieuChungItem>? dsTrieuChungNguyHiem,
+            out bool phatAmThanh115,
+            out TrieuChungItem? trieuChungChon)
         {
-            using var dlg = new HopThoaiXacNhanKhanCap115(soGiayChoChongSpam, owner);
+            using var dlg = new HopThoaiXacNhanKhanCap115(soGiayChoChongSpam, owner, dsTrieuChungNguyHiem);
             bool ok = (owner != null ? dlg.ShowDialog(owner) : dlg.ShowDialog()) == DialogResult.OK;
             phatAmThanh115 = ok && dlg.PhatAmThanh115;
+            trieuChungChon = ok ? dlg.TrieuChungChon : null;
             return ok;
         }
 

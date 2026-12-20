@@ -826,20 +826,24 @@ namespace HealthClient.UIToiGian
         public async void MoHopThoaiKhanCap115()
         {
             HoSoHienTai.HoTen = HoTenHienTai ?? HoSoHienTai.HoTen;
+            var dsNguyHiem = TraCuuService.LayTrieuChungNguyHiem();
             int giayConLai = _lanBaoDong115GanNhat.HasValue
                 ? Math.Max(0, 60 - (int)(DateTime.Now - _lanBaoDong115GanNhat.Value).TotalSeconds)
                 : 0;
 
-            if (!HopThoaiXacNhanKhanCap115.HienXacNhan(this, giayConLai, out bool phatAm115))
+            if (!HopThoaiXacNhanKhanCap115.HienXacNhan(this, giayConLai, dsNguyHiem, out bool phatAm115, out TrieuChungItem? tcChon))
                 return;
 
             if (phatAm115 && !CheDoCapture)
                 TrinhPhatAmThanh.PhatThuCanhBao115();
 
+            string tenTrieuChungGui = tcChon != null ? tcChon.Ten : "Khẩn cấp 115";
+            int mucGui = tcChon != null ? Math.Clamp(tcChon.MucNguyHiem, 1, 2) : 2;
+
             string statusText;
             if (!LaCheDoGiaoDienThuan && !CheDoCapture)
             {
-                var (ok, statusCode, msg, _) = await TraCuuService.GuiCanhBaoKhanCapAsync("Khẩn cấp 115", 2);
+                var (ok, statusCode, msg, _) = await TraCuuService.GuiCanhBaoKhanCapAsync(tenTrieuChungGui, mucGui);
                 if (IsDisposed) return;
                 if (ok)
                 {
@@ -882,7 +886,8 @@ namespace HealthClient.UIToiGian
                 this,
                 HoSoHienTai,
                 statusText,
-                TraCuuService.LayTrieuChungNguyHiem());
+                dsNguyHiem,
+                tcChon?.Id);
         }
 
         public void HienKhoiDau(int tab = 0)
