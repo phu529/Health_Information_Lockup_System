@@ -14,8 +14,11 @@ internal static class AuthRoutes
             if (string.IsNullOrWhiteSpace(request.Payload))
                 return Thieu(request.Command);
 
-            var response = await handler.LoginAsync(
-                ProtocolHelper.DeserializeData<LoginPayload>(request.Payload), session).ConfigureAwait(false);
+            var loginPayload = ProtocolHelper.DeserializeData<LoginPayload>(request.Payload);
+            if (loginPayload is not null && (!string.IsNullOrWhiteSpace(loginPayload.TenMay) || !string.IsNullOrWhiteSpace(loginPayload.HeDieuHanh)))
+                session.GanThietBi(loginPayload.TenMay, loginPayload.HeDieuHanh);
+
+            var response = await handler.LoginAsync(loginPayload, session).ConfigureAwait(false);
 
             if (response.Status == ErrorCode.Success && session.UserId is not null && onLoginSuccess is not null)
                 await onLoginSuccess(session, token).ConfigureAwait(false);
