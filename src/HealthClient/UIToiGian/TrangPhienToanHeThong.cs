@@ -706,12 +706,19 @@ namespace HealthClient.UIToiGian
 
             var tuyChon = new List<TuyChonChuyenKhoaBacSi>
             {
-                new(0, "Bác sĩ tổng (Tư vấn chung · Chỉ tiếp nhận Tư vấn chung)")
+                new(0, "Bác sĩ tổng (Tư vấn chung)")
             };
             int selectedIndex = 0;
 
             foreach (var s in dsSlot)
             {
+                if (string.Equals(s.ChuyenKhoa?.Trim(), "Tư vấn chung", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (s.AssignedUserId == tk.UserId)
+                        selectedIndex = 0;
+                    continue;
+                }
+
                 string ganTag = s.AssignedUserId.HasValue
                     ? $"Đang gán: @{s.AssignedUsername}"
                     : "Chưa gán";
@@ -724,52 +731,90 @@ namespace HealthClient.UIToiGian
             using (var dlg = new Form())
             {
                 dlg.Text = "Gán chuyên khoa phụ trách";
+                dlg.AutoScaleMode = AutoScaleMode.None;
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.MinimizeBox = false;
                 dlg.MaximizeBox = false;
                 dlg.ShowInTaskbar = false;
                 dlg.BackColor = AppTheme.NenTrang;
-                dlg.ClientSize = new Size(490, 210);
+                dlg.Font = AppTheme.ChuThuong;
+                dlg.ClientSize = new Size(this.Px(560), this.Px(310));
+
+                var pnlHeader = new Panel
+                {
+                    Bounds = new Rectangle(0, 0, dlg.ClientSize.Width, this.Px(66)),
+                    BackColor = AppTheme.Chinh
+                };
+                pnlHeader.Paint += (_, e) =>
+                {
+                    var g = e.Graphics;
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    int szIc = this.Px(24);
+                    LucideIcons.Draw(g, LucideIconKind.UserCog,
+                        new RectangleF(this.Px(22), (pnlHeader.Height - szIc) / 2f, szIc, szIc),
+                        Color.FromArgb(207, 232, 255), 2.1f);
+                    TextRenderer.DrawText(g, "Gán chuyên khoa phụ trách", AppTheme.ChuTieuDeThe,
+                        new Rectangle(this.Px(56), this.Px(12), pnlHeader.Width - this.Px(76), this.Px(24)),
+                        Color.White, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, $"Tài khoản bác sĩ: {tk.HoTen} (@{tk.TenDangNhap})", AppTheme.ChuNho,
+                        new Rectangle(this.Px(56), this.Px(36), pnlHeader.Width - this.Px(76), this.Px(20)),
+                        Color.FromArgb(219, 234, 254), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                };
+
+                int pad = this.Px(24);
+                int w = dlg.ClientSize.Width - pad * 2;
+                int yLbl = pnlHeader.Bottom + this.Px(16);
 
                 var lblInfo = new Label
                 {
                     AutoSize = false,
                     UseMnemonic = false,
-                    Text = $"Tài khoản bác sĩ: {tk.HoTen} (@{tk.TenDangNhap})\nChọn chuyên khoa mà bác sĩ này được phép xem và trả lời hội thoại:",
-                    Font = AppTheme.ChuNho,
-                    ForeColor = AppTheme.Chu,
-                    Bounds = new Rectangle(20, 16, 450, 44)
+                    Text = "Chuyên khoa phụ trách *",
+                    Font = AppTheme.ChuNhoDam,
+                    ForeColor = AppTheme.TieuDeMau,
+                    Bounds = new Rectangle(pad, yLbl, w, this.Px(22))
                 };
 
                 var cbo = new ComboBox
                 {
                     DropDownStyle = ComboBoxStyle.DropDownList,
                     Font = AppTheme.ChuNhap,
-                    Bounds = new Rectangle(20, 72, 450, 32)
+                    BackColor = AppTheme.NenTrang,
+                    ForeColor = AppTheme.TieuDeMau,
+                    DropDownWidth = w,
+                    Bounds = new Rectangle(pad, lblInfo.Bottom + this.Px(6), w, this.Px(34))
                 };
                 foreach (var item in tuyChon)
                     cbo.Items.Add(item);
                 if (cbo.Items.Count > 0)
                     cbo.SelectedIndex = Math.Clamp(selectedIndex, 0, cbo.Items.Count - 1);
 
+                var pnlLuuY = new Panel
+                {
+                    Bounds = new Rectangle(pad, cbo.Bottom + this.Px(14), w, this.Px(62)),
+                    BackColor = AppTheme.ChipXanh
+                };
                 var lblLuuY = new Label
                 {
                     AutoSize = false,
                     UseMnemonic = false,
-                    Text = "Lưu ý: Khi chuyển sang chuyên khoa mới, trạng thái thẻ sẽ đặt về Bận để bác sĩ tự bật Rảnh khi trực.",
+                    Text = "Lưu ý: Khi chuyển sang chuyên khoa mới, trạng thái thẻ sẽ đặt về Bận để bác sĩ tự bật Rảnh khi trực. Các chuyên khoa khả dụng lấy từ danh mục Bác sĩ trên máy chủ.",
                     Font = AppTheme.ChuNho,
                     ForeColor = AppTheme.ChuPhu,
-                    Bounds = new Rectangle(20, 114, 450, 34)
+                    BackColor = Color.Transparent,
+                    Bounds = new Rectangle(this.Px(12), this.Px(8), w - this.Px(24), this.Px(46))
                 };
+                pnlLuuY.Controls.Add(lblLuuY);
 
+                int yFoot = dlg.ClientSize.Height - this.Px(56);
                 var btnHuy = new FlatButton
                 {
                     Text = "Hủy",
                     Kieu = KieuNut.Vien,
                     BanKinhBo = 8,
                     Font = AppTheme.ChuNhoDam,
-                    Bounds = new Rectangle(276, 158, 90, 34)
+                    Bounds = new Rectangle(dlg.ClientSize.Width - pad - this.Px(104) - this.Px(12) - this.Px(156), yFoot, this.Px(104), this.Px(40))
                 };
                 btnHuy.Click += (_, _) => { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
 
@@ -779,7 +824,8 @@ namespace HealthClient.UIToiGian
                     Kieu = KieuNut.Chinh,
                     BanKinhBo = 8,
                     Font = AppTheme.ChuNhoDam,
-                    Bounds = new Rectangle(376, 158, 94, 34)
+                    LucideIcon = LucideIconKind.Check,
+                    Bounds = new Rectangle(dlg.ClientSize.Width - pad - this.Px(156), yFoot, this.Px(156), this.Px(40))
                 };
                 btnLuu.Click += (_, _) =>
                 {
@@ -789,7 +835,7 @@ namespace HealthClient.UIToiGian
                     dlg.Close();
                 };
 
-                dlg.Controls.AddRange(new Control[] { lblInfo, cbo, lblLuuY, btnHuy, btnLuu });
+                dlg.Controls.AddRange(new Control[] { pnlHeader, lblInfo, cbo, pnlLuuY, btnHuy, btnLuu });
                 dlg.AcceptButton = btnLuu;
                 dlg.CancelButton = btnHuy;
 
