@@ -14,6 +14,8 @@ internal static partial class AdminUserRoutes
     public const string SetRoleCommand = "ADMIN_USER_SET_ROLE";
     public const string ListAuditCommand = "ADMIN_AUDIT_LIST";
     public const string AppendAuditCommand = "ADMIN_AUDIT_APPEND";
+    public const string ListDoctorSlotsCommand = "ADMIN_DOCTOR_SLOTS_LIST";
+    public const string AssignDoctorSpecialtyCommand = "ADMIN_DOCTOR_ASSIGN_SPECIALTY";
 
     [GeneratedRegex(@"^[A-Za-z0-9_]{3,20}$", RegexOptions.Compiled)]
     private static partial Regex UsernameRegex();
@@ -32,6 +34,19 @@ internal static partial class AdminUserRoutes
         string? TenDangNhap,
         string? VaiTroMoi,
         string? LyDo = null);
+
+    private sealed record AssignDoctorSpecialtyRequest(
+        int UserId,
+        int BacSiId);
+
+    private sealed record DoctorSlotWireItem(
+        int BacSiId,
+        string HoTen,
+        string ChuyenKhoa,
+        int? AssignedUserId,
+        string AssignedUsername,
+        string AssignedHoTen,
+        string TrangThai);
 
     private sealed record AppendAuditRequest(
         string? HanhDong,
@@ -76,6 +91,12 @@ internal static partial class AdminUserRoutes
 
         router.Register(AppendAuditCommand, (s, r, ct) =>
             RequireSystemAdmin(s, r, adminId => AppendAuditAsync(s, adminId, r, dbHelper, ct)));
+
+        router.Register(ListDoctorSlotsCommand, (s, r, ct) =>
+            RequireSystemAdmin(s, r, _ => ListDoctorSlotsAsync(r, dbHelper, ct)));
+
+        router.Register(AssignDoctorSpecialtyCommand, (s, r, ct) =>
+            RequireSystemAdmin(s, r, adminId => AssignDoctorSpecialtyAsync(s, adminId, r, dbHelper, tcpServer, ct)));
     }
 
     private static async Task<BaseResponse> RequireSystemAdmin(
@@ -179,7 +200,7 @@ internal static partial class AdminUserRoutes
                 IF NOT EXISTS (SELECT 1 FROM dbo.BacSi WHERE UserID = @Uid)
                 BEGIN
                     INSERT INTO dbo.BacSi (UserID, HoTen, ChuyenKhoa, Email, TrangThai, IsActive)
-                    VALUES (@Uid, @HoTen, @ChuyenKhoa, @Email, N'Sẵn sàng', 1);
+                    VALUES (@Uid, @HoTen, @ChuyenKhoa, @Email, N'Bận', 1);
                 END;
                 """;
             bsCmd.Parameters.Add("@Uid", SqlDbType.Int).Value = newUserId;
@@ -459,6 +480,222 @@ internal static partial class AdminUserRoutes
             ct).ConfigureAwait(false);
 
         return RequestRouter.Reply(request.Command, ErrorCode.Success, "Đã ghi nhận Audit Log.");
+    }
+
+    private static async Task<BaseResponse> ListDoctorSlotsAsync(
+        BaseRequest request,
+        DatabaseHelper dbHelper,
+        CancellationToken ct)
+    {
+        var items = new List<DoctorSlotWireItem>();
+        const string sql = """
+            SELECT b.BacSiID,
+                   ISNULL(b.HoTen, N''),
+                   ISNULL(b.ChuyenKhoa, N'Tư vấn chung'),
+                   b.UserID,
+                   ISNULL(u.TenDangNhap, N''),
+                   ISNULL(u.HoTen, ISNULL(u.TenDangNhap, N'')),
+                   ISNULL(b.TrangThai, N'Bận')
+            FROM dbo.BacSi b
+            LEFT JOIN dbo.Users u ON u.UserID = b.UserID
+            WHERE b.IsActive = 1
+            ORDER BY b.BacSiID ASC;
+            """;
+
+        await using var conn = dbHelper.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = new SqlCommand(sql, conn);
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            items.Add(new DoctorSlotWireItem(
+                reader.GetInt32(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetInt32(3),
+                reader.GetString(4),
+                reader.GetString(5),
+                reader.GetString(6)));
+        }
+
+        return RequestRouter.Reply(
+            request.Command,
+            ErrorCode.Success,
+            "Lấy danh sách vị trí chuyên khoa bác sĩ thành công.",
+            ProtocolHelper.SerializeData(items));
+    }
+
+    private static async Task<BaseResponse> AssignDoctorSpecialtyAsync(
+        ClientSession session,
+        int adminId,
+        BaseRequest request,
+        DatabaseHelper dbHelper,
+        TcpServer tcpServer,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.Payload))
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Thiếu thông tin gán chuyên khoa bác sĩ.");
+
+        AssignDoctorSpecialtyRequest? dto = null;
+        try { dto = ProtocolHelper.DeserializeData<AssignDoctorSpecialtyRequest>(request.Payload); } catch { }
+        if (dto is null || dto.UserId <= 0 || dto.BacSiId < 0)
+            return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Thông tin gán chuyên khoa không hợp lệ.");
+
+        string? targetUsername = null;
+        string? targetRole = null;
+        string assignedLabel = "Bác sĩ tổng (Đa khoa · Xem tất cả chuyên khoa)";
+        var resetPushIds = new HashSet<int>();
+        int? onlineGeneralId = null;
+
+        await using (var conn = dbHelper.CreateConnection())
+        {
+            await conn.OpenAsync(ct).ConfigureAwait(false);
+
+            const string userSql = "SELECT TenDangNhap, COALESCE(VaiTro, 'User') FROM dbo.Users WHERE UserID = @UserID AND IsActive = 1;";
+            await using (var uCmd = new SqlCommand(userSql, conn))
+            {
+                uCmd.Parameters.Add("@UserID", SqlDbType.Int).Value = dto.UserId;
+                await using var r = await uCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                if (await r.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    targetUsername = r.GetString(0);
+                    targetRole = r.GetString(1);
+                }
+            }
+
+            if (targetUsername is null)
+                return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy tài khoản cần gán chuyên khoa.");
+
+            if (!string.Equals(targetRole, UserRoles.ContentAdmin, StringComparison.OrdinalIgnoreCase))
+                return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Chỉ có thể gán chuyên khoa cho tài khoản vai trò Bác sĩ (ContentAdmin).");
+
+            await using var tx = (SqlTransaction)await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+            try
+            {
+                const string prevSql = "SELECT BacSiID FROM dbo.BacSi WHERE UserID = @UserID AND IsActive = 1;";
+                await using (var pCmd = new SqlCommand(prevSql, conn, tx))
+                {
+                    pCmd.Parameters.Add("@UserID", SqlDbType.Int).Value = dto.UserId;
+                    await using var pr = await pCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                    while (await pr.ReadAsync(ct).ConfigureAwait(false))
+                        resetPushIds.Add(pr.GetInt32(0));
+                }
+
+                const string clearSql = "UPDATE dbo.BacSi SET UserID = NULL, TrangThai = N'Bận' WHERE UserID = @UserID;";
+                await using (var cCmd = new SqlCommand(clearSql, conn, tx))
+                {
+                    cCmd.Parameters.Add("@UserID", SqlDbType.Int).Value = dto.UserId;
+                    await cCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                }
+
+                if (dto.BacSiId > 0)
+                {
+                    const string slotSql = "SELECT HoTen, ChuyenKhoa FROM dbo.BacSi WHERE BacSiID = @BacSiID AND IsActive = 1;";
+                    string? slotName = null;
+                    string? slotCk = null;
+                    await using (var sCmd = new SqlCommand(slotSql, conn, tx))
+                    {
+                        sCmd.Parameters.Add("@BacSiID", SqlDbType.Int).Value = dto.BacSiId;
+                        await using var sr = await sCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                        if (await sr.ReadAsync(ct).ConfigureAwait(false))
+                        {
+                            slotName = sr.GetString(0);
+                            slotCk = sr.GetString(1);
+                        }
+                    }
+
+                    if (slotName is null)
+                    {
+                        await tx.RollbackAsync(ct).ConfigureAwait(false);
+                        return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy hồ sơ chuyên khoa bác sĩ được chọn.");
+                    }
+
+                    const string assignSql = "UPDATE dbo.BacSi SET UserID = @UserID, TrangThai = N'Bận' WHERE BacSiID = @BacSiID AND IsActive = 1;";
+                    await using (var aCmd = new SqlCommand(assignSql, conn, tx))
+                    {
+                        aCmd.Parameters.Add("@UserID", SqlDbType.Int).Value = dto.UserId;
+                        aCmd.Parameters.Add("@BacSiID", SqlDbType.Int).Value = dto.BacSiId;
+                        if (await aCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1)
+                        {
+                            await tx.RollbackAsync(ct).ConfigureAwait(false);
+                            return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không thể cập nhật vị trí chuyên khoa bác sĩ.");
+                        }
+                    }
+
+                    assignedLabel = $"{slotCk} — {slotName}";
+                    resetPushIds.Add(dto.BacSiId);
+                }
+
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                await tx.RollbackAsync(ct).ConfigureAwait(false);
+                throw;
+            }
+
+            if (dto.BacSiId == 0 && tcpServer.CoPhienOnlineTheoUser(dto.UserId))
+            {
+                const string findGenSql = """
+                    SELECT TOP 1 BacSiID
+                    FROM dbo.BacSi
+                    WHERE IsActive = 1
+                      AND (ChuyenKhoa LIKE N'%Tư vấn chung%' OR ChuyenKhoa LIKE N'%Đa khoa%' OR ChuyenKhoa LIKE N'%Tổng quát%')
+                    ORDER BY CASE WHEN UserID IS NULL THEN 0 ELSE 1 END, BacSiID ASC;
+                    """;
+                int resolvedGenId = 0;
+                await using (var fgCmd = new SqlCommand(findGenSql, conn))
+                {
+                    object? found = await fgCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+                    if (found is int fid && fid > 0)
+                        resolvedGenId = fid;
+                }
+
+                if (resolvedGenId <= 0)
+                {
+                    const string insGenSql = """
+                        INSERT INTO dbo.BacSi (HoTen, ChuyenKhoa, BenhVien, TrangThai, IsActive)
+                        OUTPUT INSERTED.BacSiID
+                        VALUES (N'Bác sĩ tư vấn tổng hợp', N'Tư vấn chung', N'Hệ thống trực tuyến', N'Sẵn sàng', 1);
+                        """;
+                    await using var igCmd = new SqlCommand(insGenSql, conn);
+                    resolvedGenId = Convert.ToInt32(await igCmd.ExecuteScalarAsync(ct).ConfigureAwait(false));
+                }
+                else
+                {
+                    const string updGenSql = "UPDATE dbo.BacSi SET TrangThai = N'Sẵn sàng' WHERE BacSiID = @Id AND IsActive = 1;";
+                    await using var ugCmd = new SqlCommand(updGenSql, conn);
+                    ugCmd.Parameters.Add("@Id", SqlDbType.Int).Value = resolvedGenId;
+                    await ugCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                }
+
+                onlineGeneralId = resolvedGenId;
+                resetPushIds.Remove(resolvedGenId);
+            }
+        }
+
+        string clientIp = (session.DiaChiClient as IPEndPoint)?.Address.ToString() ?? session.DiaChiClient?.ToString() ?? string.Empty;
+        await dbHelper.WriteAuditLogAsync(
+            adminId,
+            AssignDoctorSpecialtyCommand,
+            "BacSi",
+            dto.UserId.ToString(),
+            $"Gán @{targetUsername} → {assignedLabel}",
+            clientIp,
+            success: true,
+            ct).ConfigureAwait(false);
+
+        foreach (int id in resetPushIds)
+            await SurveyChatRoutes.BroadcastDoctorStatusAsync(tcpServer, id, false, ct).ConfigureAwait(false);
+
+        if (onlineGeneralId is int gid)
+            await SurveyChatRoutes.BroadcastDoctorStatusAsync(tcpServer, gid, true, ct).ConfigureAwait(false);
+
+        return RequestRouter.Reply(
+            request.Command,
+            ErrorCode.Success,
+            $"Đã gán @{targetUsername} phụ trách: {assignedLabel}.");
     }
 
     private static string? NormalizeStaffRole(string? role)

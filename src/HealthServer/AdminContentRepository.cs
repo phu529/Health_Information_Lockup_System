@@ -194,7 +194,7 @@ internal sealed class AdminContentRepository
                 cmd.CommandText = """
                     INSERT INTO dbo.BacSi (HoTen, ChuyenKhoa, BenhVien, TrangThai, IsActive)
                     OUTPUT INSERTED.BacSiID
-                    VALUES (@HoTen, @ChuyenKhoa, @BenhVien, N'Sẵn sàng', 1);
+                    VALUES (@HoTen, @ChuyenKhoa, @BenhVien, N'Bận', 1);
                     """;
                 cmd.Parameters.Add("@HoTen", SqlDbType.NVarChar, 100).Value = Truncate(ten, 100)!;
                 cmd.Parameters.Add("@ChuyenKhoa", SqlDbType.NVarChar, 150).Value = Truncate(moTa, 150) ?? "Tư vấn chung";
@@ -577,7 +577,7 @@ internal sealed class AdminContentRepository
 
                     string noiCongTac = JsonStr(duLieu, "NoiCongTac");
                     string sdt = JsonStr(duLieu, "SdtCongKhai");
-                    bool dangRanh = JsonBool(duLieu, "DangRanh", true);
+                    bool dangRanh = JsonBool(duLieu, "DangRanh", false);
                     string nguon = JsonStr(duLieu, "Nguon");
                     string cchn = JsonStr(duLieu, "SoCchn");
                     string? moTa = string.IsNullOrWhiteSpace(cchn) && string.IsNullOrWhiteSpace(nguon)

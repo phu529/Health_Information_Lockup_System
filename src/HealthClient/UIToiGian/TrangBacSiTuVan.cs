@@ -86,6 +86,7 @@ namespace HealthClient.UIToiGian
         private string _selectedPatientUsername = string.Empty;
         private int _selectedPatientDoctorId;
         private bool _dangBoTri;
+        private int _bacSiIdCuaToi;
         private string _chuyenKhoaBacSiCuaToi = "Đa khoa";
         private bool _laBacSiTong = true;
         private bool _daTaiChuyenKhoaBacSi;
@@ -189,6 +190,15 @@ namespace HealthClient.UIToiGian
             base.Dispose(disposing);
         }
 
+        private static bool LaChuyenKhoaTong(string? s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return true;
+            string t = s.Trim();
+            return t.Contains("Tư vấn chung", StringComparison.OrdinalIgnoreCase)
+                || t.Contains("Đa khoa", StringComparison.OrdinalIgnoreCase)
+                || t.Contains("Tổng quát", StringComparison.OrdinalIgnoreCase);
+        }
+
         private static bool LaCungChuyenKhoa(string? a, string? b)
         {
             if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b))
@@ -201,15 +211,9 @@ namespace HealthClient.UIToiGian
 
         private bool LaHoiThoaiThuocPhamViBacSi(string? chuyenKhoa)
         {
-            if (_laBacSiTong) return true;
-            if (string.IsNullOrWhiteSpace(chuyenKhoa)) return true;
-            string ck = chuyenKhoa.Trim();
-            if (ck.Contains("Tư vấn chung", StringComparison.OrdinalIgnoreCase) ||
-                ck.Contains("Đa khoa", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-            return LaCungChuyenKhoa(ck, _chuyenKhoaBacSiCuaToi);
+            if (_laBacSiTong) return LaChuyenKhoaTong(chuyenKhoa);
+            if (LaChuyenKhoaTong(chuyenKhoa)) return false;
+            return LaCungChuyenKhoa(chuyenKhoa, _chuyenKhoaBacSiCuaToi);
         }
 
         private async Task TaiChuyenKhoaBacSiCuaToiAsync()
@@ -218,13 +222,18 @@ namespace HealthClient.UIToiGian
                 return;
             _daTaiChuyenKhoaBacSi = true;
 
-            var (ck, laTong) = await _shell.SupportAdminService.LayChuyenKhoaBacSiHienTaiAsync();
+            var (bacSiId, ck, laTong) = await _shell.SupportAdminService.LayChuyenKhoaBacSiHienTaiAsync();
             if (IsDisposed) return;
 
+            _bacSiIdCuaToi = bacSiId;
             _chuyenKhoaBacSiCuaToi = string.IsNullOrWhiteSpace(ck) ? "Đa khoa" : ck.Trim();
             _laBacSiTong = laTong;
 
-            if (!_laBacSiTong)
+            if (_laBacSiTong)
+            {
+                _khoaDangLoc = string.Empty;
+            }
+            else
             {
                 _khoaDangLoc = _chuyenKhoaBacSiCuaToi;
                 var dau = _shell.KhoChatBacSi.LayHopThuChoBacSi(_shell.TenDangNhapHienTai)
@@ -238,9 +247,12 @@ namespace HealthClient.UIToiGian
             }
 
             if (IsHandleCreated)
-                BeginInvoke(CapNhatHienThiTheoVaiTro);
+                BeginInvoke(() => { NapDanhSachBacSi(); CapNhatHienThiTheoVaiTro(); });
             else
+            {
+                NapDanhSachBacSi();
                 CapNhatHienThiTheoVaiTro();
+            }
         }
 
         private HoiThoaiBenhNhanItem? LayHoiThoaiDangChonChoBacSi()
@@ -667,7 +679,7 @@ namespace HealthClient.UIToiGian
                 using var p = AppTheme.DuongBoGoc(r, this.Px(8));
                 using (var b = new SolidBrush(AppTheme.DemoNen)) g.FillPath(b, p);
                 using (var pen = new Pen(AppTheme.DemoVien, 1f)) g.DrawPath(pen, p);
-                TextRenderer.DrawText(g, "Bác sĩ đang Bận — Tin nhắn và phiếu khảo sát (nếu đính kèm) sẽ được lưu chờ bác sĩ trực tuyến phản hồi.",
+                TextRenderer.DrawText(g, "Bác sĩ hiện đang bận — vui lòng nhắn lại sau hoặc chọn Bác sĩ tư vấn chung đang Rảnh.",
                     AppTheme.ChuNhoDam, new Rectangle(this.Px(12), 0, Math.Max(60, _bannerBan.Width - this.Px(24)), _bannerBan.Height),
                     AppTheme.DemoChu, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             };
@@ -716,21 +728,29 @@ namespace HealthClient.UIToiGian
 
         private string LayTenBacSiTheoHoiThoai(string? chuyenKhoa)
         {
-            string? custom = CauHinhCucBo.DocTenHienThiBacSi(_shell.TenDangNhapHienTai);
+            string? custom = CauHinhCucBo.DocTenHienThiBacSi(_shell.TenDangNhapHienTai)?.Trim();
+            string tenKhoa = _laBacSiTong
+                ? "Tư vấn chung"
+                : (!string.IsNullOrWhiteSpace(chuyenKhoa) ? chuyenKhoa.Trim() : _chuyenKhoaBacSiCuaToi);
+
             if (!string.IsNullOrWhiteSpace(custom))
-                return custom.Trim();
-            if (!string.IsNullOrWhiteSpace(chuyenKhoa))
-                return $"Bác sĩ {chuyenKhoa.Trim()}";
+            {
+                return custom.Contains(tenKhoa, StringComparison.OrdinalIgnoreCase)
+                    ? custom
+                    : $"{custom} · {tenKhoa}";
+            }
+
+            if (_laBacSiTong)
+                return "Bác sĩ tổng · Tư vấn chung";
+
             string hoTen = (_shell.HoTenHienTai ?? string.Empty).Trim();
-            if (string.IsNullOrWhiteSpace(hoTen)
+            bool tenChung = string.IsNullOrWhiteSpace(hoTen)
                 || hoTen.Contains("Quản trị", StringComparison.OrdinalIgnoreCase)
                 || hoTen.Contains("Content", StringComparison.OrdinalIgnoreCase)
                 || hoTen.Contains("Admin", StringComparison.OrdinalIgnoreCase)
-                || hoTen.Contains("Hệ thống", StringComparison.OrdinalIgnoreCase))
-            {
-                return "Bác sĩ tư vấn";
-            }
-            return hoTen;
+                || hoTen.Contains("Hệ thống", StringComparison.OrdinalIgnoreCase);
+
+            return tenChung ? $"Bác sĩ {tenKhoa}" : $"{hoTen} · {tenKhoa}";
         }
 
         private void MoHopThoaiDoiTenBacSi()
@@ -746,54 +766,54 @@ namespace HealthClient.UIToiGian
             HopThoaiThongBao.HienThanhCong(FindForm(), "Đã cập nhật tên hiển thị", thongBao);
         }
 
+        private BacSiGoiYItem? TimTheBacSiCuaToi(IEnumerable<BacSiGoiYItem> nguon)
+        {
+            var dsHeThong = nguon.Where(b => b.LaBacSiAoHeThong).ToList();
+            if (_bacSiIdCuaToi > 0)
+            {
+                var exact = dsHeThong.FirstOrDefault(b => b.Id == _bacSiIdCuaToi);
+                if (exact != null) return exact;
+            }
+            if (_laBacSiTong)
+                return dsHeThong.FirstOrDefault(b => LaChuyenKhoaTong(b.ChuyenKhoa));
+
+            return dsHeThong.FirstOrDefault(b => LaCungChuyenKhoa(b.ChuyenKhoa, _chuyenKhoaBacSiCuaToi));
+        }
+
         private void CapNhatNutTrangThaiBs()
         {
             var nguon = _dsBacSi.Count > 0
                 ? (IEnumerable<BacSiGoiYItem>)_dsBacSi
                 : _shell.TraCuuService.LayTatCaBacSi();
-            var dsHeThong = nguon.Where(b => b.LaBacSiAoHeThong).ToList();
-            if (dsHeThong.Count == 0)
-            {
-                bool ranh = _shell.KhoChatBacSi.TrangThaiBacSiCuaToiRanh;
-                _btnToggleTrangThaiBs.Text = ranh ? "● Tất cả bác sĩ: Rảnh" : "● Tất cả bác sĩ: Bận";
-                _btnToggleTrangThaiBs.MauChuTuyChinh = ranh ? Color.FromArgb(21, 128, 61) : AppTheme.CamDam;
-                return;
-            }
+            var theCuaToi = TimTheBacSiCuaToi(nguon);
+            bool ranh = theCuaToi?.DangRanh ?? _shell.KhoChatBacSi.TrangThaiBacSiCuaToiRanh;
+            _shell.KhoChatBacSi.TrangThaiBacSiCuaToiRanh = ranh;
 
-            int soRanh = dsHeThong.Count(b => b.DangRanh);
-            if (soRanh == dsHeThong.Count)
-            {
-                _btnToggleTrangThaiBs.Text = "● Tất cả bác sĩ: Rảnh";
-                _btnToggleTrangThaiBs.MauChuTuyChinh = Color.FromArgb(21, 128, 61);
-            }
-            else if (soRanh == 0)
-            {
-                _btnToggleTrangThaiBs.Text = "● Tất cả bác sĩ: Bận";
-                _btnToggleTrangThaiBs.MauChuTuyChinh = AppTheme.CamDam;
-            }
-            else
-            {
-                _btnToggleTrangThaiBs.Text = $"● Đang rảnh: {soRanh}/{dsHeThong.Count} BS";
-                _btnToggleTrangThaiBs.MauChuTuyChinh = Color.FromArgb(15, 118, 110);
-            }
+            string nhan = _laBacSiTong ? "Bác sĩ tổng" : "Trạng thái của tôi";
+            _btnToggleTrangThaiBs.Text = ranh ? $"● {nhan}: Rảnh" : $"● {nhan}: Bận";
+            _btnToggleTrangThaiBs.MauChuTuyChinh = ranh ? Color.FromArgb(21, 128, 61) : AppTheme.CamDam;
         }
 
         private async Task DoiTrangThaiBacSiAsync()
         {
-            var dsHeThong = _dsBacSi.Where(b => b.LaBacSiAoHeThong).ToList();
-            bool dangTatCaRanh = dsHeThong.Count > 0
-                ? dsHeThong.All(b => b.DangRanh)
-                : _shell.KhoChatBacSi.TrangThaiBacSiCuaToiRanh;
-            bool moi = !dangTatCaRanh;
+            var nguon = _dsBacSi.Count > 0
+                ? (IEnumerable<BacSiGoiYItem>)_dsBacSi
+                : _shell.TraCuuService.LayTatCaBacSi();
+            var theCuaToi = TimTheBacSiCuaToi(nguon);
+            bool ranhHienTai = theCuaToi?.DangRanh ?? _shell.KhoChatBacSi.TrangThaiBacSiCuaToiRanh;
+            bool moi = !ranhHienTai;
+            int targetDocId = _bacSiIdCuaToi > 0 ? _bacSiIdCuaToi : (theCuaToi?.Id ?? 0);
 
-            var (ok, msg) = await _shell.SupportAdminService.CapNhatTrangThaiBacSiAsync(moi, _shell.CheDoCapture);
+            var (ok, msg) = await _shell.SupportAdminService.CapNhatTrangThaiBacSiAsync(moi, _shell.CheDoCapture, targetDocId);
             if (IsDisposed) return;
             if (!ok)
             {
                 HopThoaiThongBao.HienCanhBao(FindForm(), "Chưa cập nhật được trạng thái", msg);
                 return;
             }
-            _shell.TraCuuService.CapNhatTrangThaiBacSiHeThong(moi, 0);
+
+            if (targetDocId > 0)
+                _shell.TraCuuService.CapNhatTrangThaiBacSiHeThong(moi, targetDocId);
             _shell.KhoChatBacSi.TrangThaiBacSiCuaToiRanh = moi;
             NapDanhSachBacSi();
             CapNhatHienThiTheoVaiTro();
@@ -811,8 +831,9 @@ namespace HealthClient.UIToiGian
             }
 
             _shell.TraCuuService.CapNhatTrangThaiBacSiHeThong(moi, bs.Id);
-            _shell.KhoChatBacSi.TrangThaiBacSiCuaToiRanh = _shell.TraCuuService.LayTatCaBacSi()
-                .Any(b => b.LaBacSiAoHeThong && b.DangRanh);
+            var theCuaToi = TimTheBacSiCuaToi(_shell.TraCuuService.LayTatCaBacSi());
+            if (theCuaToi != null)
+                _shell.KhoChatBacSi.TrangThaiBacSiCuaToiRanh = theCuaToi.DangRanh;
             BeginInvoke(new Action(() =>
             {
                 if (IsDisposed) return;
@@ -1081,6 +1102,15 @@ namespace HealthClient.UIToiGian
                                 },
                                 onChat: () =>
                                 {
+                                    if (!LaHoiThoaiThuocPhamViBacSi(bsCopy.ChuyenKhoa))
+                                    {
+                                        HopThoaiThongBao.HienThongTin(
+                                            FindForm(),
+                                            "Phân quyền chuyên khoa",
+                                            "Hội thoại chuyên khoa này được phân quyền riêng cho bác sĩ phụ trách chuyên khoa đó.");
+                                        return;
+                                    }
+
                                     var dsHopThu = _shell.KhoChatBacSi.LayHopThuChoBacSi(_shell.TenDangNhapHienTai);
                                     var match = dsHopThu.FirstOrDefault(h => h.DoctorId == bsCopy.Id)
                                              ?? dsHopThu.FirstOrDefault(h =>
@@ -1111,8 +1141,10 @@ namespace HealthClient.UIToiGian
                                         $"Hộp thư {bsCopy.HoTen}",
                                         $"Bác sĩ {bsCopy.HoTen} ({bsCopy.ChuyenKhoa}) đang ở trạng thái {(bsCopy.DangRanh ? "Rảnh" : "Bận")}.\nHiện chưa có bệnh nhân nào nhắn tin cho bác sĩ này — ngay khi người dùng gửi câu hỏi, hội thoại sẽ hiển thị tại đây.");
                                 },
-                                nutChatText: "Mở hộp thư / Nhắn tin",
-                                onToggleStatus: () => _ = DoiTrangThaiMotBacSiAsync(bsCopy)));
+                                nutChatText: LaHoiThoaiThuocPhamViBacSi(bsCopy.ChuyenKhoa) ? "Mở hộp thư / Nhắn tin" : "Chuyên khoa riêng",
+                                onToggleStatus: (_laBacSiTong || (_bacSiIdCuaToi > 0 && bsCopy.Id == _bacSiIdCuaToi) || (!_laBacSiTong && _bacSiIdCuaToi <= 0 && LaCungChuyenKhoa(bsCopy.ChuyenKhoa, _chuyenKhoaBacSiCuaToi)))
+                                    ? () => _ = DoiTrangThaiMotBacSiAsync(bsCopy)
+                                    : null));
                         }
                     }
                 }
@@ -1133,8 +1165,8 @@ namespace HealthClient.UIToiGian
                         .ToList();
 
                     _lblDemDanhSach.Text = _laBacSiTong
-                        ? $"Bác sĩ tổng · Đang có {dsBn.Count} hội thoại người dùng cần theo dõi"
-                        : $"Chuyên khoa {_chuyenKhoaBacSiCuaToi} (+ Tư vấn chung) · Đang có {dsBn.Count} hội thoại";
+                        ? $"Bác sĩ tổng (Tư vấn chung) · Đang có {dsBn.Count} hội thoại"
+                        : $"Chuyên khoa {_chuyenKhoaBacSiCuaToi} · Đang có {dsBn.Count} hội thoại";
 
                     if (dsBn.Count == 0)
                     {
@@ -1351,9 +1383,9 @@ namespace HealthClient.UIToiGian
             }
             else
             {
-                _btnGuiTin.Text = "Gửi tin chờ";
+                _btnGuiTin.Text = "Bác sĩ đang bận";
                 _btnGuiTin.Enabled = true;
-                _txtTinNhan.PlaceholderText = $"Bác sĩ đang bận — gửi tin nhắn chờ cho {bs.HoTen}...";
+                _txtTinNhan.PlaceholderText = "Bác sĩ hiện đang bận — vui lòng nhắn lại sau hoặc chọn Bác sĩ tư vấn chung đang Rảnh...";
             }
         }
 
@@ -1536,6 +1568,15 @@ namespace HealthClient.UIToiGian
             var bs = _dsBacSi.FirstOrDefault(x => x.Id == _selectedDoctorId && x.HopLeNhanPhieu);
             if (bs == null) return;
 
+            if (!bs.DangRanh)
+            {
+                HopThoaiThongBao.HienCanhBao(
+                    FindForm(),
+                    "Bác sĩ hiện đang bận",
+                    "Bác sĩ hiện đang bận, vui lòng nhắn lại sau hoặc chọn Bác sĩ tư vấn chung đang Rảnh.");
+                return;
+            }
+
             PhieuKhaoSatNhanh? phieuDinhKem = _chkDinhKemPhieu.Checked ? _shell.PhieuKhaoSatGanNhat : null;
             bool dinhKem = phieuDinhKem != null;
 
@@ -1711,6 +1752,15 @@ namespace HealthClient.UIToiGian
 
             var bs = _dsBacSi.FirstOrDefault(x => x.Id == _selectedDoctorId && x.HopLeNhanPhieu);
             if (bs == null) return;
+
+            if (!bs.DangRanh)
+            {
+                HopThoaiThongBao.HienCanhBao(
+                    FindForm(),
+                    "Bác sĩ hiện đang bận",
+                    "Bác sĩ hiện đang bận, vui lòng nhắn lại sau hoặc chọn Bác sĩ tư vấn chung đang Rảnh.");
+                return;
+            }
 
             TextRenderer.DrawText(g, bs.HoTen, AppTheme.ChuTieuDeThe,
                 new Rectangle(xInfo, this.Px(8), wInfo, this.Px(24)),
@@ -2188,7 +2238,7 @@ namespace HealthClient.UIToiGian
 
                 _btnChat.Text = !string.IsNullOrWhiteSpace(nutChatText)
                     ? nutChatText
-                    : (bs.DangRanh ? "Nhắn tin tư vấn" : "Gửi tin chờ");
+                    : (bs.DangRanh ? "Nhắn tin tư vấn" : "Bác sĩ đang bận");
                 _btnChat.Kieu = bs.DangRanh ? KieuNut.Chinh : KieuNut.Vien;
                 _btnChat.BanKinhBo = 8;
                 _btnChat.LucideIcon = LucideIconKind.MessageSquare;

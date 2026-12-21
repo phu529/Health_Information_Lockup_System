@@ -183,7 +183,7 @@ BEGIN TRY
             KinhNghiemNam   int NULL CONSTRAINT CK_BacSi_KinhNghiem CHECK (KinhNghiemNam IS NULL OR KinhNghiemNam >= 0),
             MoTa            nvarchar(max) NULL,
             TrangThai       nvarchar(30) NOT NULL
-                CONSTRAINT DF_BacSi_TrangThai DEFAULT N'Sẵn sàng'
+                CONSTRAINT DF_BacSi_TrangThai DEFAULT N'Bận'
                 CONSTRAINT CK_BacSi_TrangThai CHECK (TrangThai IN (N'Sẵn sàng', N'Bận', N'Tạm nghỉ')),
             IsActive        bit NOT NULL CONSTRAINT DF_BacSi_IsActive DEFAULT (1),
             NgayTao         datetime2(3) NOT NULL CONSTRAINT DF_BacSi_NgayTao DEFAULT (SYSUTCDATETIME()),

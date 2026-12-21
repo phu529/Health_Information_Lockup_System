@@ -141,9 +141,11 @@ internal static class SurveyChatRoutes
 
         if (sendResp is null || pushPayload is null)
         {
+            bool isBusy = !string.IsNullOrWhiteSpace(errMsg) &&
+                          errMsg.Contains("đang bận", StringComparison.OrdinalIgnoreCase);
             return RequestRouter.Reply(
                 request.Command,
-                ErrorCode.BadRequest,
+                isBusy ? ErrorCode.Conflict : ErrorCode.BadRequest,
                 errMsg ?? "Không thể gửi tin nhắn.");
         }
 
@@ -156,13 +158,32 @@ internal static class SurveyChatRoutes
 
         string pushJson = ProtocolHelper.SerializeData(pushFrame);
 
-        int pushedCount = pushPayload.LaBenhNhan
-            ? (targetUserId is int docUid
-                ? await tcpServer.DayTinChoUserAsync(docUid, pushJson, allowDropOldest: false, ct).ConfigureAwait(false)
-                : await tcpServer.DayTinTheoVaiTroAsync(pushJson, allowDropOldest: false, ct, "ContentAdmin").ConfigureAwait(false))
-            : (targetUserId is int pid
-                ? await tcpServer.DayTinChoUserAsync(pid, pushJson, allowDropOldest: false, ct).ConfigureAwait(false)
-                : 0);
+        int pushedCount = 0;
+        if (pushPayload.LaBenhNhan)
+        {
+            if (targetUserId is int docUid)
+            {
+                pushedCount = await tcpServer.DayTinChoUserAsync(docUid, pushJson, allowDropOldest: false, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                var docSessions = tcpServer.LayTatCaPhienTheoVaiTro(UserRoles.ContentAdmin);
+                foreach (var docSession in docSessions)
+                {
+                    if (docSession.UserId is not int candidateUid) continue;
+                    var (_, docCk, _) = await repository.GetDoctorSpecialtyProfileAsync(candidateUid, ct).ConfigureAwait(false);
+                    if (!SurveyChatRepository.CanDoctorAccessSpecialty(docCk, pushPayload.ChuyenKhoa))
+                        continue;
+
+                    if (await docSession.DayTinAsync(pushJson, allowDropOldest: false, ct).ConfigureAwait(false))
+                        pushedCount++;
+                }
+            }
+        }
+        else if (targetUserId is int pid)
+        {
+            pushedCount = await tcpServer.DayTinChoUserAsync(pid, pushJson, allowDropOldest: false, ct).ConfigureAwait(false);
+        }
 
         if (pushedCount > 0)
             await repository.MarkMessageDeliveredAsync(pushPayload.TinNhanId, ct).ConfigureAwait(false);
@@ -196,11 +217,17 @@ internal static class SurveyChatRoutes
             return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Nội dung phản hồi tư vấn không được để trống.");
 
         var (pushPayload, targetUid, errMsg) = await repository
-            .SaveDoctorReplyAsync(staffId, dto.TargetUserId, dto.TargetUsername, dto.DoctorId, dto.NoiDung, dto.TenBacSiHienThi, ct)
+            .SaveDoctorReplyAsync(staffId, session.Role, dto.TargetUserId, dto.TargetUsername, dto.DoctorId, dto.NoiDung, dto.TenBacSiHienThi, ct)
             .ConfigureAwait(false);
 
         if (pushPayload is null)
+        {
+            if (!string.IsNullOrWhiteSpace(errMsg) && errMsg.StartsWith("FORBIDDEN:", StringComparison.Ordinal))
+            {
+                return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, errMsg["FORBIDDEN:".Length..]);
+            }
             return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, errMsg ?? "Không thể lưu phản hồi tư vấn.");
+        }
 
         var pushFrame = RequestRouter.Reply(
             LookupCommands.ChatRecv,
@@ -270,6 +297,27 @@ internal static class SurveyChatRoutes
             ProtocolHelper.SerializeData(new { BacSiId = bacSiId, ChuyenKhoa = chuyenKhoa, LaBacSiTong = laBacSiTong }));
     }
 
+    public static async Task BroadcastDoctorStatusAsync(
+        TcpServer tcpServer,
+        int doctorId,
+        bool dangRanh,
+        CancellationToken ct = default)
+    {
+        if (doctorId <= 0) return;
+
+        var pushPayload = new DoctorStatusPushPayload(doctorId, dangRanh);
+        var pushFrame = RequestRouter.Reply(
+            SurveyChatCommands.DoctorStatusPush,
+            ErrorCode.Success,
+            "Cập nhật trạng thái bác sĩ.",
+            ProtocolHelper.SerializeData(pushPayload),
+            requestId: string.Empty);
+
+        await tcpServer
+            .DayTinTatCaDaDangNhapAsync(ProtocolHelper.SerializeData(pushFrame), allowDropOldest: false, ct)
+            .ConfigureAwait(false);
+    }
+
     private static async Task<BaseResponse> UpdateDoctorStatusAsync(
         ClientSession session,
         BaseRequest request,
@@ -294,27 +342,25 @@ internal static class SurveyChatRoutes
             return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Trạng thái chỉ nhận: Ranh hoặc Ban.");
         }
 
-        var (doctorId, dangRanh) = await repository
-            .UpdateDoctorStatusAsync(actorUserId, payload.DoctorId, payload.TrangThai, ct)
+        var (ok, status, msg, doctorId, dangRanh) = await repository
+            .UpdateDoctorStatusAsync(
+                actorUserId,
+                payload.DoctorId,
+                payload.TrangThai,
+                uid => tcpServer.CoPhienOnlineTheoUser(uid),
+                ct)
             .ConfigureAwait(false);
 
-        var pushPayload = new DoctorStatusPushPayload(doctorId, dangRanh);
-        var pushFrame = RequestRouter.Reply(
-            SurveyChatCommands.DoctorStatusPush,
-            ErrorCode.Success,
-            "Cập nhật trạng thái bác sĩ.",
-            ProtocolHelper.SerializeData(pushPayload),
-            requestId: string.Empty);
+        if (!ok)
+            return RequestRouter.Reply(request.Command, status, msg);
 
-        await tcpServer
-            .DayTinTatCaDaDangNhapAsync(ProtocolHelper.SerializeData(pushFrame), allowDropOldest: false, ct)
-            .ConfigureAwait(false);
+        await BroadcastDoctorStatusAsync(tcpServer, doctorId, dangRanh, ct).ConfigureAwait(false);
 
         return RequestRouter.Reply(
             request.Command,
             ErrorCode.Success,
-            dangRanh ? "Đã chuyển trạng thái bác sĩ sang Rảnh." : "Đã chuyển trạng thái bác sĩ sang Bận.",
-            ProtocolHelper.SerializeData(pushPayload));
+            msg,
+            ProtocolHelper.SerializeData(new DoctorStatusPushPayload(doctorId, dangRanh)));
     }
 
     private static BaseResponse ChuaDangNhap(string command) =>

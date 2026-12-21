@@ -85,10 +85,16 @@ internal static class SessionRoutes
             return RequestRouter.Reply(req.Command, ErrorCode.Success, $"Đã đăng xuất {others.Count} phiên khác.");
         });
 
-        router.Register(SessionCommands.Logout, (session, req, _) =>
+        router.Register(SessionCommands.Logout, async (session, req, _) =>
         {
+            int? oldUid = session.UserId;
+            string? oldRole = session.Role;
             session.DangXuatPhien();
-            return Task.FromResult(RequestRouter.Reply(req.Command, ErrorCode.Success, "Đăng xuất thành công."));
+            if (oldUid is int uid && tcpServer.OnUserSessionEnded is not null)
+            {
+                try { await tcpServer.OnUserSessionEnded(uid, oldRole, CancellationToken.None).ConfigureAwait(false); } catch { }
+            }
+            return RequestRouter.Reply(req.Command, ErrorCode.Success, "Đăng xuất thành công.");
         });
     }
 }

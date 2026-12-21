@@ -25,6 +25,15 @@ public sealed record TaiKhoanPhienAdminItem(
     DateTime HoatDongGanNhat,
     List<SessionInfoPayload> PhienOnline);
 
+public sealed record DoctorSlotAdminItem(
+    int BacSiId,
+    string HoTen,
+    string ChuyenKhoa,
+    int? AssignedUserId,
+    string AssignedUsername,
+    string AssignedHoTen,
+    string TrangThai);
+
 public sealed record AuditLogClientItem(
     DateTime ThoiGian,
     string NguoiThucHien,
@@ -1227,7 +1236,7 @@ public sealed class KhoChatBacSi
     private readonly List<HoiThoaiBenhNhanItem> _hopThuBacSiAdmin = new();
     private long _nextMsgId = 1;
 
-    public bool TrangThaiBacSiCuaToiRanh { get; set; } = true;
+    public bool TrangThaiBacSiCuaToiRanh { get; set; } = false;
     public event Action? ThayDoi;
 
     public KhoChatBacSi(bool napDuLieuDemo)
@@ -2731,27 +2740,64 @@ public sealed class SupportAdminClientService
         }
     }
 
-    public async Task<(string ChuyenKhoa, bool LaBacSiTong)> LayChuyenKhoaBacSiHienTaiAsync(CancellationToken ct = default)
+    public async Task<(int BacSiId, string ChuyenKhoa, bool LaBacSiTong)> LayChuyenKhoaBacSiHienTaiAsync(CancellationToken ct = default)
     {
         if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
-            return ("Đa khoa", true);
+            return (0, "Đa khoa", true);
 
         var resp = await GuiLenhNenNeuCoAsync("DOCTOR_SPECIALTY_GET", null, ct, TimeSpan.FromSeconds(4));
         if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
-            return ("Đa khoa", true);
+            return (0, "Đa khoa", true);
 
         try
         {
             using var doc = JsonDocument.Parse(resp.Payload);
             var root = doc.RootElement;
+            int bacSiId = root.TryGetProperty("BacSiId", out var pBid) && pBid.ValueKind == JsonValueKind.Number
+                ? pBid.GetInt32()
+                : 0;
             string ck = root.TryGetProperty("ChuyenKhoa", out var pCk) ? (pCk.GetString() ?? "Đa khoa") : "Đa khoa";
             bool laTong = !root.TryGetProperty("LaBacSiTong", out var pTong) || pTong.GetBoolean();
-            return (string.IsNullOrWhiteSpace(ck) ? "Đa khoa" : ck.Trim(), laTong);
+            return (bacSiId, string.IsNullOrWhiteSpace(ck) ? "Đa khoa" : ck.Trim(), laTong);
         }
         catch
         {
-            return ("Đa khoa", true);
+            return (0, "Đa khoa", true);
         }
+    }
+
+    public async Task<List<DoctorSlotAdminItem>> LayDanhSachSlotBacSiAdminAsync(CancellationToken ct = default)
+    {
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return new List<DoctorSlotAdminItem>();
+
+        var resp = await GuiLenhNenNeuCoAsync("ADMIN_DOCTOR_SLOTS_LIST", null, ct, TimeSpan.FromSeconds(5));
+        if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
+            return new List<DoctorSlotAdminItem>();
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<DoctorSlotAdminItem>>(resp.Payload) ?? new List<DoctorSlotAdminItem>();
+        }
+        catch
+        {
+            return new List<DoctorSlotAdminItem>();
+        }
+    }
+
+    public async Task<(bool ThanhCong, string ThongBao)> GanChuyenKhoaBacSiAdminAsync(
+        int userId, int bacSiId, CancellationToken ct = default)
+    {
+        if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo)
+            return (true, "Đã cập nhật phân công chuyên khoa trong chế độ xem trước.");
+
+        var res = await GuiLenhThucThiAsync(
+            "ADMIN_DOCTOR_ASSIGN_SPECIALTY",
+            ProtocolHelper.SerializeData(new { UserId = userId, BacSiId = bacSiId }),
+            "Gán chuyên khoa phụ trách cho bác sĩ",
+            ct,
+            TimeSpan.FromSeconds(5));
+        return (res.ThanhCong, res.ThongBao);
     }
 
     public static PhieuKhaoSatNhanh ChuyenQuickSurvey(QuickSurveyDto dto) => new()

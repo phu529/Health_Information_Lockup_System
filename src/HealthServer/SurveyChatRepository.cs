@@ -69,7 +69,7 @@ internal sealed class SurveyChatRepository
                    AND NOT EXISTS (SELECT 1 FROM dbo.BacSi)
                 BEGIN
                     INSERT INTO dbo.BacSi (HoTen, ChuyenKhoa, BenhVien, TrangThai, IsActive)
-                    VALUES (N'Bác sĩ tư vấn hệ thống', N'Tư vấn chung', N'Hệ thống trực tuyến', N'Sẵn sàng', 1);
+                    VALUES (N'Bác sĩ tư vấn hệ thống', N'Tư vấn chung', N'Hệ thống trực tuyến', N'Bận', 1);
                 END;
                 """;
 
@@ -210,7 +210,13 @@ internal sealed class SurveyChatRepository
         bool laBenhNhan = !isDoctorSender;
 
         var senderInfo = await GetUserBasicInfoAsync(senderUserId, ct).ConfigureAwait(false);
-        var doctorInfo = await GetDoctorInfoAsync(payload.DoctorId, ct).ConfigureAwait(false);
+        var doctorInfo = await GetDoctorInfoAsync(payload.DoctorId, payload.ChuyenKhoa, ct).ConfigureAwait(false);
+
+        if (laBenhNhan && !doctorInfo.DangRanh)
+        {
+            return (null, null, null,
+                "Bác sĩ hiện đang bận, vui lòng nhắn lại sau hoặc chọn Bác sĩ tư vấn chung đang Rảnh.");
+        }
 
         int nguoiNhanId;
         int? pushTargetUserId = null;
@@ -311,16 +317,13 @@ internal sealed class SurveyChatRepository
 
     public static bool CanDoctorAccessSpecialty(string? doctorSpecialty, string? msgSpecialty)
     {
-        if (IsGeneralDoctorSpecialty(doctorSpecialty)) return true;
-        if (string.IsNullOrWhiteSpace(msgSpecialty)) return true;
+        if (IsGeneralDoctorSpecialty(doctorSpecialty))
+            return string.IsNullOrWhiteSpace(msgSpecialty) || IsGeneralDoctorSpecialty(msgSpecialty);
+
+        if (string.IsNullOrWhiteSpace(msgSpecialty) || IsGeneralDoctorSpecialty(msgSpecialty))
+            return false;
 
         string m = msgSpecialty.Trim();
-        if (m.Contains("Tư vấn chung", StringComparison.OrdinalIgnoreCase) ||
-            m.Contains("Đa khoa", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
         string d = doctorSpecialty!.Trim();
         return m.Contains(d, StringComparison.OrdinalIgnoreCase) ||
                d.Contains(m, StringComparison.OrdinalIgnoreCase);
@@ -358,7 +361,7 @@ internal sealed class SurveyChatRepository
         int userId, string role, CancellationToken ct = default)
     {
         bool isDoctor = string.Equals(role, "ContentAdmin", StringComparison.OrdinalIgnoreCase);
-        var (_, docSpecialty, isGeneralDoc) = isDoctor
+        var (_, docSpecialty, _) = isDoctor
             ? await GetDoctorSpecialtyProfileAsync(userId, ct).ConfigureAwait(false)
             : (0, "Đa khoa", true);
         string sql = isDoctor
@@ -388,7 +391,11 @@ internal sealed class SurveyChatRepository
                      m.NguoiNhanID,
                      ISNULL(un.TenDangNhap, N''),
                      ISNULL(un.HoTen, N''),
-                     ISNULL(b.HoTen, ISNULL(ug.HoTen, N'Bác sĩ tư vấn')),
+                     CASE
+                         WHEN b.ChuyenKhoa LIKE N'%Tư vấn chung%' OR b.ChuyenKhoa LIKE N'%Đa khoa%' OR b.ChuyenKhoa LIKE N'%Tổng quát%'
+                             THEN N'Bác sĩ tổng · Tư vấn chung'
+                         ELSE ISNULL(NULLIF(LTRIM(RTRIM(b.HoTen)), N''), ISNULL(ug.HoTen, N'Bác sĩ tư vấn'))
+                     END,
                      CAST(0 AS bit),
                      m.NoiDung,
                      m.ThoiGianGui
@@ -415,7 +422,7 @@ internal sealed class SurveyChatRepository
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
                 string itemCk = reader.GetString(2);
-                if (isDoctor && !isGeneralDoc && !CanDoctorAccessSpecialty(docSpecialty, itemCk))
+                if (isDoctor && !CanDoctorAccessSpecialty(docSpecialty, itemCk))
                     continue;
 
                 rawItems.Add((
@@ -468,6 +475,7 @@ internal sealed class SurveyChatRepository
 
     public async Task<(ChatRecvPayload? PushPayload, int TargetUserId, string? ErrorMessage)> SaveDoctorReplyAsync(
         int staffUserId,
+        string? staffRole,
         int targetUserId,
         string? targetUsername,
         int doctorId,
@@ -519,10 +527,33 @@ internal sealed class SurveyChatRepository
         if (resolvedPatientId <= 0)
             return (null, 0, "Không tìm thấy tài khoản bệnh nhân cần phản hồi.");
 
-        var doctorInfo = await GetDoctorInfoAsync(doctorId, ct).ConfigureAwait(false);
-        string senderName = !string.IsNullOrWhiteSpace(tenBacSiHienThi)
-            ? tenBacSiHienThi.Trim()
-            : doctorInfo.HoTen;
+        var doctorInfo = await GetDoctorInfoAsync(doctorId, null, ct).ConfigureAwait(false);
+
+        bool isContentAdmin = string.Equals(staffRole, UserRoles.ContentAdmin, StringComparison.OrdinalIgnoreCase);
+        string actorCk = "Đa khoa";
+        bool actorLaTong = true;
+        if (isContentAdmin)
+        {
+            (_, actorCk, actorLaTong) = await GetDoctorSpecialtyProfileAsync(staffUserId, ct).ConfigureAwait(false);
+            if (!CanDoctorAccessSpecialty(actorCk, doctorInfo.ChuyenKhoa))
+            {
+                return (null, 0, "FORBIDDEN:Bạn chỉ được phản hồi hội thoại thuộc đúng chuyên khoa phụ trách của mình.");
+            }
+        }
+
+        string senderName;
+        if (actorLaTong)
+        {
+            senderName = !string.IsNullOrWhiteSpace(tenBacSiHienThi)
+                ? tenBacSiHienThi.Trim()
+                : "Bác sĩ tổng · Tư vấn chung";
+        }
+        else
+        {
+            senderName = !string.IsNullOrWhiteSpace(tenBacSiHienThi)
+                ? tenBacSiHienThi.Trim()
+                : $"{doctorInfo.HoTen} · {actorCk}";
+        }
 
         long tinNhanId;
         DateTime thoiGianGui;
@@ -565,9 +596,8 @@ internal sealed class SurveyChatRepository
         bool restrictByDoctorSpecialty = isStaff &&
             string.Equals(role, UserRoles.ContentAdmin, StringComparison.OrdinalIgnoreCase);
         string docSpecialty = "Đa khoa";
-        bool isGeneralDoc = true;
         if (restrictByDoctorSpecialty)
-            (_, docSpecialty, isGeneralDoc) = await GetDoctorSpecialtyProfileAsync(userId, ct).ConfigureAwait(false);
+            (_, docSpecialty, _) = await GetDoctorSpecialtyProfileAsync(userId, ct).ConfigureAwait(false);
 
         var raw = new List<(long Id, int DocId, string ChuyenKhoa, int PatientUid, string PatientUsername, string PatientHoTen, string NguoiGui, bool LaBenhNhan, string NoiDung, DateTime ThoiGian, bool TinCho)>();
 
@@ -580,12 +610,15 @@ internal sealed class SurveyChatRepository
                 ? """
                   SELECT TOP 200
                          m.TinNhanID,
-                         ISNULL(m.BacSiID, 1),
+                         ISNULL(m.BacSiID, 0),
                          ISNULL(b.ChuyenKhoa, N'Tư vấn chung'),
                          CASE WHEN ug.VaiTro = 'User' THEN m.NguoiGuiID ELSE m.NguoiNhanID END AS PatientUid,
                          CASE WHEN ug.VaiTro = 'User' THEN ISNULL(ug.TenDangNhap, N'') ELSE ISNULL(un.TenDangNhap, N'') END AS PatientUsername,
                          CASE WHEN ug.VaiTro = 'User' THEN ISNULL(ug.HoTen, ug.TenDangNhap) ELSE ISNULL(un.HoTen, un.TenDangNhap) END AS PatientHoTen,
-                         CASE WHEN ug.VaiTro = 'User' THEN ISNULL(ug.HoTen, ug.TenDangNhap) ELSE ISNULL(b.HoTen, ISNULL(ug.HoTen, N'Bác sĩ tư vấn')) END AS NguoiGui,
+                         CASE WHEN ug.VaiTro = 'User' THEN ISNULL(ug.HoTen, ug.TenDangNhap)
+                              WHEN b.ChuyenKhoa LIKE N'%Tư vấn chung%' OR b.ChuyenKhoa LIKE N'%Đa khoa%' OR b.ChuyenKhoa LIKE N'%Tổng quát%' OR b.ChuyenKhoa IS NULL
+                                  THEN N'Bác sĩ tổng · Tư vấn chung'
+                              ELSE ISNULL(NULLIF(LTRIM(RTRIM(ug.HoTen)), N''), ISNULL(b.HoTen, N'Bác sĩ tư vấn')) + N' · ' + b.ChuyenKhoa END AS NguoiGui,
                          CASE WHEN ug.VaiTro = 'User' THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS LaBenhNhan,
                          m.NoiDung,
                          m.ThoiGianGui,
@@ -599,12 +632,15 @@ internal sealed class SurveyChatRepository
                 : """
                   SELECT TOP 200
                          m.TinNhanID,
-                         ISNULL(m.BacSiID, 1),
+                         ISNULL(m.BacSiID, 0),
                          ISNULL(b.ChuyenKhoa, N'Tư vấn chung'),
                          CASE WHEN ug.VaiTro = 'User' THEN m.NguoiGuiID ELSE m.NguoiNhanID END AS PatientUid,
                          CASE WHEN ug.VaiTro = 'User' THEN ISNULL(ug.TenDangNhap, N'') ELSE ISNULL(un.TenDangNhap, N'') END AS PatientUsername,
                          CASE WHEN ug.VaiTro = 'User' THEN ISNULL(ug.HoTen, ug.TenDangNhap) ELSE ISNULL(un.HoTen, un.TenDangNhap) END AS PatientHoTen,
-                         CASE WHEN ug.VaiTro = 'User' THEN ISNULL(ug.HoTen, ug.TenDangNhap) ELSE ISNULL(b.HoTen, ISNULL(ug.HoTen, N'Bác sĩ tư vấn')) END AS NguoiGui,
+                         CASE WHEN ug.VaiTro = 'User' THEN ISNULL(ug.HoTen, ug.TenDangNhap)
+                              WHEN b.ChuyenKhoa LIKE N'%Tư vấn chung%' OR b.ChuyenKhoa LIKE N'%Đa khoa%' OR b.ChuyenKhoa LIKE N'%Tổng quát%' OR b.ChuyenKhoa IS NULL
+                                  THEN N'Bác sĩ tổng · Tư vấn chung'
+                              ELSE ISNULL(NULLIF(LTRIM(RTRIM(ug.HoTen)), N''), ISNULL(b.HoTen, N'Bác sĩ tư vấn')) + N' · ' + b.ChuyenKhoa END AS NguoiGui,
                          CASE WHEN ug.VaiTro = 'User' THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS LaBenhNhan,
                          m.NoiDung,
                          m.ThoiGianGui,
@@ -624,7 +660,7 @@ internal sealed class SurveyChatRepository
             while (await r.ReadAsync(ct).ConfigureAwait(false))
             {
                 string itemCk = r.GetString(2);
-                if (restrictByDoctorSpecialty && !isGeneralDoc && !CanDoctorAccessSpecialty(docSpecialty, itemCk))
+                if (restrictByDoctorSpecialty && !CanDoctorAccessSpecialty(docSpecialty, itemCk))
                     continue;
 
                 raw.Add((
@@ -690,57 +726,237 @@ internal sealed class SurveyChatRepository
         bool TinCho,
         QuickSurveyDto? PhieuKhaoSat = null);
 
-    public async Task<(int DoctorId, bool DangRanh)> UpdateDoctorStatusAsync(
-        int actorUserId, int doctorId, string trangThai, CancellationToken ct = default)
+    public async Task ResetAllDoctorsBusyAsync(CancellationToken ct = default)
+    {
+        await EnsureDefaultDoctorSeedAsync(ct).ConfigureAwait(false);
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            IF OBJECT_ID(N'dbo.BacSi', N'U') IS NOT NULL
+            BEGIN
+                UPDATE dbo.BacSi
+                SET TrangThai = N'Bận'
+                WHERE IsActive = 1 AND TrangThai <> N'Bận';
+            END;
+            """;
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<int?> GetDoctorUserIdAsync(int bacSiId, CancellationToken ct = default)
+    {
+        if (bacSiId <= 0) return null;
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT TOP 1 UserID FROM dbo.BacSi WHERE BacSiID = @Id AND IsActive = 1;";
+        cmd.Parameters.Add("@Id", SqlDbType.Int).Value = bacSiId;
+        object? val = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return val is int uid ? uid : null;
+    }
+
+    private async Task<int> ResolveOrEnsureGeneralDoctorRowAsync(SqlConnection conn, bool initialAvailable, CancellationToken ct)
+    {
+        using (var findCmd = conn.CreateCommand())
+        {
+            findCmd.CommandText = """
+                SELECT TOP 1 BacSiID
+                FROM dbo.BacSi
+                WHERE IsActive = 1
+                  AND (ChuyenKhoa LIKE N'%Tư vấn chung%' OR ChuyenKhoa LIKE N'%Đa khoa%' OR ChuyenKhoa LIKE N'%Tổng quát%')
+                ORDER BY CASE WHEN UserID IS NULL THEN 0 ELSE 1 END, BacSiID ASC;
+                """;
+            object? found = await findCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            if (found is int fid && fid > 0)
+                return fid;
+        }
+
+        using var insCmd = conn.CreateCommand();
+        insCmd.CommandText = """
+            INSERT INTO dbo.BacSi (HoTen, ChuyenKhoa, BenhVien, TrangThai, IsActive)
+            OUTPUT INSERTED.BacSiID
+            VALUES (N'Bác sĩ tư vấn tổng hợp', N'Tư vấn chung', N'Hệ thống trực tuyến', @TrangThai, 1);
+            """;
+        insCmd.Parameters.Add("@TrangThai", SqlDbType.NVarChar, 30).Value = initialAvailable ? "Sẵn sàng" : "Bận";
+        return Convert.ToInt32(await insCmd.ExecuteScalarAsync(ct).ConfigureAwait(false));
+    }
+
+    public async Task<int?> SetGeneralDoctorAvailableOnLoginAsync(int userId, CancellationToken ct = default)
+    {
+        await EnsureDefaultDoctorSeedAsync(ct).ConfigureAwait(false);
+        var (bacSiId, _, laBacSiTong) = await GetDoctorSpecialtyProfileAsync(userId, ct).ConfigureAwait(false);
+        if (!laBacSiTong)
+            return null;
+
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+
+        int targetDocId = bacSiId > 0
+            ? bacSiId
+            : await ResolveOrEnsureGeneralDoctorRowAsync(conn, initialAvailable: true, ct).ConfigureAwait(false);
+
+        using var updCmd = conn.CreateCommand();
+        updCmd.CommandText = """
+            UPDATE dbo.BacSi
+            SET TrangThai = N'Sẵn sàng'
+            WHERE BacSiID = @Id AND IsActive = 1;
+            """;
+        updCmd.Parameters.Add("@Id", SqlDbType.Int).Value = targetDocId;
+        await updCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        return targetDocId;
+    }
+
+    public async Task<List<int>> SetDoctorBusyOnOfflineAsync(
+        int userId, bool hasOtherOnlineGeneralDoctors, CancellationToken ct = default)
+    {
+        var changedIds = new List<int>();
+        if (userId <= 0) return changedIds;
+
+        var (_, _, isGeneralDoc) = await GetDoctorSpecialtyProfileAsync(userId, ct).ConfigureAwait(false);
+
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                UPDATE dbo.BacSi
+                SET TrangThai = N'Bận'
+                OUTPUT INSERTED.BacSiID
+                WHERE UserID = @UserID AND IsActive = 1 AND TrangThai = N'Sẵn sàng';
+                """;
+            cmd.Parameters.Add("@UserID", SqlDbType.Int).Value = userId;
+            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await r.ReadAsync(ct).ConfigureAwait(false))
+                changedIds.Add(r.GetInt32(0));
+        }
+
+        if (changedIds.Count == 0 && isGeneralDoc && !hasOtherOnlineGeneralDoctors)
+        {
+            using var genCmd = conn.CreateCommand();
+            genCmd.CommandText = """
+                UPDATE dbo.BacSi
+                SET TrangThai = N'Bận'
+                OUTPUT INSERTED.BacSiID
+                WHERE IsActive = 1
+                  AND UserID IS NULL
+                  AND TrangThai = N'Sẵn sàng'
+                  AND (ChuyenKhoa LIKE N'%Tư vấn chung%' OR ChuyenKhoa LIKE N'%Đa khoa%' OR ChuyenKhoa LIKE N'%Tổng quát%');
+                """;
+            await using var gr = await genCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await gr.ReadAsync(ct).ConfigureAwait(false))
+                changedIds.Add(gr.GetInt32(0));
+        }
+
+        return changedIds;
+    }
+
+    public async Task<(bool Ok, ErrorCode Status, string Message, int DoctorId, bool DangRanh)> UpdateDoctorStatusAsync(
+        int actorUserId,
+        int requestedDoctorId,
+        string trangThai,
+        Func<int, bool> isUserOnline,
+        CancellationToken ct = default)
     {
         await EnsureDefaultDoctorSeedAsync(ct).ConfigureAwait(false);
 
         bool dangRanh = string.Equals(trangThai, "Ranh", StringComparison.OrdinalIgnoreCase);
         string dbTrangThai = dangRanh ? "Sẵn sàng" : "Bận";
 
+        var (actorDocId, _, actorLaTong) = await GetDoctorSpecialtyProfileAsync(actorUserId, ct).ConfigureAwait(false);
+
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
 
-        if (doctorId > 0)
+        if (!actorLaTong)
         {
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
+            if (requestedDoctorId > 0 && requestedDoctorId != actorDocId)
+            {
+                return (false, ErrorCode.Forbidden,
+                    "Bác sĩ chuyên khoa chỉ được đổi trạng thái Rảnh/Bận của chính chuyên khoa mình.",
+                    0, false);
+            }
+
+            if (actorDocId <= 0)
+            {
+                return (false, ErrorCode.NotFound,
+                    "Không tìm thấy hồ sơ bác sĩ gắn với tài khoản của bạn.",
+                    0, false);
+            }
+
+            using var specCmd = conn.CreateCommand();
+            specCmd.CommandText = """
                 UPDATE dbo.BacSi
                 SET TrangThai = @TrangThai
-                WHERE BacSiID = @BacSiID;
+                WHERE BacSiID = @BacSiID AND UserID = @ActorUserID AND IsActive = 1;
                 """;
-            cmd.Parameters.AddWithValue("@TrangThai", dbTrangThai);
-            cmd.Parameters.AddWithValue("@BacSiID", doctorId);
-            int affected = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            if (affected > 0)
-                return (doctorId, dangRanh);
+            specCmd.Parameters.Add("@TrangThai", SqlDbType.NVarChar, 30).Value = dbTrangThai;
+            specCmd.Parameters.Add("@BacSiID", SqlDbType.Int).Value = actorDocId;
+            specCmd.Parameters.Add("@ActorUserID", SqlDbType.Int).Value = actorUserId;
+            int rows = await specCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            if (rows <= 0)
+            {
+                return (false, ErrorCode.Forbidden,
+                    "Không thể cập nhật trạng thái trực cho bác sĩ này.",
+                    0, false);
+            }
+
+            return (true, ErrorCode.Success,
+                dangRanh ? "Đã chuyển trạng thái của bạn sang Rảnh." : "Đã chuyển trạng thái của bạn sang Bận.",
+                actorDocId, dangRanh);
         }
 
-        using (var byUserCmd = conn.CreateCommand())
+        int targetDocId = requestedDoctorId > 0
+            ? requestedDoctorId
+            : (actorDocId > 0
+                ? actorDocId
+                : await ResolveOrEnsureGeneralDoctorRowAsync(conn, dangRanh, ct).ConfigureAwait(false));
+
+        int? targetUid = null;
+        string targetCk = "Tư vấn chung";
+        bool foundTarget = false;
+        using (var infoCmd = conn.CreateCommand())
         {
-            byUserCmd.CommandText = """
-                UPDATE TOP (1) dbo.BacSi
-                SET TrangThai = @TrangThai
-                OUTPUT INSERTED.BacSiID
-                WHERE UserID = @UserID AND IsActive = 1;
-                """;
-            byUserCmd.Parameters.AddWithValue("@TrangThai", dbTrangThai);
-            byUserCmd.Parameters.AddWithValue("@UserID", actorUserId);
-            var matchedId = await byUserCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
-            if (matchedId is int uidDocId)
-                return (uidDocId, dangRanh);
+            infoCmd.CommandText = "SELECT TOP 1 UserID, ISNULL(ChuyenKhoa, N'') FROM dbo.BacSi WHERE BacSiID = @BacSiID AND IsActive = 1;";
+            infoCmd.Parameters.Add("@BacSiID", SqlDbType.Int).Value = targetDocId;
+            await using var ir = await infoCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (await ir.ReadAsync(ct).ConfigureAwait(false))
+            {
+                foundTarget = true;
+                targetUid = ir.IsDBNull(0) ? null : ir.GetInt32(0);
+                targetCk = ir.GetString(1);
+            }
         }
 
-        using var anyCmd = conn.CreateCommand();
-        anyCmd.CommandText = """
-            UPDATE TOP (1) dbo.BacSi
+        if (!foundTarget)
+            return (false, ErrorCode.NotFound, "Không tìm thấy bác sĩ cần cập nhật trạng thái.", 0, false);
+
+        bool targetingOwnGeneral = targetDocId == actorDocId ||
+                                   (targetUid is null && IsGeneralDoctorSpecialty(targetCk));
+        if (requestedDoctorId > 0 && !targetingOwnGeneral)
+        {
+            bool targetOnline = targetUid is int tid && isUserOnline(tid);
+            if (dangRanh && !targetOnline)
+            {
+                return (false, ErrorCode.Conflict,
+                    "Bác sĩ chuyên khoa này hiện chưa đăng nhập, không thể bật Rảnh.",
+                    targetDocId, false);
+            }
+        }
+
+        using var updCmd = conn.CreateCommand();
+        updCmd.CommandText = """
+            UPDATE dbo.BacSi
             SET TrangThai = @TrangThai
-            OUTPUT INSERTED.BacSiID
-            WHERE IsActive = 1;
+            WHERE BacSiID = @BacSiID AND IsActive = 1;
             """;
-        anyCmd.Parameters.AddWithValue("@TrangThai", dbTrangThai);
-        var firstId = await anyCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
-        return (firstId is int fid ? fid : 1, dangRanh);
+        updCmd.Parameters.Add("@TrangThai", SqlDbType.NVarChar, 30).Value = dbTrangThai;
+        updCmd.Parameters.Add("@BacSiID", SqlDbType.Int).Value = targetDocId;
+        await updCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+        return (true, ErrorCode.Success,
+            dangRanh ? "Đã chuyển trạng thái bác sĩ sang Rảnh." : "Đã chuyển trạng thái bác sĩ sang Bận.",
+            targetDocId, dangRanh);
     }
 
     /// <summary>
@@ -914,30 +1130,65 @@ internal sealed class SurveyChatRepository
     }
 
     private async Task<(int BacSiId, int? DoctorUserId, string HoTen, string ChuyenKhoa, bool DangRanh)> GetDoctorInfoAsync(
-        int doctorId, CancellationToken ct)
+        int doctorId, string? chuyenKhoaHint = null, CancellationToken ct = default)
     {
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = doctorId > 0
-            ? "SELECT TOP 1 BacSiID, UserID, HoTen, ChuyenKhoa, TrangThai FROM dbo.BacSi WHERE BacSiID = @BacSiID AND IsActive = 1;"
-            : "SELECT TOP 1 BacSiID, UserID, HoTen, ChuyenKhoa, TrangThai FROM dbo.BacSi WHERE IsActive = 1 ORDER BY CASE WHEN TrangThai = N'Sẵn sàng' THEN 0 ELSE 1 END, BacSiID ASC;";
-        if (doctorId > 0)
-            cmd.Parameters.AddWithValue("@BacSiID", doctorId);
 
-        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        if (await reader.ReadAsync(ct).ConfigureAwait(false))
+        if (doctorId > 0)
         {
-            string trangThai = reader.IsDBNull(4) ? "Sẵn sàng" : reader.GetString(4);
-            return (
-                reader.GetInt32(0),
-                reader.IsDBNull(1) ? null : reader.GetInt32(1),
-                reader.GetString(2),
-                reader.GetString(3),
-                string.Equals(trangThai, "Sẵn sàng", StringComparison.OrdinalIgnoreCase));
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT TOP 1 BacSiID, UserID, HoTen, ChuyenKhoa, TrangThai FROM dbo.BacSi WHERE BacSiID = @BacSiID AND IsActive = 1;";
+            cmd.Parameters.Add("@BacSiID", SqlDbType.Int).Value = doctorId;
+            await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                string trangThai = reader.IsDBNull(4) ? "Bận" : reader.GetString(4);
+                return (
+                    reader.GetInt32(0),
+                    reader.IsDBNull(1) ? null : reader.GetInt32(1),
+                    reader.GetString(2),
+                    reader.GetString(3),
+                    string.Equals(trangThai, "Sẵn sàng", StringComparison.OrdinalIgnoreCase));
+            }
         }
 
-        return (doctorId > 0 ? doctorId : 1, null, "Bác sĩ tư vấn", "Tư vấn chung", true);
+        if (!string.IsNullOrWhiteSpace(chuyenKhoaHint))
+        {
+            using var ckCmd = conn.CreateCommand();
+            ckCmd.CommandText = "SELECT TOP 1 BacSiID, UserID, HoTen, ChuyenKhoa, TrangThai FROM dbo.BacSi WHERE IsActive = 1 AND ChuyenKhoa LIKE @Ck ORDER BY CASE WHEN TrangThai = N'Sẵn sàng' THEN 0 ELSE 1 END, BacSiID ASC;";
+            ckCmd.Parameters.Add("@Ck", SqlDbType.NVarChar, 160).Value = "%" + chuyenKhoaHint.Trim() + "%";
+            await using var cr = await ckCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (await cr.ReadAsync(ct).ConfigureAwait(false))
+            {
+                string trangThai = cr.IsDBNull(4) ? "Bận" : cr.GetString(4);
+                return (
+                    cr.GetInt32(0),
+                    cr.IsDBNull(1) ? null : cr.GetInt32(1),
+                    cr.GetString(2),
+                    cr.GetString(3),
+                    string.Equals(trangThai, "Sẵn sàng", StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        if (doctorId <= 0)
+        {
+            using var anyCmd = conn.CreateCommand();
+            anyCmd.CommandText = "SELECT TOP 1 BacSiID, UserID, HoTen, ChuyenKhoa, TrangThai FROM dbo.BacSi WHERE IsActive = 1 ORDER BY CASE WHEN TrangThai = N'Sẵn sàng' THEN 0 ELSE 1 END, BacSiID ASC;";
+            await using var ar = await anyCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (await ar.ReadAsync(ct).ConfigureAwait(false))
+            {
+                string trangThai = ar.IsDBNull(4) ? "Bận" : ar.GetString(4);
+                return (
+                    ar.GetInt32(0),
+                    ar.IsDBNull(1) ? null : ar.GetInt32(1),
+                    ar.GetString(2),
+                    ar.GetString(3),
+                    string.Equals(trangThai, "Sẵn sàng", StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        return (0, null, "Bác sĩ tư vấn", string.IsNullOrWhiteSpace(chuyenKhoaHint) ? "Tư vấn chung" : chuyenKhoaHint.Trim(), false);
     }
 
     private async Task<int?> ResolveFallbackDoctorUserIdAsync(CancellationToken ct)

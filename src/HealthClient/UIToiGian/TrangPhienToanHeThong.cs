@@ -36,6 +36,7 @@ namespace HealthClient.UIToiGian
         // Cot phai Detail: Chi tiet tai khoan + sub-tab Thiet bi hoat dong / Lich su phien (30) / Ho so khan cap
         private readonly TheBoGocPanel _cardChiTiet = new();
         private readonly Panel _pnlHeaderChiTiet = new();
+        private readonly FlatButton _btnGanChuyenKhoa = new();
         private readonly FlatButton _btnDoiVaiTro = new();
         private readonly FlatButton _btnCuongBucTatCa = new();
         private readonly TabSwitch _subTabsPhien = new("Thiết bị hoạt động", "Lịch sử phiên (30)", "Liên hệ khẩn cấp");
@@ -220,6 +221,17 @@ namespace HealthClient.UIToiGian
             _pnlHeaderChiTiet.BackColor = AppTheme.NenTrang;
             _pnlHeaderChiTiet.Paint += (_, e) => VeHeaderChiTiet(e.Graphics);
 
+            _btnGanChuyenKhoa.Text = "Gán chuyên khoa";
+            _btnGanChuyenKhoa.Kieu = KieuNut.Vien;
+            _btnGanChuyenKhoa.BanKinhBo = 8;
+            _btnGanChuyenKhoa.Font = AppTheme.ChuNhoDam;
+            _btnGanChuyenKhoa.Visible = false;
+            _btnGanChuyenKhoa.Click += (_, _) =>
+            {
+                var tk = _dsTaiKhoan.FirstOrDefault(x => x.UserId == _selectedUserId);
+                if (tk != null) _ = GanChuyenKhoaChoBacSiAsync(tk);
+            };
+
             _btnDoiVaiTro.Kieu = KieuNut.Vien;
             _btnDoiVaiTro.BanKinhBo = 8;
             _btnDoiVaiTro.Font = AppTheme.ChuNhoDam;
@@ -239,7 +251,7 @@ namespace HealthClient.UIToiGian
                 if (tk != null) _ = CuongBucTaiKhoanAsync(tk);
             };
 
-            _pnlHeaderChiTiet.Controls.AddRange(new Control[] { _btnDoiVaiTro, _btnCuongBucTatCa });
+            _pnlHeaderChiTiet.Controls.AddRange(new Control[] { _btnGanChuyenKhoa, _btnDoiVaiTro, _btnCuongBucTatCa });
             _pnlHeaderChiTiet.Resize += (_, _) => BoTriHeaderChiTiet();
 
             _subTabsPhien.CanGiuaTheoChu = false;
@@ -465,7 +477,9 @@ namespace HealthClient.UIToiGian
                 return;
             }
 
-            int xRight = _btnDoiVaiTro.Visible ? _btnDoiVaiTro.Left - this.Px(10) : (_btnCuongBucTatCa.Visible ? _btnCuongBucTatCa.Left - this.Px(10) : _pnlHeaderChiTiet.Width - pad);
+            int xRight = _btnGanChuyenKhoa.Visible
+                ? _btnGanChuyenKhoa.Left - this.Px(10)
+                : (_btnDoiVaiTro.Visible ? _btnDoiVaiTro.Left - this.Px(10) : (_btnCuongBucTatCa.Visible ? _btnCuongBucTatCa.Left - this.Px(10) : _pnlHeaderChiTiet.Width - pad));
             int wTitle = Math.Max(120, xRight - pad);
             int wFull = Math.Max(160, _pnlHeaderChiTiet.Width - pad * 2);
 
@@ -524,6 +538,14 @@ namespace HealthClient.UIToiGian
                 _btnDoiVaiTro.Text = laContent ? "Hạ → User" : "+ ContentAdmin";
                 int wR = this.Px(116);
                 _btnDoiVaiTro.Bounds = new Rectangle(xRight - wR, y, wR, h);
+                xRight = _btnDoiVaiTro.Left - this.Px(8);
+            }
+
+            _btnGanChuyenKhoa.Visible = coTk && laContent;
+            if (_btnGanChuyenKhoa.Visible)
+            {
+                int wG = this.Px(132);
+                _btnGanChuyenKhoa.Bounds = new Rectangle(xRight - wG, y, wG, h);
             }
             _pnlHeaderChiTiet.Invalidate();
         }
@@ -654,6 +676,138 @@ namespace HealthClient.UIToiGian
             DungBangAudit();
             if (!seCapQuyen && !string.IsNullOrWhiteSpace(thongBaoKq))
                 HopThoaiThongBao.HienThanhCong(FindForm(), "Đã hạ cấp tài khoản", thongBaoKq);
+        }
+
+        private sealed class TuyChonChuyenKhoaBacSi
+        {
+            public int BacSiId { get; }
+            public string NhanHienThi { get; }
+
+            public TuyChonChuyenKhoaBacSi(int bacSiId, string nhanHienThi)
+            {
+                BacSiId = bacSiId;
+                NhanHienThi = nhanHienThi;
+            }
+
+            public override string ToString() => NhanHienThi;
+        }
+
+        private async Task GanChuyenKhoaChoBacSiAsync(TaiKhoanPhienAdminItem tk)
+        {
+            if (_shell.CheDoCapture || _shell.LaCheDoGiaoDienThuan)
+            {
+                HopThoaiThongBao.HienThongTin(FindForm(), "Chế độ xem trước",
+                    "Chức năng Gán chuyên khoa hoạt động khi kết nối tới HealthServer.");
+                return;
+            }
+
+            var dsSlot = await _shell.SupportAdminService.LayDanhSachSlotBacSiAdminAsync();
+            if (IsDisposed) return;
+
+            var tuyChon = new List<TuyChonChuyenKhoaBacSi>
+            {
+                new(0, "Bác sĩ tổng (Tư vấn chung · Chỉ tiếp nhận Tư vấn chung)")
+            };
+            int selectedIndex = 0;
+
+            foreach (var s in dsSlot)
+            {
+                string ganTag = s.AssignedUserId.HasValue
+                    ? $"Đang gán: @{s.AssignedUsername}"
+                    : "Chưa gán";
+                tuyChon.Add(new TuyChonChuyenKhoaBacSi(s.BacSiId, $"{s.ChuyenKhoa} — {s.HoTen} ({ganTag})"));
+                if (s.AssignedUserId == tk.UserId)
+                    selectedIndex = tuyChon.Count - 1;
+            }
+
+            int? chonBacSiId = null;
+            using (var dlg = new Form())
+            {
+                dlg.Text = "Gán chuyên khoa phụ trách";
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.MinimizeBox = false;
+                dlg.MaximizeBox = false;
+                dlg.ShowInTaskbar = false;
+                dlg.BackColor = AppTheme.NenTrang;
+                dlg.ClientSize = new Size(490, 210);
+
+                var lblInfo = new Label
+                {
+                    AutoSize = false,
+                    UseMnemonic = false,
+                    Text = $"Tài khoản bác sĩ: {tk.HoTen} (@{tk.TenDangNhap})\nChọn chuyên khoa mà bác sĩ này được phép xem và trả lời hội thoại:",
+                    Font = AppTheme.ChuNho,
+                    ForeColor = AppTheme.Chu,
+                    Bounds = new Rectangle(20, 16, 450, 44)
+                };
+
+                var cbo = new ComboBox
+                {
+                    DropDownStyle = ComboBoxStyle.DropDownList,
+                    Font = AppTheme.ChuNhap,
+                    Bounds = new Rectangle(20, 72, 450, 32)
+                };
+                foreach (var item in tuyChon)
+                    cbo.Items.Add(item);
+                if (cbo.Items.Count > 0)
+                    cbo.SelectedIndex = Math.Clamp(selectedIndex, 0, cbo.Items.Count - 1);
+
+                var lblLuuY = new Label
+                {
+                    AutoSize = false,
+                    UseMnemonic = false,
+                    Text = "Lưu ý: Khi chuyển sang chuyên khoa mới, trạng thái thẻ sẽ đặt về Bận để bác sĩ tự bật Rảnh khi trực.",
+                    Font = AppTheme.ChuNho,
+                    ForeColor = AppTheme.ChuPhu,
+                    Bounds = new Rectangle(20, 114, 450, 34)
+                };
+
+                var btnHuy = new FlatButton
+                {
+                    Text = "Hủy",
+                    Kieu = KieuNut.Vien,
+                    BanKinhBo = 8,
+                    Font = AppTheme.ChuNhoDam,
+                    Bounds = new Rectangle(276, 158, 90, 34)
+                };
+                btnHuy.Click += (_, _) => { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
+
+                var btnLuu = new FlatButton
+                {
+                    Text = "Lưu phân công",
+                    Kieu = KieuNut.Chinh,
+                    BanKinhBo = 8,
+                    Font = AppTheme.ChuNhoDam,
+                    Bounds = new Rectangle(376, 158, 94, 34)
+                };
+                btnLuu.Click += (_, _) =>
+                {
+                    if (cbo.SelectedItem is TuyChonChuyenKhoaBacSi chon)
+                        chonBacSiId = chon.BacSiId;
+                    dlg.DialogResult = DialogResult.OK;
+                    dlg.Close();
+                };
+
+                dlg.Controls.AddRange(new Control[] { lblInfo, cbo, lblLuuY, btnHuy, btnLuu });
+                dlg.AcceptButton = btnLuu;
+                dlg.CancelButton = btnHuy;
+
+                if (dlg.ShowDialog(FindForm()) != DialogResult.OK || chonBacSiId is not int idChon)
+                    return;
+
+                var (ok, msg) = await _shell.SupportAdminService.GanChuyenKhoaBacSiAdminAsync(tk.UserId, idChon);
+                if (IsDisposed) return;
+                if (!ok)
+                {
+                    HopThoaiThongBao.HienCanhBao(FindForm(), "Không gán được chuyên khoa", msg);
+                    return;
+                }
+
+                await TaiDuLieuAsync();
+                if (IsDisposed) return;
+                HopThoaiThongBao.HienThanhCong(FindForm(), "Đã gán chuyên khoa", msg);
+            }
         }
 
         private void DungChiTietPhien()

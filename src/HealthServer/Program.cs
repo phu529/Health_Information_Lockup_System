@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using HealthServer.Network;
+using HealthShared;
 using Microsoft.Extensions.Configuration;
 
 namespace HealthServer
@@ -193,6 +194,44 @@ namespace HealthServer
                 return;
             }
             var surveyChatRepo = new SurveyChatRepository(dbHelper);
+            try
+            {
+                await surveyChatRepo.ResetAllDoctorsBusyAsync(shutdown.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[DB] Không đặt lại trạng thái mặc định Bận cho bác sĩ: {ex.Message}");
+            }
+
+            tcpServer.OnUserSessionEnded = async (uid, role, ct) =>
+            {
+                if (!string.Equals(role, UserRoles.ContentAdmin, StringComparison.OrdinalIgnoreCase))
+                    return;
+                if (tcpServer.CoPhienOnlineTheoUser(uid))
+                    return;
+
+                var otherDoctorUids = tcpServer.LayTatCaPhienTheoVaiTro(UserRoles.ContentAdmin)
+                    .Where(p => p.UserId is int otherUid && otherUid != uid)
+                    .Select(p => p.UserId!.Value)
+                    .Distinct()
+                    .ToList();
+
+                bool hasOtherGeneral = false;
+                foreach (int otherUid in otherDoctorUids)
+                {
+                    var (_, _, isTong) = await surveyChatRepo.GetDoctorSpecialtyProfileAsync(otherUid, ct).ConfigureAwait(false);
+                    if (isTong)
+                    {
+                        hasOtherGeneral = true;
+                        break;
+                    }
+                }
+
+                var changedIds = await surveyChatRepo.SetDoctorBusyOnOfflineAsync(uid, hasOtherGeneral, ct).ConfigureAwait(false);
+                foreach (int docId in changedIds)
+                    await SurveyChatRoutes.BroadcastDoctorStatusAsync(tcpServer, docId, false, ct).ConfigureAwait(false);
+            };
+
             var realtimePushRepo = new RealtimePushRepository(dbHelper);
             AuthRoutes.Register(
                 router,
@@ -207,6 +246,13 @@ namespace HealthServer
                     rateLimiter),
                 async (session, ct) =>
                 {
+                    if (session.UserId is int uid &&
+                        string.Equals(session.Role, UserRoles.ContentAdmin, StringComparison.OrdinalIgnoreCase))
+                    {
+                        int? generalDocId = await surveyChatRepo.SetGeneralDoctorAvailableOnLoginAsync(uid, ct).ConfigureAwait(false);
+                        if (generalDocId is int gid)
+                            await SurveyChatRoutes.BroadcastDoctorStatusAsync(tcpServer, gid, true, ct).ConfigureAwait(false);
+                    }
                     await SurveyChatRoutes.DeliverPendingMessagesAsync(session, surveyChatRepo, ct).ConfigureAwait(false);
                     await RealtimePushRoutes.DeliverUnreadBroadcastsAsync(session, realtimePushRepo, ct).ConfigureAwait(false);
                 });

@@ -21,6 +21,8 @@ internal sealed class TcpServer
     private readonly ConcurrentDictionary<string, ClientSession> _phien = new();
     private static readonly SearchRequestHandler _searchHandler = new(new HealthRepository());
 
+    public Func<int, string?, CancellationToken, Task>? OnUserSessionEnded { get; set; }
+
     public TcpServer(RequestRouter router, int? cong = null, IPAddress? diaChiNghe = null, TimeSpan? thoiGianImLang = null)
     {
         using var config = new ConfigurationManager();
@@ -107,6 +109,14 @@ internal sealed class TcpServer
     public List<ClientSession> LayPhienTheoUser(int userId) =>
     _phien.Values.Where(p => p.UserId == userId).ToList();
 
+    public bool CoPhienOnlineTheoUser(int userId) =>
+        _phien.Values.Any(p => p.UserId == userId);
+
+    public IReadOnlyList<ClientSession> LayTatCaPhienTheoVaiTro(string role) =>
+        _phien.Values
+            .Where(p => p.UserId is not null && string.Equals(p.Role, role, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
     public ClientSession? TimPhienTheoId(string sessionId) =>
         !string.IsNullOrWhiteSpace(sessionId) && _phien.TryGetValue(sessionId, out var phien)
             ? phien
@@ -132,9 +142,15 @@ internal sealed class TcpServer
 
     public async Task ThuHoiMotPhienAsync(ClientSession phien, string lyDo)
     {
+        int? oldUid = phien.UserId;
+        string? oldRole = phien.Role;
         await GuiThongBaoDayAsync(phien, SessionCommands.ForcedLogoutNotice, new ForcedLogoutNoticePayload(lyDo));
         phien.DangXuatPhien();
         phien.Dispose();
+        if (oldUid is int uid && OnUserSessionEnded is not null)
+        {
+            try { await OnUserSessionEnded(uid, oldRole, CancellationToken.None).ConfigureAwait(false); } catch { }
+        }
     }
 
     public void ThuHoiPhienTheoUser(int userId)
@@ -143,8 +159,12 @@ internal sealed class TcpServer
         {
             if (phien.UserId == userId)
             {
+                int? oldUid = phien.UserId;
+                string? oldRole = phien.Role;
                 phien.DangXuatPhien();
                 phien.Dispose();
+                if (oldUid is int uid && OnUserSessionEnded is not null)
+                    _ = OnUserSessionEnded(uid, oldRole, CancellationToken.None);
             }
         }
     }
@@ -271,8 +291,12 @@ internal sealed class TcpServer
         }
         finally
         {
+            int? oldUid = phien.UserId;
+            string? oldRole = phien.Role;
             _phien.TryRemove(phien.Id, out _);
             phien.Dispose();
+            if (oldUid is int uid && OnUserSessionEnded is not null)
+                _ = OnUserSessionEnded(uid, oldRole, CancellationToken.None);
             Console.WriteLine($"{Gio()} [TCP] - {phien.Id} rời đi: {lyDo} (đang nối: {_phien.Count})");
         }
     }
