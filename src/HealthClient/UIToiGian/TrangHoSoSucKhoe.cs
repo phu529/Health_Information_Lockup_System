@@ -309,7 +309,7 @@ namespace HealthClient.UIToiGian
             _btnTaoQr.BanKinhBo = 7;
             _btnTaoQr.LucideIcon = LucideIconKind.QrCode;
             _btnTaoQr.Font = AppTheme.ChuNhoDam;
-            _btnTaoQr.Click += (_, _) => CapNhatNoiDungQr();
+            _btnTaoQr.Click += (_, _) => TaoVaThongBaoQr();
 
             _btnLuuAnhQr.Text = "Lưu ảnh PNG";
             _btnLuuAnhQr.Kieu = KieuNut.Vien;
@@ -836,6 +836,25 @@ namespace HealthClient.UIToiGian
                 sb.AppendLine("Chua chon muc hien thi");
 
             _qrPreview.CapNhatNoiDung(sb.ToString().Trim());
+        }
+
+        private void TaoVaThongBaoQr()
+        {
+            CapNhatNoiDungQr();
+            if (!_chkQrNhomMau.Checked && !_chkQrDiUng.Checked && !_chkQrBenhNen.Checked && !_chkQrLienHe.Checked)
+            {
+                HopThoaiThongBao.HienCanhBao(
+                    FindForm(),
+                    "Chưa chọn thông tin tạo QR",
+                    "Vui lòng tích chọn ít nhất một mục để đưa vào mã QR y tế.");
+                return;
+            }
+
+            HopThoaiThongBao.HienThanhCong(
+                FindForm(),
+                "Đã tạo Thẻ QR y tế",
+                "Mã QR y tế khẩn cấp đã được cập nhật theo các thông tin bạn đã chọn (không chứa thông tin đăng nhập).\nBạn có thể quét trực tiếp hoặc bấm \"Lưu ảnh PNG\" để tải về máy.",
+                "Đã hiểu");
         }
 
         private void LuuAnhQrPng()

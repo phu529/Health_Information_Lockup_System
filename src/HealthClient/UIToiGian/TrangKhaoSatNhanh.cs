@@ -87,6 +87,7 @@ namespace HealthClient.UIToiGian
         private readonly Panel _gridTrieuChung = new();
         private readonly List<OTichVienBo> _tilesTrieuChung = new();
         private readonly HashSet<int> _selectedSymptomIds = new();
+        private readonly ToolTip _tipTrieuChung = new();
 
         // C controls
         private readonly NhomNutChonDon _chonThoiGian = new("Dưới 24 giờ", "1–3 ngày", "Trên 3 ngày")
@@ -191,6 +192,7 @@ namespace HealthClient.UIToiGian
             _cuon.Resize += (_, _) => BoTri();
             _cuon.CanBoTriLai += () => { if (!IsDisposed) BoTri(); };
             _cuon.VisibleChanged += (_, _) => { if (!IsDisposed && _cuon.Visible) BeginInvoke(BoTri); };
+            Disposed += (_, _) => _tipTrieuChung.Dispose();
             BoTri();
         }
 
@@ -232,6 +234,7 @@ namespace HealthClient.UIToiGian
             _nutTuDienHoSo.BanKinhBo = 8;
             _nutTuDienHoSo.LucideIcon = LucideIconKind.User;
             _nutTuDienHoSo.Font = AppTheme.ChuNut;
+            _nutTuDienHoSo.Visible = false;
             _nutTuDienHoSo.Click += (_, _) => _ = TuDienTuHoSoAsync();
 
             _lblTrangThaiHoSo.AutoSize = false;
@@ -250,7 +253,7 @@ namespace HealthClient.UIToiGian
 
             _khungNoiDung.Controls.AddRange(new Control[]
             {
-                _lblTieuDe, _lblMoTa, _nutTuDienHoSo, _lblTrangThaiHoSo,
+                _lblTieuDe, _lblMoTa,
                 _theA, _theB, _theC, _theD, _theE, _theF
             });
 
@@ -341,9 +344,11 @@ namespace HealthClient.UIToiGian
                 var tile = new OTichVienBo(tc.Ten, _selectedSymptomIds.Contains(tc.Id))
                 {
                     Font = AppTheme.ChuNho,
+                    ChoPhepXuongDong = true,
                     AccentColor = _theB.AccentColor,
                     AccentBg = _theB.HeaderBg
                 };
+                _tipTrieuChung.SetToolTip(tile, string.IsNullOrWhiteSpace(tc.MoTa) ? tc.Ten : $"{tc.Ten}\n{tc.MoTa}");
                 int capturedId = tc.Id;
                 tile.CheckedChanged += (_, _) =>
                 {
@@ -693,16 +698,10 @@ namespace HealthClient.UIToiGian
                 int wColRight = wNoiDung - wCol - gapCol;
 
                 int y = this.Px(12);
-                _nutTuDienHoSo.Size = new Size(this.Px(194), this.Px(38));
-                _nutTuDienHoSo.Location = new Point(wNoiDung - _nutTuDienHoSo.Width, y);
+                _lblTieuDe.Bounds = new Rectangle(0, y, wNoiDung, this.Px(32));
+                _lblMoTa.Bounds = new Rectangle(0, y + this.Px(34), wNoiDung, this.Px(22));
 
-                _lblTieuDe.Bounds = new Rectangle(0, y, wNoiDung - _nutTuDienHoSo.Width - this.Px(12), this.Px(32));
-                _lblMoTa.Bounds = new Rectangle(0, y + this.Px(34), wNoiDung - _nutTuDienHoSo.Width - this.Px(16), this.Px(22));
-                _lblTrangThaiHoSo.Bounds = new Rectangle(wNoiDung - this.Px(310), _nutTuDienHoSo.Bottom + this.Px(4), this.Px(310), this.Px(20));
-
-                int yCards = (_lblTrangThaiHoSo.Visible
-                    ? _lblTrangThaiHoSo.Bottom
-                    : Math.Max(_lblMoTa.Bottom, _nutTuDienHoSo.Bottom)) + this.Px(12);
+                int yCards = _lblMoTa.Bottom + this.Px(12);
 
                 // Row 1 (A & B): Can doi vua du de he lo phan C & D ben duoi, kich hoat thanh cuon A-F
                 _theA.Width = wColA;
@@ -791,19 +790,37 @@ namespace HealthClient.UIToiGian
 
             int yGrid = y2 + this.Px(24);
             int gapTile = this.Px(8);
+            int gapY = this.Px(6);
             int wTile = (w - gapTile) / 2;
-            int hTile = this.Px(33);
-            int rows = Math.Max(1, (_tilesTrieuChung.Count + 1) / 2);
-            _gridTrieuChung.Bounds = new Rectangle(p, yGrid, w, rows * (hTile + this.Px(6)));
+            int minTileH = this.Px(34);
+            int yRow = 0;
 
-            for (int i = 0; i < _tilesTrieuChung.Count; i++)
+            using var measureFont = new Font(AppTheme.ChuNho.FontFamily, AppTheme.ChuNho.Size, FontStyle.Bold);
+            for (int i = 0; i < _tilesTrieuChung.Count; i += 2)
             {
-                int col = i % 2;
-                int row = i / 2;
-                int tx = col * (wTile + gapTile);
-                int tw = col == 1 ? (w - tx) : wTile;
-                _tilesTrieuChung[i].Bounds = new Rectangle(tx, row * (hTile + this.Px(6)), tw, hTile);
+                int hRow = minTileH;
+                for (int col = 0; col < 2 && i + col < _tilesTrieuChung.Count; col++)
+                {
+                    int tw = col == 1 ? (w - (wTile + gapTile)) : wTile;
+                    int wTextMax = Math.Max(60, tw - this.Px(44));
+                    int th = TextRenderer.MeasureText(
+                        _tilesTrieuChung[i + col].Text,
+                        measureFont,
+                        new Size(wTextMax, 0),
+                        TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + this.Px(12);
+                    if (th > hRow) hRow = th;
+                }
+
+                for (int col = 0; col < 2 && i + col < _tilesTrieuChung.Count; col++)
+                {
+                    int tx = col * (wTile + gapTile);
+                    int tw = col == 1 ? (w - tx) : wTile;
+                    _tilesTrieuChung[i + col].Bounds = new Rectangle(tx, yRow, tw, hRow);
+                }
+                yRow += hRow + gapY;
             }
+
+            _gridTrieuChung.Bounds = new Rectangle(p, yGrid, w, Math.Max(minTileH, yRow));
             return _gridTrieuChung.Bottom + this.Px(14);
         }
 

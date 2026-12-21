@@ -61,8 +61,7 @@ namespace HealthClient.UIToiGian
                 {
                     SendMessage(vung.Handle, WmSetRedraw, 1, 0);
                     RedrawWindow(vung.Handle, nint.Zero, nint.Zero,
-                        RdwFrame | RdwErase | RdwInvalidate | RdwAllChildren | RdwUpdateNow);
-                    vung.Invalidate(true);
+                        RdwFrame | RdwInvalidate | RdwAllChildren | RdwUpdateNow);
                 }
             }
 
@@ -96,8 +95,7 @@ namespace HealthClient.UIToiGian
                 {
                     SendMessage(vung.Handle, WmSetRedraw, 1, 0);
                     RedrawWindow(vung.Handle, nint.Zero, nint.Zero,
-                        RdwFrame | RdwErase | RdwInvalidate | RdwAllChildren | RdwUpdateNow);
-                    vung.Invalidate(true);
+                        RdwFrame | RdwInvalidate | RdwAllChildren | RdwUpdateNow);
                 }
             }
         }

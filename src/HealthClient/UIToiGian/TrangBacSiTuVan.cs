@@ -397,15 +397,7 @@ namespace HealthClient.UIToiGian
                 _dangMoChat = false;
                 _cuonGrid.HuyCuonMuot();
                 _cuonGrid.AutoScrollPosition = Point.Empty;
-                _vungNoiDung.SuspendLayout();
-                try
-                {
-                    HieuUngChuyen.KhoaVe(_cuonGrid, CapNhatHienThiTheoVaiTro);
-                }
-                finally
-                {
-                    _vungNoiDung.ResumeLayout(true);
-                }
+                HieuUngChuyen.KhoaVe(_vungNoiDung, CapNhatHienThiTheoVaiTro);
             };
 
             _tabsBacSi.CanGiuaTheoChu = false;
@@ -421,15 +413,7 @@ namespace HealthClient.UIToiGian
                 _dangMoChat = false;
                 _cuonGrid.HuyCuonMuot();
                 _cuonGrid.AutoScrollPosition = Point.Empty;
-                _vungNoiDung.SuspendLayout();
-                try
-                {
-                    HieuUngChuyen.KhoaVe(_cuonGrid, CapNhatHienThiTheoVaiTro);
-                }
-                finally
-                {
-                    _vungNoiDung.ResumeLayout(true);
-                }
+                HieuUngChuyen.KhoaVe(_vungNoiDung, CapNhatHienThiTheoVaiTro);
             };
 
             _bannerLichHomNay.BackColor = AppTheme.Nen;
@@ -1383,7 +1367,7 @@ namespace HealthClient.UIToiGian
             }
             else
             {
-                _btnGuiTin.Text = "Bác sĩ đang bận";
+                _btnGuiTin.Text = "Gửi tin nhắn";
                 _btnGuiTin.Enabled = true;
                 _txtTinNhan.PlaceholderText = "Bác sĩ hiện đang bận — vui lòng nhắn lại sau hoặc chọn Bác sĩ tư vấn chung đang Rảnh...";
             }

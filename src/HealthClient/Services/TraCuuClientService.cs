@@ -17,8 +17,11 @@ internal sealed record MucLichSuCucBo(
 
 internal sealed class TraCuuClientService
 {
+    private const int FallbackSymptomIdOffset = 10000;
     private readonly UserProfileHistoryService _userHistoryService = new();
     private readonly List<MucLichSuCucBo> _lichSuCucBo = new();
+    private readonly HashSet<int> _fallbackResultDiseaseIds = new();
+    private readonly HashSet<string> _nhomBoSungChiCucBo = new(StringComparer.OrdinalIgnoreCase);
     private NhomCoQuanItem[] _nhomCache = NhomCoQuan;
     private TrieuChungItem[] _tcCache = TrieuChung;
     private BenhLyItem[] _benhCache = BenhLy;
@@ -127,8 +130,25 @@ internal sealed class TraCuuClientService
             .ThenBy(t => t.Id)
             .ToList();
 
-    public TrieuChungItem? TimTrieuChungTheoId(int id) =>
-        _tcCache.FirstOrDefault(t => t.Id == id);
+    private static int NormalizeFallbackSymptomId(int id) =>
+        id >= FallbackSymptomIdOffset ? id - FallbackSymptomIdOffset : id;
+
+    public TrieuChungItem? TimTrieuChungTheoId(int id)
+    {
+        var exact = _tcCache.FirstOrDefault(t => t.Id == id);
+        if (exact != null) return exact;
+        if (id >= FallbackSymptomIdOffset)
+            return TrieuChung.FirstOrDefault(t => t.Id == id - FallbackSymptomIdOffset);
+        return _tcCache.FirstOrDefault(t => t.Id == FallbackSymptomIdOffset + id)
+            ?? TrieuChung.FirstOrDefault(t => t.Id == id);
+    }
+
+    private TrieuChungItem? TimTrieuChungDuPhongTheoId(int rawId)
+    {
+        int id = NormalizeFallbackSymptomId(rawId);
+        return TrieuChung.FirstOrDefault(t => t.Id == id)
+            ?? _tcCache.FirstOrDefault(t => t.Id == id || t.Id == FallbackSymptomIdOffset + id);
+    }
 
     public NhomCoQuanItem? TimNhomTheoTenHoacMa(string? text)
     {
@@ -168,7 +188,7 @@ internal sealed class TraCuuClientService
                 foreach (var t in TrieuChung)
                     localSynsById.TryAdd(t.Id, t.TuDongNghia);
 
-                _tcCache = cat.TrieuChung
+                var merged = cat.TrieuChung
                     .Select(s =>
                     {
                         var syns = s.TuDongNghia is { Length: > 0 }
@@ -176,7 +196,20 @@ internal sealed class TraCuuClientService
                             : (localSynsById.TryGetValue(s.Id, out var ls) ? ls : Array.Empty<string>());
                         return new TrieuChungItem(s.Id, s.MaNhom, s.Ten, s.MoTa, s.MucNguyHiem, s.HuongDanSoCuu, syns);
                     })
-                    .ToArray();
+                    .ToList();
+
+                _nhomBoSungChiCucBo.Clear();
+                foreach (var nhom in _nhomCache)
+                {
+                    if (merged.Any(s => string.Equals(s.MaNhom, nhom.Ma, StringComparison.OrdinalIgnoreCase)))
+                        continue;
+
+                    _nhomBoSungChiCucBo.Add(nhom.Ma);
+                    foreach (var t in TrieuChung.Where(x => string.Equals(x.MaNhom, nhom.Ma, StringComparison.OrdinalIgnoreCase)))
+                        merged.Add(t with { Id = FallbackSymptomIdOffset + t.Id });
+                }
+
+                _tcCache = merged.ToArray();
             }
 
             await NapCatalogExtrasTuServerAsync(khoFaq, ct);
@@ -482,20 +515,28 @@ internal sealed class TraCuuClientService
         bool chiBacSiDangRanh = false,
         CancellationToken ct = default)
     {
+        _fallbackResultDiseaseIds.Clear();
         string rawKeyword = (tuKhoa ?? string.Empty).Trim();
         var chonIdsList = trieuChungIds.Distinct().ToArray();
 
-        if (ChoPhepKetNoiServer)
+        bool coTrieuChungBoSung = chonIdsList.Any(id => id >= FallbackSymptomIdOffset);
+        bool nhomChiBoSung = !string.IsNullOrWhiteSpace(maNhomLoc) && _nhomBoSungChiCucBo.Contains(maNhomLoc);
+
+        KetQuaTraCuuTongHop? serverResult = null;
+        if (ChoPhepKetNoiServer && !coTrieuChungBoSung && !nhomChiBoSung)
         {
-            var serverResult = await ThuTimKiemQuaTcpAsync(
+            serverResult = await ThuTimKiemQuaTcpAsync(
                 rawKeyword, chonIdsList, maNhomLoc, kieuSapXep,
                 chiDuVaVua, chiCanhBao115, chiThuocKhongKeDon, chiBacSiDangRanh, ct);
-            if (serverResult != null)
+            if (serverResult != null &&
+                (serverResult.KetQua.Count > 0 || serverResult.ThuocKhopTuKhoa.Count > 0 || string.IsNullOrWhiteSpace(rawKeyword)))
+            {
                 return serverResult;
+            }
         }
 
         string[] tokens = TachTuKhoaTraCuu(rawKeyword);
-        var chonIds = new HashSet<int>(chonIdsList);
+        var chonIds = new HashSet<int>(chonIdsList.Select(NormalizeFallbackSymptomId));
 
         // 1) Tach nhieu tu khoa & gom tu dong nghia du phong (offline)
         var expandedTokens = new List<(string RawTok, bool CoDau, List<string> Terms, HashSet<int> MatchedSymIds)>();
@@ -512,8 +553,9 @@ internal sealed class TraCuuClientService
                 bool synHit = tc.TuDongNghia.Any(s => terms.Any(t => KhopChuoiChinhXac(s, t, CoDauTiengViet(t))));
                 if (directHit || synHit)
                 {
-                    tokenSymIds.Add(tc.Id);
-                    chonIds.Add(tc.Id);
+                    int normId = NormalizeFallbackSymptomId(tc.Id);
+                    tokenSymIds.Add(normId);
+                    chonIds.Add(normId);
                     if (!KhopTuKhoaChinhXac(tc.Ten, rawTok) && synNotes.Count < 3)
                     {
                         string note = $"\"{rawTok}\" → \"{tc.Ten}\"";
@@ -547,8 +589,10 @@ internal sealed class TraCuuClientService
             }
         }
 
-        bool serverOk = false;
-        string serverNote = "Chế độ giao diện cục bộ (chưa kết nối máy chủ)";
+        bool serverOk = ChoPhepKetNoiServer && (coTrieuChungBoSung || nhomChiBoSung);
+        string serverNote = serverOk
+            ? "Đã tải dữ liệu chuyên khoa mở rộng của hệ thống"
+            : "Chế độ giao diện cục bộ (chưa kết nối máy chủ)";
 
         // 3) Tinh diem khop r = x / SoTrieuChungDu tren danh muc du phong offline
         var matches = new List<(KetQuaTraCuuBenh Item, int SoTuKhoaKhop)>();
@@ -557,6 +601,9 @@ internal sealed class TraCuuClientService
 
         foreach (var benh in _benhCache)
         {
+            if (serverResult != null && !_nhomBoSungChiCucBo.Contains(benh.MaNhom))
+                continue;
+
             if (!string.IsNullOrWhiteSpace(maNhomLoc) &&
                 !string.Equals(benh.MaNhom, maNhomLoc, StringComparison.OrdinalIgnoreCase))
             {
@@ -585,7 +632,7 @@ internal sealed class TraCuuClientService
             }
 
             var benhSymptoms = benh.TrieuChungIds
-                .Select(TimTrieuChungTheoId)
+                .Select(TimTrieuChungDuPhongTheoId)
                 .Where(tc => tc != null)
                 .Cast<TrieuChungItem>()
                 .ToArray();
@@ -633,9 +680,9 @@ internal sealed class TraCuuClientService
             int[] benhSymptomIds = benh.TrieuChungIds.Distinct().ToArray();
             int tongTcBenh = Math.Max(1, benhSymptomIds.Length);
             int soDu = Math.Clamp(benh.SoTrieuChungDu, 1, tongTcBenh);
-            int mucNguyBenhMax = benhSymptomIds.Select(id => TimTrieuChungTheoId(id)?.MucNguyHiem ?? 0).DefaultIfEmpty(0).Max();
-            int soTcNguyCo = benhSymptomIds.Count(id => (TimTrieuChungTheoId(id)?.MucNguyHiem ?? 0) > 0);
-            int soTcMuc2 = benhSymptomIds.Count(id => (TimTrieuChungTheoId(id)?.MucNguyHiem ?? 0) >= 2);
+            int mucNguyBenhMax = benhSymptomIds.Select(id => TimTrieuChungDuPhongTheoId(id)?.MucNguyHiem ?? 0).DefaultIfEmpty(0).Max();
+            int soTcNguyCo = benhSymptomIds.Count(id => (TimTrieuChungDuPhongTheoId(id)?.MucNguyHiem ?? 0) > 0);
+            int soTcMuc2 = benhSymptomIds.Count(id => (TimTrieuChungDuPhongTheoId(id)?.MucNguyHiem ?? 0) >= 2);
             double tyLeNguyCo = tongTcBenh > 0 ? (soTcMuc2 * 1.5 + (soTcNguyCo - soTcMuc2)) / tongTcBenh : 0.0;
 
             int soKhop = 0;
@@ -647,7 +694,7 @@ internal sealed class TraCuuClientService
                     if (chonIds.Contains(tcId))
                     {
                         soKhop++;
-                        int m = TimTrieuChungTheoId(tcId)?.MucNguyHiem ?? 0;
+                        int m = TimTrieuChungDuPhongTheoId(tcId)?.MucNguyHiem ?? 0;
                         if (m > mucNguyMaxBenh) mucNguyMaxBenh = m;
                     }
                 }
@@ -720,6 +767,15 @@ internal sealed class TraCuuClientService
         };
 
         var ketQua = ordered.Select(x => x.Item).ToList();
+        if (serverResult != null && ketQua.Count == 0)
+            return serverResult;
+        if (serverResult != null && ketQua.Count > 0)
+        {
+            serverOk = true;
+            serverNote = "Đã đồng bộ dữ liệu trực tiếp từ máy chủ";
+        }
+        foreach (var k in ketQua)
+            _fallbackResultDiseaseIds.Add(k.Benh.Id);
 
         // 5) Loc pheu dong khi nhap it trieu chung (<= 1 trieu chung hoac muc cao nhat chua dat Du)
         var goiYPheu = new List<TrieuChungItem>();
@@ -730,7 +786,8 @@ internal sealed class TraCuuClientService
                 .Where(id => !chonIds.Contains(id))
                 .GroupBy(id => id)
                 .OrderByDescending(g => g.Count())
-                .Select(g => TimTrieuChungTheoId(g.Key))
+                .Select(g => _tcCache.FirstOrDefault(t => t.Id == FallbackSymptomIdOffset + g.Key)
+                          ?? TimTrieuChungDuPhongTheoId(g.Key))
                 .Where(tc => tc != null)
                 .Take(4)
                 .Cast<TrieuChungItem>()
@@ -739,7 +796,7 @@ internal sealed class TraCuuClientService
 
         // 6) Muc nguy hiem cao nhat cua tap trieu chung dang chon
         int mucNguyCaoNhat = chonIds
-            .Select(id => TimTrieuChungTheoId(id)?.MucNguyHiem ?? 0)
+            .Select(id => TimTrieuChungDuPhongTheoId(id)?.MucNguyHiem ?? 0)
             .DefaultIfEmpty(0)
             .Max();
 
@@ -749,7 +806,7 @@ internal sealed class TraCuuClientService
     public async Task<(BenhLyItem? Benh, List<ThuocThamKhaoItem> ThuocLienQuan, List<BacSiGoiYItem> BacSiLienQuan, bool TuServer)> LayChiTietBenhAsync(
         int diseaseId, CancellationToken ct = default)
     {
-        if (ChoPhepKetNoiServer)
+        if (ChoPhepKetNoiServer && !_fallbackResultDiseaseIds.Contains(diseaseId))
         {
             var fromServer = await ThuLayChiTietQuaTcpAsync(diseaseId, ct);
             if (fromServer != null)
