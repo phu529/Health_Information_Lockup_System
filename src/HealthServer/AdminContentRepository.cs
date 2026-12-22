@@ -987,7 +987,12 @@ internal sealed class AdminContentRepository
         return ProtocolHelper.SerializeData(new { });
     }
 
-    // Lõi Tra cứu phía Server: tách từ khóa, bỏ dấu tiếng Việt, mở rộng từ đồng nghĩa từ SQL, lọc & chấm điểm Đủ/Vừa/Ít, lấy top 30 bệnh và gợi ý tối đa 4 triệu chứng phễu.
+    // [VANDAP - TRA CUU] Lõi xử lý Tra cứu phía Server (SearchSymptomsAsync)
+    // Luồng 4 bước:
+    //   Bước 1 (Chuẩn hóa & Đồng nghĩa): Tách chuỗi theo dấu phẩy/khoảng trắng, bỏ dấu tiếng Việt, đối chiếu bảng dbo.TuDongNghia.
+    //   Bước 2 (Lọc bộ lọc): Chỉ xét bệnh đã xuất bản (IsPublished=1), lọc theo nhóm bệnh, thuốc không kê đơn, bác sĩ rảnh, cảnh báo 115.
+    //   Bước 3 (Chấm điểm & Xếp hạng): Tính tỷ lệ khớp x/y để gắn nhãn Đủ / Vừa / Ít; xếp từ cao xuống thấp, lấy tối đa 30 bệnh + 10 thuốc.
+    //   Bước 4 (Gợi ý phễu & 115): Nếu chưa có bệnh mức Đủ (<3 triệu chứng), gợi ý thêm tối đa 4 triệu chứng hay đi kèm; tính mức nguy hiểm 1/2.
     public async Task<SearchResponsePayload> SearchSymptomsAsync(SearchRequestPayload req, CancellationToken ct = default)
     {
         await using var conn = _database.CreateConnection();
@@ -1248,7 +1253,8 @@ internal sealed class AdminContentRepository
             doctors.FirstOrDefault(d => d.DangRanh) ?? doctors.FirstOrDefault());
     }
 
-    // Lấy chi tiết 1 bệnh (tổng quan, cảnh báo, nguồn) kèm danh sách thuốc liên quan và bác sĩ đúng chuyên khoa gợi ý.
+    // [VANDAP - TRA CUU] Lõi lấy chi tiết 1 bệnh (GetDiseaseDetailAsync)
+    // Luồng: Truy vấn chi tiết bệnh (tổng quan, cảnh báo, nguồn) kèm danh sách triệu chứng, thuốc liên quan và bác sĩ đúng chuyên khoa gợi ý.
     public async Task<GetDetailResponsePayload?> GetDiseaseDetailAsync(int diseaseId, CancellationToken ct = default)
     {
         if (diseaseId <= 0) return null;

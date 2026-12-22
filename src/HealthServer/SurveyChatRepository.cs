@@ -201,7 +201,9 @@ internal sealed class SurveyChatRepository
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadQuickSurveyDto(reader) : null;
     }
 
-    // Chat 2 chiều (lưu tin bệnh nhân): kiểm tra trạng thái Rảnh/Bận của bác sĩ (chặn nếu Bận), rồi lưu tin và mã phiếu khảo sát xuống dbo.TinNhan.
+    // [VANDAP - CHAT] Bước 1 phía Server: Lưu tin bệnh nhân vào dbo.TinNhan (SaveChatMessageAsync)
+    // Luồng: Kiểm tra bác sĩ được chọn đang Rảnh hay Bận -> nếu Bận chặn ngay và trả lỗi nhắc chọn bác sĩ khác/nhắn lại sau;
+    //        nếu Rảnh thì lưu tin nhắn (kèm SurveyId phiếu khảo sát nếu có) xuống SQL trước khi đẩy qua mạng.
     public async Task<(ChatSendResponsePayload? Response, ChatRecvPayload? PushPayload, int? TargetUserId, string? ErrorMessage)> SaveChatMessageAsync(
         int senderUserId, string senderRole, ChatSendPayload payload, CancellationToken ct = default)
     {
@@ -474,7 +476,9 @@ internal sealed class SurveyChatRepository
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    // Chat 2 chiều (lưu tin bác sĩ trả lời): kiểm quyền bác sĩ đúng chuyên khoa phụ trách, lưu dbo.TinNhan và xác định đúng TargetUserId bệnh nhân.
+    // [VANDAP - CHAT] Bước 2 phía Server: Lưu phản hồi của bác sĩ (SaveDoctorReplyAsync)
+    // Luồng: Kiểm quyền bác sĩ có được phép trả lời đúng chuyên khoa đó không (cô lập hộp thư từng chuyên khoa),
+    //        lưu tin nhắn phản hồi vào dbo.TinNhan rồi trả TargetUserId bệnh nhân để tầng mạng đẩy realtime.
     public async Task<(ChatRecvPayload? PushPayload, int TargetUserId, string? ErrorMessage)> SaveDoctorReplyAsync(
         int staffUserId,
         string? staffRole,
@@ -853,7 +857,9 @@ internal sealed class SurveyChatRepository
         return changedIds;
     }
 
-    // Đổi trạng thái Rảnh/Bận của bác sĩ: cập nhật cột TrangThai trong dbo.BacSi làm nguồn chuẩn rồi báo Server đẩy realtime tới mọi Client.
+    // [VANDAP - CHAT] Đổi trạng thái Rảnh/Bận của bác sĩ trong SQL (UpdateDoctorStatusAsync)
+    // Luồng: Ghi cột TrangThai ("Sẵn sàng" / "Bận") xuống bảng dbo.BacSi làm nguồn chuẩn,
+    //        sau đó SurveyChatRoutes phát DOCTOR_STATUS_PUSH realtime tới toàn bộ Client đang mở.
     public async Task<(bool Ok, ErrorCode Status, string Message, int DoctorId, bool DangRanh)> UpdateDoctorStatusAsync(
         int actorUserId,
         int requestedDoctorId,

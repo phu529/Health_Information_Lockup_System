@@ -87,7 +87,11 @@ internal static class AdminContentRoutes
             ExecuteWithRbacAsync(req, session, (userId, ip) =>
                 HandleGenericDeleteAsync(req, repo, tcpServer, userId, ip, ct)));
 
-        // Nhóm lệnh Tra cứu thông tin y tế: tải danh mục, tìm kiếm có dấu/không dấu/đồng nghĩa & cảnh báo 115, xem chi tiết bệnh/thuốc.
+        // [VANDAP - TRA CUU] Cửa nhận lệnh Tra cứu phía Server (4 lệnh chính):
+        //   - CATALOG_GET:     Tải danh mục chuyên khoa/triệu chứng/thuốc làm bộ đệm offline lúc khởi động.
+        //   - SEARCH_SYMPTOMS: Tìm kiếm đa điều kiện (bỏ dấu, đồng nghĩa, chấm điểm Đủ/Vừa/Ít, cảnh báo 115).
+        //   - GET_DETAIL:      Tải chi tiết 1 bệnh + thuốc liên quan + bác sĩ gợi ý khi người dùng bấm chọn.
+        //   - GET_MEDICINE:    Tải chi tiết 1 thuốc tham khảo (hoạt chất, liều dùng, chống chỉ định/dị ứng).
         router.Register(LookupCommands.CatalogGet, async (_, req, ct) =>
         {
             var payload = await repo.GetCatalogAsync(ct).ConfigureAwait(false);
@@ -114,7 +118,7 @@ internal static class AdminContentRoutes
             return Ok(req.Command, "Lấy dữ liệu mở rộng thành công.", payload);
         });
 
-        // Tra cứu đa triệu chứng: chuẩn hóa tiếng Việt, mở rộng từ đồng nghĩa, xếp hạng độ khớp bệnh và phát hiện triệu chứng 115.
+        // [VANDAP - TRA CUU] Cửa nhận lệnh SEARCH_SYMPTOMS -> gọi AdminContentRepository.SearchSymptomsAsync
         router.Register(LookupCommands.SearchSymptoms, async (_, req, ct) =>
         {
             SearchRequestPayload? query = null;
@@ -128,7 +132,7 @@ internal static class AdminContentRoutes
             return Ok(req.Command, "Tra cứu từ máy chủ thành công.", ProtocolHelper.SerializeData(result));
         });
 
-        // Xem chi tiết 1 bệnh kèm triệu chứng, thuốc đối chiếu dị ứng và bác sĩ chuyên khoa gợi ý.
+        // [VANDAP - TRA CUU] Cửa nhận lệnh GET_DETAIL -> gọi AdminContentRepository.GetDiseaseDetailAsync
         router.Register(LookupCommands.GetDetail, async (_, req, ct) =>
         {
             GetDetailRequestPayload? dto = null;

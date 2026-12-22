@@ -20,7 +20,7 @@ internal static class SurveyChatRoutes
         SurveyChatRepository repository,
         TcpServer tcpServer)
     {
-        // Đăng ký các lệnh khảo sát nhanh, chat 2 chiều, đồng bộ hộp thư và đổi trạng thái Rảnh/Bận của bác sĩ.
+        // [VANDAP - CHAT] Cửa nhận các lệnh Tư vấn & Khảo sát (SURVEY_SUBMIT, CHAT_SEND, CHAT_REPLY, CHAT_SYNC, DOCTOR_STATUS).
         router.Register(LookupCommands.SurveySubmit, (s, r, t) => SubmitSurveyAsync(s, r, repository, t));
         router.Register(LookupCommands.SurveyGetLatest, (s, r, t) => GetLatestSurveyAsync(s, r, repository, t));
         router.Register(LookupCommands.ChatSend, (s, r, t) => ChatSendAsync(s, r, repository, tcpServer, t));
@@ -30,7 +30,9 @@ internal static class SurveyChatRoutes
         router.Register(SurveyChatCommands.DoctorStatus, (s, r, t) => UpdateDoctorStatusAsync(s, r, repository, tcpServer, t));
     }
 
-    // Khi người dùng hoặc bác sĩ đăng nhập lại, tự gửi bù các tin nhắn đang chờ (chưa giao được lúc mất mạng/offline).
+    // [VANDAP - CHAT] Chống mất tin khi ngoại tuyến (DeliverPendingMessagesAsync)
+    // Luồng: Ngay khi bệnh nhân hoặc bác sĩ đăng nhập lại, tự kéo các tin nhắn đang chờ (DaDoc = 0)
+    //        từ SQL đẩy qua socket rồi mới đánh dấu đã giao (tránh mất tin lúc mất mạng).
     public static async Task DeliverPendingMessagesAsync(
         ClientSession session,
         SurveyChatRepository repository,
@@ -120,7 +122,10 @@ internal static class SurveyChatRoutes
             ProtocolHelper.SerializeData(latest));
     }
 
-    // Luồng bệnh nhân gửi tin: lưu trước vào cơ sở dữ liệu (chặn nếu bác sĩ đang Bận), rồi đẩy realtime tới đúng bác sĩ phụ trách chuyên khoa.
+    // [VANDAP - CHAT] Luồng Bệnh nhân gửi tin tư vấn phía Server (ChatSendAsync)
+    // Luồng: (1) Kiểm tra bác sĩ Rảnh/Bận -> chặn ngay nếu đang Bận.
+    //        (2) Lưu tin nhắn (+ SurveyId) xuống dbo.TinNhan trước khi đẩy qua mạng.
+    //        (3) Đẩy realtime tới đúng bác sĩ phụ trách hoặc các bác sĩ online đúng chuyên khoa (không DropOldest).
     private static async Task<BaseResponse> ChatSendAsync(
         ClientSession session,
         BaseRequest request,
@@ -162,7 +167,7 @@ internal static class SurveyChatRoutes
         string pushJson = ProtocolHelper.SerializeData(pushFrame);
 
         int pushedCount = 0;
-        // Đẩy tin theo thời gian thực: ưu tiên đúng tài khoản bác sĩ đang gán; nếu chưa gán cụ thể thì lọc các bác sĩ online đúng chuyên khoa.
+        // [VANDAP - CHAT] Lọc đúng chuyên khoa để đẩy realtime tới bác sĩ trực (hoặc giữ lại gửi bù nếu offline)
         if (pushPayload.LaBenhNhan)
         {
             if (targetUserId is int docUid)
@@ -200,7 +205,8 @@ internal static class SurveyChatRoutes
             ProtocolHelper.SerializeData(sendResp));
     }
 
-    // Luồng bác sĩ trả lời: kiểm quyền theo chuyên khoa, lưu DB rồi đẩy thẳng về đúng bệnh nhân đang chọn.
+    // [VANDAP - CHAT] Luồng Bác sĩ trả lời bệnh nhân phía Server (ChatReplyAsync)
+    // Luồng: Kiểm quyền bác sĩ đúng chuyên khoa phụ trách -> lưu phản hồi xuống SQL -> đẩy realtime về đúng bệnh nhân đang chọn.
     private static async Task<BaseResponse> ChatReplyAsync(
         ClientSession session,
         BaseRequest request,
@@ -324,7 +330,8 @@ internal static class SurveyChatRoutes
             .ConfigureAwait(false);
     }
 
-    // Bác sĩ đổi trạng thái Rảnh/Bận: máy chủ lưu DB làm gốc rồi báo ngay cho mọi máy khách đang mở.
+    // [VANDAP - CHAT] Cập nhật trạng thái Rảnh/Bận của bác sĩ & phát realtime (UpdateDoctorStatusAsync)
+    // Luồng: Lưu DB làm nguồn chuẩn -> phát DOCTOR_STATUS_PUSH đồng loạt tới toàn bộ Client đang kết nối.
     private static async Task<BaseResponse> UpdateDoctorStatusAsync(
         ClientSession session,
         BaseRequest request,

@@ -7,7 +7,8 @@ internal static class SessionRoutes
 {
     public static void Register(RequestRouter router, TcpServer tcpServer)
     {
-        // Xem danh sách thiết bị/phiên đang trực tuyến (User xem của mình; SystemAdmin xem được mọi tài khoản).
+        // [VANDAP - PHIEN] Xem danh sách thiết bị đang trực tuyến (LIST_SESSIONS)
+        // Luồng: User chỉ xem được các máy của mình; riêng SystemAdmin xem được mọi tài khoản để giám sát/hỗ trợ.
         router.Register(SessionCommands.ListSessions, (session, req, _) =>
         {
             if (session.UserId is not int userId)
@@ -53,7 +54,8 @@ internal static class SessionRoutes
                 ProtocolHelper.SerializeData(items)));
         });
 
-        // Đăng xuất thiết bị từ xa: đẩy thông báo FORCED_LOGOUT_NOTICE rồi đóng kết nối socket mục tiêu ngay lập tức.
+        // [VANDAP - PHIEN] Ép đăng xuất thiết bị từ xa (FORCE_LOGOUT)
+        // Luồng: Gửi thông báo FORCED_LOGOUT_NOTICE tới socket mục tiêu rồi đóng kết nối TCP/TLS đó ngay lập tức.
         router.Register(SessionCommands.ForceLogout, async (session, req, _) =>
         {
             if (session.UserId is not int userId)
@@ -75,7 +77,7 @@ internal static class SessionRoutes
             return RequestRouter.Reply(req.Command, ErrorCode.Success, "Đã đăng xuất phiên được chọn.");
         });
 
-        // Đăng xuất toàn bộ các thiết bị khác (giữ lại đúng phiên hiện tại đang thao tác).
+        // [VANDAP - PHIEN] Đăng xuất tất cả thiết bị khác (FORCE_LOGOUT_OTHERS), giữ lại đúng phiên đang thao tác.
         router.Register(SessionCommands.ForceLogoutOthers, async (session, req, _) =>
         {
             if (session.UserId is not int userId)
@@ -88,7 +90,7 @@ internal static class SessionRoutes
             return RequestRouter.Reply(req.Command, ErrorCode.Success, $"Đã đăng xuất {others.Count} phiên khác.");
         });
 
-        // Đăng xuất tài khoản trên phiên hiện tại nhưng vẫn giữ đường ống TCP/TLS để đăng nhập tài khoản khác.
+        // [VANDAP - PHIEN] Đăng xuất tại chỗ (LOGOUT): gỡ danh tính user khỏi phiên nhưng giữ kết nối TCP/TLS mở để đăng nhập lại nhanh.
         router.Register(SessionCommands.Logout, async (session, req, _) =>
         {
             int? oldUid = session.UserId;
