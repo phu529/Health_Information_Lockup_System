@@ -55,6 +55,7 @@ internal sealed class AuthRequestHandler
 
     public async Task<BaseResponse> LoginAsync(LoginPayload? payload, ClientSession? session = null)
     {
+        // Kiểm tra dữ liệu đầu vào -> kiểm trạng thái khóa tạm 15 phút -> đối chiếu mật khẩu PBKDF2-HMAC-SHA256 tại Server.
         if (payload is null ||
             InputValidator.KiemTraDangNhap(payload.TenDangNhap, payload.MatKhau).Count > 0)
         {
@@ -121,7 +122,7 @@ internal sealed class AuthRequestHandler
                     VaiTro: user.Role)));
         }
 
-        // Thu hồi toàn bộ phiên cũ đang đăng nhập bằng tài khoản này trên các máy khác
+        // Kiểm tra giới hạn thiết bị đăng nhập song song (User: tối đa 5, Admin/Bác sĩ: tối đa 2) trước khi cấp phiên.
         bool isAdmin = UserRoles.CanManageContent(user.Role);
         int gioiHan = isAdmin ? MaxSessionsAdmin : MaxSessionsUser;
 
@@ -138,6 +139,7 @@ internal sealed class AuthRequestHandler
 
         session?.GanNguoiDung(user.UserId, user.Role);
 
+        // Đẩy cảnh báo NEW_LOGIN_ALERT về các thiết bị cũ đang đăng nhập cùng tài khoản.
         if (cacPhienCu.Count > 0 && _guiThongBaoDay is not null && session is not null)
         {
             string ipMoi = (session.DiaChiClient as System.Net.IPEndPoint)?.Address.ToString() ?? "không rõ";
@@ -169,6 +171,7 @@ internal sealed class AuthRequestHandler
                 return Response(AuthCommands.AdminOtpSend, ErrorCode.Locked, thongBaoGioiHan);
         }
 
+        // Sinh mã OTP 6 số ngẫu nhiên -> băm SHA-256 lưu RAM (hiệu lực 5 phút) -> đẩy job gửi email vào hàng đợi MailQueue.
         string otpCode = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
         byte[] otpHash = SHA256.HashData(Encoding.UTF8.GetBytes(otpCode));
 

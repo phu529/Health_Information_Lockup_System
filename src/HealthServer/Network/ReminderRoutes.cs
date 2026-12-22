@@ -49,6 +49,7 @@ internal static class ReminderRoutes
         string TrangThai,
         DateTime UpdatedAtUtc);
 
+    // Luồng Lịch nhắc tái khám: xem, tạo, cập nhật và hủy lịch hẹn (đồng bộ realtime khi bác sĩ đặt lịch cho bệnh nhân).
     public static void Register(
         RequestRouter router,
         DatabaseHelper dbHelper,
@@ -221,6 +222,7 @@ internal static class ReminderRoutes
         if (ownership is null)
             return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy lịch nhắc cần cập nhật.");
 
+        // Phân quyền sửa lịch: lịch do bác sĩ tạo thì người dùng không được tự ý đổi giờ/tiêu đề/địa điểm, còn lịch cá nhân tự tạo thì user tự sửa được.
         bool isDoctorReminder = !string.Equals(ownership.Value.CreatorRole, UserRoles.User, StringComparison.OrdinalIgnoreCase);
         bool isStaff = UserRoles.CanManageContent(session.Role);
         bool isMutatingSchedule = dto.ThoiGian.HasValue || !string.IsNullOrWhiteSpace(dto.TieuDe) || dto.DiaDiem is not null;

@@ -53,6 +53,7 @@ internal static class BaiVietRoutes
         string AuthorUsername,
         string? ImageSource);
 
+    // Luồng Góc sức khỏe: lấy danh sách bài viết sức khỏe, thêm/sửa và xóa bài viết (kiểm quyền, quota và hẹn giờ đăng).
     public static void Register(
         RequestRouter router,
         BaiVietRepository repository,
@@ -153,6 +154,7 @@ internal static class BaiVietRoutes
             return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, validationMsg);
         }
 
+        // Giới hạn tần suất đăng/sửa bài viết theo tài khoản, kiểm tra nội dung và lịch hẹn giờ đăng bài tự động.
         if (!BaiVietValidator.TryConsumeSaveQuota(actorId, out _, out string quotaMsg))
         {
             return RequestRouter.Reply(request.Command, ErrorCode.TooManyRequests, quotaMsg);

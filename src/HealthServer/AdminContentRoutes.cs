@@ -87,7 +87,7 @@ internal static class AdminContentRoutes
             ExecuteWithRbacAsync(req, session, (userId, ip) =>
                 HandleGenericDeleteAsync(req, repo, tcpServer, userId, ip, ct)));
 
-        // Đồng bộ danh mục tra cứu & nội dung mở rộng từ SQL Server
+        // Nhóm lệnh Tra cứu thông tin y tế: tải danh mục, tìm kiếm có dấu/không dấu/đồng nghĩa & cảnh báo 115, xem chi tiết bệnh/thuốc.
         router.Register(LookupCommands.CatalogGet, async (_, req, ct) =>
         {
             var payload = await repo.GetCatalogAsync(ct).ConfigureAwait(false);
@@ -114,6 +114,7 @@ internal static class AdminContentRoutes
             return Ok(req.Command, "Lấy dữ liệu mở rộng thành công.", payload);
         });
 
+        // Tra cứu đa triệu chứng: chuẩn hóa tiếng Việt, mở rộng từ đồng nghĩa, xếp hạng độ khớp bệnh và phát hiện triệu chứng 115.
         router.Register(LookupCommands.SearchSymptoms, async (_, req, ct) =>
         {
             SearchRequestPayload? query = null;
@@ -127,6 +128,7 @@ internal static class AdminContentRoutes
             return Ok(req.Command, "Tra cứu từ máy chủ thành công.", ProtocolHelper.SerializeData(result));
         });
 
+        // Xem chi tiết 1 bệnh kèm triệu chứng, thuốc đối chiếu dị ứng và bác sĩ chuyên khoa gợi ý.
         router.Register(LookupCommands.GetDetail, async (_, req, ct) =>
         {
             GetDetailRequestPayload? dto = null;

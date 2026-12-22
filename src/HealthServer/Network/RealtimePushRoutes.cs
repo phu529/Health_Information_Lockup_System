@@ -60,24 +60,29 @@ internal static class RealtimePushRoutes
 
     private sealed record SupportAttachmentRequest(long TicketId, int ChunkIndex = 0);
 
+    // Khai báo luồng xử lý chính: Khẩn cấp 115, Broadcast toàn hệ thống, Phiếu hỗ trợ & Tải tệp theo mảnh (Chunked Upload).
     public static void Register(
         RequestRouter router,
         RealtimePushRepository repository,
         TcpServer tcpServer,
         DatabaseHelper dbHelper)
     {
+        // Luồng Khẩn cấp 115: nhận cảnh báo khẩn cấp, tra SĐT người thân, xem và cập nhật trạng thái xử lý.
         router.Register(LookupCommands.EmergencyAlert, (s, r, t) => EmergencyAlertAsync(s, r, repository, tcpServer, t));
         router.Register(EmergencyContactViewCommand, (s, r, t) => EmergencyContactViewAsync(s, r, repository, dbHelper, t));
         router.Register(EmergencyListCommand, (s, r, t) => EmergencyListAsync(s, r, repository, t));
         router.Register(EmergencyUpdateCommand, (s, r, t) => EmergencyUpdateAsync(s, r, repository, dbHelper, t));
+        // Luồng Thông báo toàn hệ thống (Broadcast) & Xác nhận đã đọc khi trực tuyến hoặc đăng nhập lại.
         router.Register(LookupCommands.BroadcastSend, (s, r, t) => BroadcastSendAsync(s, r, repository, tcpServer, t));
         router.Register(LookupCommands.BroadcastList, (s, r, t) => BroadcastListAsync(r, repository, t));
         router.Register(BroadcastDeleteCommand, (s, r, t) => BroadcastDeleteAsync(s, r, repository, tcpServer, t));
+        // Luồng Báo lỗi / Góp ý: liệt kê phiếu hỗ trợ, phản hồi người dùng và tải tệp đính kèm an toàn.
         router.Register(SupportListCommand, (s, r, t) => SupportListAsync(s, r, repository, t));
         router.Register(SupportUpdateCommand, (s, r, t) => SupportUpdateAsync(s, r, repository, tcpServer, t));
         router.Register(SupportAttachmentGetCommand, (s, r, t) => SupportAttachmentGetAsync(s, r, repository, t));
         router.Register(PersonalNoticeListCommand, (s, r, t) => PersonalNoticeListAsync(s, r, repository, t));
         router.Register(RealtimeCommands.FaqList, (s, r, t) => FaqListAsync(r, repository, t));
+        // Luồng Tải tệp báo lỗi theo từng mảnh (UPLOAD_BEGIN -> UPLOAD_CHUNK -> UPLOAD_END) chống nghẽn gói TCP.
         router.Register(RealtimeCommands.UploadBegin, (s, r, t) => UploadBeginAsync(s, r));
         router.Register(RealtimeCommands.UploadChunk, (s, r, t) => UploadChunkAsync(s, r));
         router.Register(RealtimeCommands.UploadEnd, (s, r, t) => UploadEndAsync(s, r, repository, tcpServer, t));
@@ -114,6 +119,7 @@ internal static class RealtimePushRoutes
         }
     }
 
+    // Luồng Khẩn cấp 115: chống spam 60 giây/người, lưu DB + AuditLog, rồi đẩy ưu tiên (chế độ Wait, không bỏ sót) tới SystemAdmin.
     private static async Task<BaseResponse> EmergencyAlertAsync(
         ClientSession session,
         BaseRequest request,
@@ -319,6 +325,7 @@ internal static class RealtimePushRoutes
         if (payload is null || string.IsNullOrWhiteSpace(payload.TieuDe) || string.IsNullOrWhiteSpace(payload.NoiDung))
             return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Tiêu đề và nội dung thông báo không được để trống.");
 
+        // Phân quyền thông báo hệ thống: chỉ SystemAdmin mới được gửi loại Bảo trì ("BaoTri"); lưu DB trước khi phát để user offline đăng nhập lại vẫn nhận bù.
         if (isContentAdmin && string.Equals(payload.Loai?.Trim(), "BaoTri", StringComparison.OrdinalIgnoreCase))
             return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Chỉ Quản trị hệ thống mới được phát thông báo bảo trì.");
 
@@ -333,6 +340,7 @@ internal static class RealtimePushRoutes
 
         string pushJson = ProtocolHelper.SerializeData(pushFrame);
         var onlineUserIds = tcpServer.LayDanhSachUserDangOnline();
+        // Phát realtime tới mọi user đang online qua hàng đợi Broadcast (DropOldest); tin chưa đọc được gửi bù ở DeliverUnreadBroadcastsAsync khi đăng nhập lại.
         foreach (int onlineUid in onlineUserIds)
         {
             int pushed = await tcpServer.DayTinChoUserAsync(onlineUid, pushJson, allowDropOldest: true, ct).ConfigureAwait(false);
@@ -588,6 +596,7 @@ internal static class RealtimePushRoutes
             ProtocolHelper.SerializeData(faqs));
     }
 
+    // Bước 1/3 Tải tệp báo lỗi: kiểm tra định dạng (.png/.jpg/.jpeg/.pdf), dung lượng <= 5 MB và tối đa 3 phiên upload song song/user.
     private static Task<BaseResponse> UploadBeginAsync(ClientSession session, BaseRequest request)
     {
         if (session.UserId is not int userId)
@@ -646,6 +655,7 @@ internal static class RealtimePushRoutes
         return Task.FromResult(RequestRouter.Reply(request.Command, ErrorCode.Success, "Sẵn sàng nhận khối tệp."));
     }
 
+    // Bước 2/3 Tải tệp báo lỗi: nhận từng mảnh Base64 (tối đa 32 KiB dữ liệu gốc/mảnh) theo đúng thứ tự ChunkIndex.
     private static Task<BaseResponse> UploadChunkAsync(ClientSession session, BaseRequest request)
     {
         if (session.UserId is not int userId)
@@ -700,6 +710,7 @@ internal static class RealtimePushRoutes
             return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "FileId không hợp lệ.");
 
         string fileId = payload.FileId.Trim();
+        // Bước 3/3 Tải tệp báo lỗi: gỡ phiên bằng TryRemove nguyên tử để chặn bấm gửi trùng 2 lần, kiểm tra đủ mảnh rồi ghép tệp lưu vào Uploads/Reports.
         if (!ActiveUploads.TryGetValue(fileId, out var state) || state.UserId != userId)
             return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy phiên tải tệp.");
 

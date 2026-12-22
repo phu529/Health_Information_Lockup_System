@@ -70,6 +70,7 @@ internal static partial class AdminUserRoutes
         string DoiTuong,
         bool ThanhCong);
 
+    // Đăng ký các lệnh Quản trị hệ thống (bắt buộc quyền SystemAdmin): cấp/đổi vai trò tài khoản, nhật ký AuditLogs và gán chuyên khoa bác sĩ.
     public static void Register(
         RequestRouter router,
         UserRepository userRepository,
@@ -526,6 +527,7 @@ internal static partial class AdminUserRoutes
             ProtocolHelper.SerializeData(items));
     }
 
+    // Gán hoặc đổi chuyên khoa cho tài khoản bác sĩ để cô lập phạm vi xem hộp thư tư vấn đúng chuyên khoa phụ trách.
     private static async Task<BaseResponse> AssignDoctorSpecialtyAsync(
         ClientSession session,
         int adminId,

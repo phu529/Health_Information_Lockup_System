@@ -14,6 +14,7 @@ internal static class UserProfileHistoryRoutes
 
     public static void Register(RequestRouter router, UserRepository repository)
     {
+        // Quản lý Hồ sơ sức khỏe cá nhân (BMI, dị ứng, bệnh nền, liên hệ khẩn cấp cho thẻ QR 115) và Lịch sử tra cứu.
         router.Register(UserCommands.GetProfile, (s, r, t) => GetProfileAsync(s, r, repository));
         router.Register(UserCommands.Profile, (s, r, t) => GetProfileAsync(s, r, repository));
         router.Register(UserCommands.UpdateProfile, (s, r, t) => UpdateProfileAsync(s, r, repository));

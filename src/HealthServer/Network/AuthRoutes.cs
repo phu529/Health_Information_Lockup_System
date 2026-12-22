@@ -9,6 +9,7 @@ internal static class AuthRoutes
         AuthRequestHandler handler,
         Func<ClientSession, CancellationToken, Task>? onLoginSuccess = null)
     {
+        // Đăng nhập: xác thực mật khẩu, gắn tên thiết bị lên phiên và gửi bù tin chờ nếu đăng nhập xong ngay.
         router.Register(AuthCommands.Login, async (session, request, token) =>
         {
             if (string.IsNullOrWhiteSpace(request.Payload))
@@ -26,11 +27,13 @@ internal static class AuthRoutes
             return response;
         });
 
+        // Đăng ký tài khoản mới (kiểm trùng Username/Email qua ràng buộc UNIQUE trong SQL).
         router.Register(AuthCommands.Register, (session, request, token) =>
             string.IsNullOrWhiteSpace(request.Payload)
                 ? Task.FromResult(Thieu(request.Command))
                 : handler.RegisterAsync(ProtocolHelper.DeserializeData<RegisterPayload>(request.Payload)));
 
+        // Quên mật khẩu 3 bước: xin mã OTP qua Email -> xác nhận OTP lấy ResetToken -> đặt mật khẩu mới.
         router.Register(AuthCommands.RequestPasswordResetOtp, (session, request, token) =>
             string.IsNullOrWhiteSpace(request.Payload)
                 ? Task.FromResult(Thieu(request.Command))
@@ -49,6 +52,7 @@ internal static class AuthRoutes
                 : handler.ResetPasswordWithTokenAsync(
                     ProtocolHelper.DeserializeData<ResetPasswordWithTokenPayload>(request.Payload), session));
 
+        // Xác thực 2 lớp (2FA Email OTP) dành cho Bác sĩ và Quản trị viên: gửi mã OTP 6 số và kiểm mã để mở khóa phiên.
         router.Register(AuthCommands.AdminOtpSend, (session, request, token) =>
         {
             var payload = string.IsNullOrWhiteSpace(request.Payload)

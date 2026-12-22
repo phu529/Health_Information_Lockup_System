@@ -7,6 +7,7 @@ internal static class SessionRoutes
 {
     public static void Register(RequestRouter router, TcpServer tcpServer)
     {
+        // Xem danh sách thiết bị/phiên đang trực tuyến (User xem của mình; SystemAdmin xem được mọi tài khoản).
         router.Register(SessionCommands.ListSessions, (session, req, _) =>
         {
             if (session.UserId is not int userId)
@@ -52,6 +53,7 @@ internal static class SessionRoutes
                 ProtocolHelper.SerializeData(items)));
         });
 
+        // Đăng xuất thiết bị từ xa: đẩy thông báo FORCED_LOGOUT_NOTICE rồi đóng kết nối socket mục tiêu ngay lập tức.
         router.Register(SessionCommands.ForceLogout, async (session, req, _) =>
         {
             if (session.UserId is not int userId)
@@ -73,6 +75,7 @@ internal static class SessionRoutes
             return RequestRouter.Reply(req.Command, ErrorCode.Success, "Đã đăng xuất phiên được chọn.");
         });
 
+        // Đăng xuất toàn bộ các thiết bị khác (giữ lại đúng phiên hiện tại đang thao tác).
         router.Register(SessionCommands.ForceLogoutOthers, async (session, req, _) =>
         {
             if (session.UserId is not int userId)
@@ -85,6 +88,7 @@ internal static class SessionRoutes
             return RequestRouter.Reply(req.Command, ErrorCode.Success, $"Đã đăng xuất {others.Count} phiên khác.");
         });
 
+        // Đăng xuất tài khoản trên phiên hiện tại nhưng vẫn giữ đường ống TCP/TLS để đăng nhập tài khoản khác.
         router.Register(SessionCommands.Logout, async (session, req, _) =>
         {
             int? oldUid = session.UserId;
