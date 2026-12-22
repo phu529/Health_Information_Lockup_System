@@ -900,7 +900,7 @@ internal sealed class TraCuuClientService
 
         dsBacSi = dsBacSi
             .OrderBy(bs => LaChuyenKhoaPhuHop(bs.ChuyenKhoa, benh.ChuyenKhoa, benh.TenNhom) ? 0 : 1)
-            .ThenByDescending(bs => bs.LaBacSiAoHeThong)
+            .ThenBy(bs => bs.LaBacSiAoHeThong)
             .ThenBy(bs => bs.NoiCongTac.Contains("Tâm Anh", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
             .ThenByDescending(bs => bs.DangRanh)
             .ThenBy(bs => bs.BenhPhuHopIds?.Length ?? 99)
@@ -1474,7 +1474,7 @@ internal sealed class TraCuuClientService
 
             docs = docs
                 .OrderBy(bs => LaChuyenKhoaPhuHop(bs.ChuyenKhoa, benh.ChuyenKhoa, benh.TenNhom) ? 0 : 1)
-                .ThenByDescending(bs => bs.LaBacSiAoHeThong)
+                .ThenBy(bs => bs.LaBacSiAoHeThong)
                 .ThenBy(bs => bs.NoiCongTac.Contains("Tâm Anh", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
                 .ThenByDescending(bs => bs.DangRanh)
                 .ThenBy(bs => bs.Id)
