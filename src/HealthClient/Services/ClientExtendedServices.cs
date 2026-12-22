@@ -1665,6 +1665,7 @@ public sealed class SessionClientService
         return os.Trim();
     }
 
+    // Quản lý phiên: hỏi Server danh sách các thiết bị đang trực tuyến (User xem máy mình, Admin xem được mọi tài khoản).
     public async Task<(bool TuServer, string ThongBao, List<SessionInfoPayload> DanhSach)> LayDanhSachPhienAsync(
         int? targetUserId = null, bool cheDoCapture = false, int toiDaThietBi = 5, CancellationToken ct = default)
     {
@@ -1731,6 +1732,7 @@ public sealed class SessionClientService
         return targetUserId.HasValue ? list : list.Take(Math.Clamp(toiDaThietBi, 1, 5)).ToList();
     }
 
+    // Quản lý phiên: yêu cầu Server ép đăng xuất và ngắt kết nối socket của 1 thiết bị từ xa (FORCE_LOGOUT).
     public async Task<(bool ThanhCong, string ThongBao)> DangXuatPhienAsync(
         string sessionId, string? lyDo = null, bool cheDoCapture = false, bool laThaoTacAdmin = false, CancellationToken ct = default)
     {
@@ -1792,6 +1794,7 @@ public sealed class SessionClientService
         }
     }
 
+    // Quản lý phiên: đăng xuất đồng loạt mọi thiết bị khác, giữ lại đúng phiên hiện tại đang dùng (FORCE_LOGOUT_OTHERS).
     public async Task<(bool ThanhCong, string ThongBao)> DangXuatTatCaPhienKhacAsync(
         bool cheDoCapture = false, CancellationToken ct = default)
     {
@@ -2432,6 +2435,7 @@ public sealed class SupportAdminClientService
         _khoBaoLoi = khoBaoLoi;
     }
 
+    // Thông báo toàn hệ thống (Broadcast): gửi bản tin qua TCP/TLS lên Server để lưu DB và phát realtime tới các máy khách.
     public async Task<(bool ThanhCong, string ThongBao, BroadcastItemDto? TinMoi)> GuiThongBaoHeThongAsync(
         string loai, string tieuDe, string noiDung, bool uuTienCao, bool cheDoCapture = false, CancellationToken ct = default)
     {
@@ -2466,6 +2470,7 @@ public sealed class SupportAdminClientService
         return (false, res.ThongBao, null);
     }
 
+    // Báo lỗi / Góp ý (Chunked Upload): tự kiểm tra <= 5 MB, chia tệp thành các mảnh Base64 <= 32 KiB rồi gửi 3 bước UPLOAD_BEGIN -> UPLOAD_CHUNK -> UPLOAD_END.
     public async Task<KetQuaGuiBaoLoi> GuiBaoLoiKemTepAsync(
         string nguoiGui,
         string phanLoai,
@@ -2658,6 +2663,7 @@ public sealed class SupportAdminClientService
 
     // ==================== DONG BO REALTIME CLIENT <-> SERVER (GĐ 2–3) ====================
 
+    // Chat 2 chiều (bác sĩ): gửi câu trả lời trực tiếp cho bệnh nhân đang chọn (CHAT_REPLY) để Server đẩy realtime.
     public async Task<(bool ThanhCong, ErrorCode Status, string ThongBao, long TinNhanId)> GuiTraLoiTuVanAsync(
         int targetUserId, string targetUsername, int doctorId, string noiDung, string? tenBacSiHienThi = null, CancellationToken ct = default)
     {
@@ -2701,6 +2707,7 @@ public sealed class SupportAdminClientService
         }
     }
 
+    // Chat 2 chiều: đồng bộ toàn bộ lịch sử hội thoại và tin chờ từ Server (CHAT_SYNC) khi mở màn hình hoặc vừa đăng nhập lại.
     public async Task DongBoChatTuServerAsync(KhoChatBacSi khoChat, CancellationToken ct = default)
     {
         if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo) return;

@@ -565,6 +565,7 @@ internal sealed class TraCuuClientService
         return false;
     }
 
+    // Tra cứu đa triệu chứng: ưu tiên gửi yêu cầu qua TCP/TLS lên Server để tìm từ đồng nghĩa & xếp hạng; mất mạng mới lùi về bộ đệm.
     public async Task<KetQuaTraCuuTongHop> TimKiemAsync(
         string? tuKhoa,
         IReadOnlyCollection<int> trieuChungIds,
@@ -864,6 +865,7 @@ internal sealed class TraCuuClientService
         return new KetQuaTraCuuTongHop(ketQua, thuocKhopTuKhoa, ghiChuDongNghia, goiYPheu, mucNguyCaoNhat, serverOk, serverNote, soBenhAnDoLocDuVua);
     }
 
+    // Khi người dùng bấm vào 1 thẻ bệnh mới gọi tiếp lên Server lấy chi tiết bệnh, thuốc liên quan và bác sĩ gợi ý.
     public async Task<(BenhLyItem? Benh, List<ThuocThamKhaoItem> ThuocLienQuan, List<BacSiGoiYItem> BacSiLienQuan, bool TuServer)> LayChiTietBenhAsync(
         int diseaseId, CancellationToken ct = default)
     {
@@ -1105,6 +1107,7 @@ internal sealed class TraCuuClientService
         };
     }
 
+    // Gửi phiếu khảo sát nhanh 6 phần lên Server lưu DB để đính kèm khi bắt đầu tư vấn với bác sĩ.
     public async Task<string> GuiPhieuKhaoSatAsync(PhieuKhaoSatNhanh phieu, CancellationToken ct = default)
     {
         if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
@@ -1181,6 +1184,7 @@ internal sealed class TraCuuClientService
         }
     }
 
+    // Chat 2 chiều (bệnh nhân): gửi tin nhắn (kèm mã phiếu khảo sát nếu chọn) lên Server qua lệnh CHAT_SEND.
     public async Task<(bool ThanhCong, ErrorCode Status, string ThongBao, ChatSendResponsePayload? Data)> GuiTinBacSiAsync(
         int doctorId,
         string chuyenKhoa,
@@ -1227,6 +1231,7 @@ internal sealed class TraCuuClientService
         }
     }
 
+    // Khẩn cấp 115: phát tín hiệu báo động triệu chứng nguy hiểm (EMERGENCY_ALERT) về Trạm trực Quản trị hệ thống.
     public async Task<(bool ThanhCong, ErrorCode Status, string ThongBao, EmergencyPushPayload? Data)> GuiCanhBaoKhanCapAsync(
         string trieuChung, int muc, CancellationToken ct = default)
     {

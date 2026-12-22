@@ -201,6 +201,7 @@ internal sealed class SurveyChatRepository
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadQuickSurveyDto(reader) : null;
     }
 
+    // Chat 2 chiều (lưu tin bệnh nhân): kiểm tra trạng thái Rảnh/Bận của bác sĩ (chặn nếu Bận), rồi lưu tin và mã phiếu khảo sát xuống dbo.TinNhan.
     public async Task<(ChatSendResponsePayload? Response, ChatRecvPayload? PushPayload, int? TargetUserId, string? ErrorMessage)> SaveChatMessageAsync(
         int senderUserId, string senderRole, ChatSendPayload payload, CancellationToken ct = default)
     {
@@ -473,6 +474,7 @@ internal sealed class SurveyChatRepository
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    // Chat 2 chiều (lưu tin bác sĩ trả lời): kiểm quyền bác sĩ đúng chuyên khoa phụ trách, lưu dbo.TinNhan và xác định đúng TargetUserId bệnh nhân.
     public async Task<(ChatRecvPayload? PushPayload, int TargetUserId, string? ErrorMessage)> SaveDoctorReplyAsync(
         int staffUserId,
         string? staffRole,
@@ -851,6 +853,7 @@ internal sealed class SurveyChatRepository
         return changedIds;
     }
 
+    // Đổi trạng thái Rảnh/Bận của bác sĩ: cập nhật cột TrangThai trong dbo.BacSi làm nguồn chuẩn rồi báo Server đẩy realtime tới mọi Client.
     public async Task<(bool Ok, ErrorCode Status, string Message, int DoctorId, bool DangRanh)> UpdateDoctorStatusAsync(
         int actorUserId,
         int requestedDoctorId,

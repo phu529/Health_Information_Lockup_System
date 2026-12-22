@@ -987,6 +987,7 @@ internal sealed class AdminContentRepository
         return ProtocolHelper.SerializeData(new { });
     }
 
+    // Lõi Tra cứu phía Server: tách từ khóa, bỏ dấu tiếng Việt, mở rộng từ đồng nghĩa từ SQL, lọc & chấm điểm Đủ/Vừa/Ít, lấy top 30 bệnh và gợi ý tối đa 4 triệu chứng phễu.
     public async Task<SearchResponsePayload> SearchSymptomsAsync(SearchRequestPayload req, CancellationToken ct = default)
     {
         await using var conn = _database.CreateConnection();
@@ -1247,6 +1248,7 @@ internal sealed class AdminContentRepository
             doctors.FirstOrDefault(d => d.DangRanh) ?? doctors.FirstOrDefault());
     }
 
+    // Lấy chi tiết 1 bệnh (tổng quan, cảnh báo, nguồn) kèm danh sách thuốc liên quan và bác sĩ đúng chuyên khoa gợi ý.
     public async Task<GetDetailResponsePayload?> GetDiseaseDetailAsync(int diseaseId, CancellationToken ct = default)
     {
         if (diseaseId <= 0) return null;
