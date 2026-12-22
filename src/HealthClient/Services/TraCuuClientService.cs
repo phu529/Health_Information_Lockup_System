@@ -185,8 +185,13 @@ internal sealed class TraCuuClientService
             if (cat.TrieuChung.Length > 0)
             {
                 var localSynsById = new Dictionary<int, string[]>();
+                var dangerByNormTen = new Dictionary<string, TrieuChungItem>(StringComparer.Ordinal);
                 foreach (var t in TrieuChung)
+                {
                     localSynsById.TryAdd(t.Id, t.TuDongNghia);
+                    if (t.MucNguyHiem > 0)
+                        dangerByNormTen.TryAdd(BoDau(t.Ten), t);
+                }
 
                 var merged = cat.TrieuChung
                     .Select(s =>
@@ -194,7 +199,8 @@ internal sealed class TraCuuClientService
                         var syns = s.TuDongNghia is { Length: > 0 }
                             ? s.TuDongNghia
                             : (localSynsById.TryGetValue(s.Id, out var ls) ? ls : Array.Empty<string>());
-                        return new TrieuChungItem(s.Id, s.MaNhom, s.Ten, s.MoTa, s.MucNguyHiem, s.HuongDanSoCuu, syns);
+                        var item = new TrieuChungItem(s.Id, s.MaNhom, s.Ten, s.MoTa, s.MucNguyHiem, s.HuongDanSoCuu, syns);
+                        return BoSungMucNguyHiemVaSoCuu(item, dangerByNormTen);
                     })
                     .ToList();
 
@@ -219,6 +225,61 @@ internal sealed class TraCuuClientService
         {
             return false;
         }
+    }
+
+    private static readonly (string[] Keywords, int Muc, int TemplateId, string? FallbackGuide)[] _dangerSymptomRules =
+    {
+        (new[] { "non ra mau", "oi mau", "phan den" }, 2, 15, null),
+        (new[] { "dau that nguc", "nhoi mau", "lan vai trai" }, 2, 31, null),
+        (new[] { "meo mieng", "noi ngong", "dot quy" }, 2, 34, null),
+        (new[] { "yeu nua nguoi", "liet nua nguoi", "tai bien", "te liet dot ngot" }, 2, 35, null),
+        (new[] { "va mo hoi lanh", "ngat xiu" }, 2, 0,
+            "1. Cho người bệnh nằm nơi thoáng mát, nới lỏng cổ áo và kê chân cao nhẹ nếu đang choáng váng.\n" +
+            "• Nếu ở một mình: Không đứng dậy đột ngột hoặc tự lái xe; mở sẵn chốt cửa chính và gọi ngay 115 bật loa ngoài.\n" +
+            "• Nếu có người bên cạnh: Gọi ngay 115, theo dõi nhịp thở/mạch và chuẩn bị sẵn Thẻ QR y tế khi đội cấp cứu tới."),
+        (new[] { "dau ho chau phai", "viem ruot thua" }, 2, 0,
+            "1. Nằm nghỉ yên ở tư thế thoải mái; TUYỆT ĐỐI không tự ý uống thuốc giảm đau mạnh, thuốc tẩy ruột hay chườm nóng lên vùng bụng.\n" +
+            "• Nếu ở một mình: Nhịn ăn uống hoàn toàn (đề phòng cần phẫu thuật) và đến ngay khoa cấp cứu / gọi 115 nếu đau tăng dồn hoặc sốt cao.\n" +
+            "• Nếu có người bên cạnh: Đưa người bệnh đi khám cấp cứu ngoại khoa ngay trong vài giờ đầu kèm Thẻ QR y tế."),
+        (new[] { "kho tho khi nam", "phu chan", "phu hai chi duoi", "phu nhe co chan" }, 1, 32, null),
+        (new[] { "kho tho khi gang suc" }, 1, 25, null),
+        (new[] { "kho tho", "tho kho khe", "tho rit" }, 1, 5, null),
+        (new[] { "dau tuc nguc", "tuc nguc", "dau nguc" }, 1, 6, null),
+        (new[] { "hoi hop", "danh trong nguc", "tim dap nhanh" }, 1, 23, null),
+        (new[] { "huyet ap tang cao", "tang huyet ap" }, 1, 33, null),
+        (new[] { "te yeu chan" }, 1, 40, null),
+    };
+
+    private static TrieuChungItem BoSungMucNguyHiemVaSoCuu(
+        TrieuChungItem s,
+        IReadOnlyDictionary<string, TrieuChungItem> dangerByNormTen)
+    {
+        if (s.MucNguyHiem > 0 && !string.IsNullOrWhiteSpace(s.HuongDanSoCuu))
+            return s;
+
+        string normTen = BoDau(s.Ten);
+        if (dangerByNormTen.TryGetValue(normTen, out var exact))
+        {
+            int level = s.MucNguyHiem > 0 ? s.MucNguyHiem : exact.MucNguyHiem;
+            string guide = !string.IsNullOrWhiteSpace(s.HuongDanSoCuu) ? s.HuongDanSoCuu : exact.HuongDanSoCuu;
+            return s with { MucNguyHiem = level, HuongDanSoCuu = guide };
+        }
+
+        string normFull = BoDau($"{s.Ten} {s.MoTa}");
+        foreach (var rule in _dangerSymptomRules)
+        {
+            if (rule.Keywords.Any(k => normFull.Contains(k, StringComparison.Ordinal)))
+            {
+                string? tmplGuide = rule.TemplateId > 0
+                    ? TrieuChung.FirstOrDefault(t => t.Id == rule.TemplateId)?.HuongDanSoCuu
+                    : rule.FallbackGuide;
+                int level = s.MucNguyHiem > 0 ? s.MucNguyHiem : rule.Muc;
+                string guide = !string.IsNullOrWhiteSpace(s.HuongDanSoCuu) ? s.HuongDanSoCuu : (tmplGuide ?? string.Empty);
+                return s with { MucNguyHiem = level, HuongDanSoCuu = guide };
+            }
+        }
+
+        return s;
     }
 
     private async Task NapCatalogExtrasTuServerAsync(KhoFaqHeThong? khoFaq, CancellationToken ct)
@@ -830,10 +891,16 @@ internal sealed class TraCuuClientService
                 (bs.LaBacSiAoHeThong
                     ? (bs.BenhPhuHopIds is { Length: > 0 }
                         ? bs.BenhPhuHopIds.Contains(benh.Id)
-                        : string.Equals(bs.ChuyenKhoa, benh.ChuyenKhoa, StringComparison.OrdinalIgnoreCase))
-                    : (bs.BenhPhuHopIds is { Length: > 0 } &&
-                       bs.BenhPhuHopIds.Contains(benh.Id))))
-            .OrderByDescending(bs => bs.LaBacSiAoHeThong)
+                        : LaChuyenKhoaPhuHop(bs.ChuyenKhoa, benh.ChuyenKhoa, benh.TenNhom))
+                    : ((bs.BenhPhuHopIds is { Length: > 0 } && bs.BenhPhuHopIds.Contains(benh.Id)) ||
+                       LaChuyenKhoaPhuHop(bs.ChuyenKhoa, benh.ChuyenKhoa, benh.TenNhom))))
+            .ToList();
+
+        BoSungBacSiBenhVien(dsBacSi, benh);
+
+        dsBacSi = dsBacSi
+            .OrderBy(bs => LaChuyenKhoaPhuHop(bs.ChuyenKhoa, benh.ChuyenKhoa, benh.TenNhom) ? 0 : 1)
+            .ThenByDescending(bs => bs.LaBacSiAoHeThong)
             .ThenBy(bs => bs.NoiCongTac.Contains("Tâm Anh", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
             .ThenByDescending(bs => bs.DangRanh)
             .ThenBy(bs => bs.BenhPhuHopIds?.Length ?? 99)
@@ -1403,34 +1470,7 @@ internal sealed class TraCuuClientService
                 _thuocServerCache[med.Id] = med;
 
             var docs = dto.BacSiLienQuan.Select(MapBacSi).ToList();
-
-            static bool LaChuyenKhoaPhuHop(string? docCk, string? diseaseCk, string? diseaseTenNhom)
-            {
-                if (string.IsNullOrWhiteSpace(docCk)) return false;
-                string dc = docCk.Trim();
-                bool matchDiseaseCk = !string.IsNullOrWhiteSpace(diseaseCk) &&
-                    (KhopTuKhoaChinhXac(dc, diseaseCk) || KhopTuKhoaChinhXac(diseaseCk, dc));
-                bool matchNhom = !string.IsNullOrWhiteSpace(diseaseTenNhom) &&
-                    (KhopTuKhoaChinhXac(dc, diseaseTenNhom) || KhopTuKhoaChinhXac(diseaseTenNhom, dc));
-                return matchDiseaseCk || matchNhom;
-            }
-
-            bool daCoBacSiChuyenKhoa = docs.Any(d => LaChuyenKhoaPhuHop(d.ChuyenKhoa, benh.ChuyenKhoa, benh.TenNhom));
-            if (!daCoBacSiChuyenKhoa)
-            {
-                bool choPhepBacSiMau = HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo;
-                var boSung = _bacSiCache.Where(bs =>
-                    bs.IsPublished &&
-                    (choPhepBacSiMau || !bs.LaBacSiAoHeThong) &&
-                    ((bs.BenhPhuHopIds is { Length: > 0 } && bs.BenhPhuHopIds.Contains(benh.Id)) ||
-                     LaChuyenKhoaPhuHop(bs.ChuyenKhoa, benh.ChuyenKhoa, benh.TenNhom)));
-
-                foreach (var bs in boSung)
-                {
-                    if (!docs.Any(x => x.Id == bs.Id || string.Equals(x.HoTen, bs.HoTen, StringComparison.OrdinalIgnoreCase)))
-                        docs.Add(bs);
-                }
-            }
+            BoSungBacSiBenhVien(docs, benh);
 
             docs = docs
                 .OrderBy(bs => LaChuyenKhoaPhuHop(bs.ChuyenKhoa, benh.ChuyenKhoa, benh.TenNhom) ? 0 : 1)
@@ -1445,6 +1485,76 @@ internal sealed class TraCuuClientService
         catch
         {
             return null;
+        }
+    }
+
+    private static string ChuanHoaNhomKhoa(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        string n = BoDau(raw)
+            .Replace("–", " ")
+            .Replace("-", " ")
+            .Replace("&", " ")
+            .Replace("/", " ")
+            .Replace(",", " ")
+            .Replace("·", " ");
+        if (n.Contains("tieu hoa", StringComparison.Ordinal) || n.Contains("gan mat", StringComparison.Ordinal))
+            return "tieuhoa";
+        if (n.Contains("ho hap", StringComparison.Ordinal) || n.Contains("tai mui hong", StringComparison.Ordinal) || n.Contains("phoi", StringComparison.Ordinal))
+            return "hohap";
+        if (n.Contains("tim mach", StringComparison.Ordinal))
+            return "timmach";
+        if (n.Contains("da lieu", StringComparison.Ordinal))
+            return "dalieu";
+        if (n.Contains("than kinh", StringComparison.Ordinal) || n.Contains("dot quy", StringComparison.Ordinal))
+            return "thankinh";
+        if (n.Contains("co xuong khop", StringComparison.Ordinal) || n.Contains("chan thuong chinh hinh", StringComparison.Ordinal) || n.Contains("xuong khop", StringComparison.Ordinal))
+            return "coxuongkhop";
+        if (n.Contains("toan than", StringComparison.Ordinal) || n.Contains("noi tong hop", StringComparison.Ordinal) ||
+            n.Contains("noi tong quat", StringComparison.Ordinal) || n.Contains("truyen nhiem", StringComparison.Ordinal) ||
+            n.Contains("noi tiet", StringComparison.Ordinal) || n.Contains("huyet hoc", StringComparison.Ordinal))
+            return "toanthan";
+        return string.Empty;
+    }
+
+    private static bool LaChuyenKhoaPhuHop(string? docCk, string? diseaseCk, string? diseaseTenNhom)
+    {
+        if (string.IsNullOrWhiteSpace(docCk)) return false;
+        string gDoc = ChuanHoaNhomKhoa(docCk);
+        string gDis = ChuanHoaNhomKhoa(diseaseCk);
+        string gNhom = ChuanHoaNhomKhoa(diseaseTenNhom);
+        if (!string.IsNullOrEmpty(gDoc) &&
+            ((!string.IsNullOrEmpty(gDis) && string.Equals(gDoc, gDis, StringComparison.Ordinal)) ||
+             (!string.IsNullOrEmpty(gNhom) && string.Equals(gDoc, gNhom, StringComparison.Ordinal))))
+        {
+            return true;
+        }
+
+        string dc = docCk.Trim();
+        bool matchDiseaseCk = !string.IsNullOrWhiteSpace(diseaseCk) &&
+            (KhopTuKhoaChinhXac(dc, diseaseCk) || KhopTuKhoaChinhXac(diseaseCk, dc));
+        bool matchNhom = !string.IsNullOrWhiteSpace(diseaseTenNhom) &&
+            (KhopTuKhoaChinhXac(dc, diseaseTenNhom) || KhopTuKhoaChinhXac(diseaseTenNhom, dc));
+        return matchDiseaseCk || matchNhom;
+    }
+
+    private static void BoSungBacSiBenhVien(List<BacSiGoiYItem> docs, BenhLyItem benh)
+    {
+        bool daCoBacSiBenhVien = docs.Any(d =>
+            !d.LaBacSiAoHeThong && LaChuyenKhoaPhuHop(d.ChuyenKhoa, benh.ChuyenKhoa, benh.TenNhom));
+        if (daCoBacSiBenhVien)
+            return;
+
+        var boSung = BacSi.Where(bs =>
+            bs.IsPublished &&
+            !bs.LaBacSiAoHeThong &&
+            ((bs.BenhPhuHopIds is { Length: > 0 } && bs.BenhPhuHopIds.Contains(benh.Id)) ||
+             LaChuyenKhoaPhuHop(bs.ChuyenKhoa, benh.ChuyenKhoa, benh.TenNhom)));
+
+        foreach (var bs in boSung)
+        {
+            if (!docs.Any(x => string.Equals(x.HoTen, bs.HoTen, StringComparison.OrdinalIgnoreCase)))
+                docs.Add(bs);
         }
     }
 
