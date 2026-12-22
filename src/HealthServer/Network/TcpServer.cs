@@ -10,6 +10,15 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace HealthServer.Network;
 
+/// <summary>
+/// MÁY CHỦ TCP/TLS ĐA KẾT NỐI CỦA HỆ THỐNG.
+/// Luồng hoạt động chính:
+///   1. StartAsync mở TcpListener trên cổng 5000 và chạy vòng nhận ChayVongNhanAsync.
+///   2. Mỗi kết nối Client mới được giao cho một Task PhucVuClientAsync chạy bất đồng bộ độc lập.
+///   3. PhucVuClientAsync bọc SslStream (TLS 1.2/1.3), tạo ClientSession lưu vào ConcurrentDictionary _phien,
+///      rồi lặp đọc từng khung JSON/LF -> định tuyến qua RequestRouter -> gửi phản hồi qua khóa ghi SemaphoreSlim.
+///   4. Các lệnh đẩy tin (Chat, 115, Broadcast) duyệt _phien và đưa vào hàng đợi Channel của từng ClientSession.
+/// </summary>
 internal sealed class TcpServer
 {
     private readonly IPAddress _diaChiNghe;
@@ -18,6 +27,7 @@ internal sealed class TcpServer
     private readonly TimeSpan _thoiGianImLang;
     private readonly X509Certificate2 _serverCert;
 
+    // Danh sách phiên online an toàn đa luồng (nhiều Task kết nối/ngắt/đẩy tin truy cập đồng thời).
     private readonly ConcurrentDictionary<string, ClientSession> _phien = new();
     private static readonly SearchRequestHandler _searchHandler = new(new HealthRepository());
 
@@ -69,6 +79,7 @@ internal sealed class TcpServer
     public bool CoVaiTroDangOnline(params string[] roles) =>
         _phien.Values.Any(p => p.UserId is not null && roles.Any(r => string.Equals(p.Role, r, StringComparison.OrdinalIgnoreCase)));
 
+    /// <summary>Đẩy tin chủ động (Chat/115/Broadcast) tới tất cả phiên đang mở của một UserId.</summary>
     public async Task<int> DayTinChoUserAsync(int userId, string json, bool allowDropOldest = false, CancellationToken token = default)
     {
         int count = 0;
@@ -80,6 +91,7 @@ internal sealed class TcpServer
         return count;
     }
 
+    /// <summary>Đẩy tin chủ động tới mọi phiên thuộc nhóm vai trò chỉ định (ví dụ: SystemAdmin, ContentAdmin).</summary>
     public async Task<int> DayTinTheoVaiTroAsync(string json, bool allowDropOldest = false, CancellationToken token = default, params string[] roles)
     {
         int count = 0;
@@ -182,6 +194,7 @@ internal sealed class TcpServer
         return ChayVongNhanAsync(listener, token);
     }
 
+    /// <summary>Vòng nhận kết nối bất đồng bộ: không chặn các Client khác vì mỗi Client chạy trên 1 Task riêng.</summary>
     private async Task ChayVongNhanAsync(TcpListener listener, CancellationToken token)
     {
         try
@@ -190,6 +203,7 @@ internal sealed class TcpServer
             {
                 TcpClient client = await listener.AcceptTcpClientAsync(token);
 
+                // Tách tác vụ phục vụ riêng (fire-and-forget) để vòng lặp quay lại nhận ngay kết nối tiếp theo.
                 _ = PhucVuClientAsync(client, token);
             }
         }
@@ -208,6 +222,7 @@ internal sealed class TcpServer
 
     private async Task PhucVuClientAsync(TcpClient client, CancellationToken serverToken)
     {
+        // Tắt thuật toán Nagle để gửi gói JSON/chat nhỏ tức thì, kèm KeepAlive phát hiện mất mạng ngầm.
         client.NoDelay = true;
         client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
 
@@ -250,6 +265,7 @@ internal sealed class TcpServer
             {
                 string? dong;
 
+                // Gắn timeout im lặng (mặc định 90s) liên kết với token tắt Server: Client treo sẽ tự giải phóng phiên.
                 using (var hanCho = CancellationTokenSource.CreateLinkedTokenSource(serverToken))
                 {
                     hanCho.CancelAfter(_thoiGianImLang);
@@ -259,6 +275,7 @@ internal sealed class TcpServer
                 if (dong is null) break;
                 if (dong.Length == 0) continue;
 
+                // Nhánh tra cứu nhanh trước bộ định tuyến chính.
                 string? searchResponse = await TryHandleSearchAsync(dong);
                 if (searchResponse is not null)
                 {
@@ -266,6 +283,7 @@ internal sealed class TcpServer
                     continue;
                 }
 
+                // Định tuyến theo Command -> xử lý nghiệp vụ -> ghi phản hồi an toàn qua SemaphoreSlim của ClientSession.
                 BaseResponse phanHoi = await _router.DispatchAsync(phien, dong, serverToken);
                 await phien.GuiAsync(ProtocolHelper.SerializeData(phanHoi), serverToken);
             }
