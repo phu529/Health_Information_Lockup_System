@@ -20,6 +20,7 @@ internal static class SurveyChatRoutes
         SurveyChatRepository repository,
         TcpServer tcpServer)
     {
+        // Đăng ký các lệnh khảo sát nhanh, chat 2 chiều, đồng bộ hộp thư và đổi trạng thái Rảnh/Bận của bác sĩ.
         router.Register(LookupCommands.SurveySubmit, (s, r, t) => SubmitSurveyAsync(s, r, repository, t));
         router.Register(LookupCommands.SurveyGetLatest, (s, r, t) => GetLatestSurveyAsync(s, r, repository, t));
         router.Register(LookupCommands.ChatSend, (s, r, t) => ChatSendAsync(s, r, repository, tcpServer, t));
@@ -29,6 +30,7 @@ internal static class SurveyChatRoutes
         router.Register(SurveyChatCommands.DoctorStatus, (s, r, t) => UpdateDoctorStatusAsync(s, r, repository, tcpServer, t));
     }
 
+    // Khi người dùng hoặc bác sĩ đăng nhập lại, tự gửi bù các tin nhắn đang chờ (chưa giao được lúc mất mạng/offline).
     public static async Task DeliverPendingMessagesAsync(
         ClientSession session,
         SurveyChatRepository repository,
@@ -118,6 +120,7 @@ internal static class SurveyChatRoutes
             ProtocolHelper.SerializeData(latest));
     }
 
+    // Luồng bệnh nhân gửi tin: lưu trước vào cơ sở dữ liệu (chặn nếu bác sĩ đang Bận), rồi đẩy realtime tới đúng bác sĩ phụ trách chuyên khoa.
     private static async Task<BaseResponse> ChatSendAsync(
         ClientSession session,
         BaseRequest request,
@@ -159,6 +162,7 @@ internal static class SurveyChatRoutes
         string pushJson = ProtocolHelper.SerializeData(pushFrame);
 
         int pushedCount = 0;
+        // Đẩy tin theo thời gian thực: ưu tiên đúng tài khoản bác sĩ đang gán; nếu chưa gán cụ thể thì lọc các bác sĩ online đúng chuyên khoa.
         if (pushPayload.LaBenhNhan)
         {
             if (targetUserId is int docUid)
@@ -185,6 +189,7 @@ internal static class SurveyChatRoutes
             pushedCount = await tcpServer.DayTinChoUserAsync(pid, pushJson, allowDropOldest: false, ct).ConfigureAwait(false);
         }
 
+        // Chỉ đánh dấu đã giao khi đẩy được tới máy nhận; nếu người nhận offline thì giữ lại để DeliverPendingMessagesAsync gửi bù sau.
         if (pushedCount > 0)
             await repository.MarkMessageDeliveredAsync(pushPayload.TinNhanId, ct).ConfigureAwait(false);
 
@@ -195,6 +200,7 @@ internal static class SurveyChatRoutes
             ProtocolHelper.SerializeData(sendResp));
     }
 
+    // Luồng bác sĩ trả lời: kiểm quyền theo chuyên khoa, lưu DB rồi đẩy thẳng về đúng bệnh nhân đang chọn.
     private static async Task<BaseResponse> ChatReplyAsync(
         ClientSession session,
         BaseRequest request,
@@ -318,6 +324,7 @@ internal static class SurveyChatRoutes
             .ConfigureAwait(false);
     }
 
+    // Bác sĩ đổi trạng thái Rảnh/Bận: máy chủ lưu DB làm gốc rồi báo ngay cho mọi máy khách đang mở.
     private static async Task<BaseResponse> UpdateDoctorStatusAsync(
         ClientSession session,
         BaseRequest request,
