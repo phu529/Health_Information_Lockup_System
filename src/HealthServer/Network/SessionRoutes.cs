@@ -7,8 +7,7 @@ internal static class SessionRoutes
 {
     public static void Register(RequestRouter router, TcpServer tcpServer)
     {
-        // [VANDAP - PHIEN] Xem danh sách thiết bị đang trực tuyến (LIST_SESSIONS)
-        // Luồng: User chỉ xem được các máy của mình; riêng SystemAdmin xem được mọi tài khoản để giám sát/hỗ trợ.
+        // [VANDAP - PHIEN] Xem danh sách thiết bị đang trực tuyến (User xem máy mình; SystemAdmin xem mọi tài khoản).
         router.Register(SessionCommands.ListSessions, (session, req, _) =>
         {
             if (session.UserId is not int userId)
@@ -54,8 +53,7 @@ internal static class SessionRoutes
                 ProtocolHelper.SerializeData(items)));
         });
 
-        // [VANDAP - PHIEN] Ép đăng xuất thiết bị từ xa (FORCE_LOGOUT)
-        // Luồng: Gửi thông báo FORCED_LOGOUT_NOTICE tới socket mục tiêu rồi đóng kết nối TCP/TLS đó ngay lập tức.
+        // [VANDAP - PHIEN] Ép đăng xuất thiết bị từ xa: đẩy FORCED_LOGOUT_NOTICE rồi đóng socket mục tiêu ngay.
         router.Register(SessionCommands.ForceLogout, async (session, req, _) =>
         {
             if (session.UserId is not int userId)

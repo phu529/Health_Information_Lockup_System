@@ -87,11 +87,7 @@ internal static class AdminContentRoutes
             ExecuteWithRbacAsync(req, session, (userId, ip) =>
                 HandleGenericDeleteAsync(req, repo, tcpServer, userId, ip, ct)));
 
-        // [VANDAP - TRA CUU] Cửa nhận lệnh Tra cứu phía Server (4 lệnh chính):
-        //   - CATALOG_GET:     Tải danh mục chuyên khoa/triệu chứng/thuốc làm bộ đệm offline lúc khởi động.
-        //   - SEARCH_SYMPTOMS: Tìm kiếm đa điều kiện (bỏ dấu, đồng nghĩa, chấm điểm Đủ/Vừa/Ít, cảnh báo 115).
-        //   - GET_DETAIL:      Tải chi tiết 1 bệnh + thuốc liên quan + bác sĩ gợi ý khi người dùng bấm chọn.
-        //   - GET_MEDICINE:    Tải chi tiết 1 thuốc tham khảo (hoạt chất, liều dùng, chống chỉ định/dị ứng).
+        // [VANDAP - TRA CUU] Nạp sẵn danh mục chuyên khoa/triệu chứng/thuốc cho Client làm bộ đệm offline lúc mở app.
         router.Register(LookupCommands.CatalogGet, async (_, req, ct) =>
         {
             var payload = await repo.GetCatalogAsync(ct).ConfigureAwait(false);
@@ -118,7 +114,7 @@ internal static class AdminContentRoutes
             return Ok(req.Command, "Lấy dữ liệu mở rộng thành công.", payload);
         });
 
-        // [VANDAP - TRA CUU] Cửa nhận lệnh SEARCH_SYMPTOMS -> gọi AdminContentRepository.SearchSymptomsAsync
+        // [VANDAP - TRA CUU] Nhận lệnh SEARCH_SYMPTOMS -> gọi AdminContentRepository.SearchSymptomsAsync xử lý tìm kiếm.
         router.Register(LookupCommands.SearchSymptoms, async (_, req, ct) =>
         {
             SearchRequestPayload? query = null;
@@ -132,7 +128,7 @@ internal static class AdminContentRoutes
             return Ok(req.Command, "Tra cứu từ máy chủ thành công.", ProtocolHelper.SerializeData(result));
         });
 
-        // [VANDAP - TRA CUU] Cửa nhận lệnh GET_DETAIL -> gọi AdminContentRepository.GetDiseaseDetailAsync
+        // [VANDAP - TRA CUU] Nhận lệnh GET_DETAIL -> gọi AdminContentRepository.GetDiseaseDetailAsync khi user bấm xem 1 bệnh.
         router.Register(LookupCommands.GetDetail, async (_, req, ct) =>
         {
             GetDetailRequestPayload? dto = null;
@@ -149,6 +145,7 @@ internal static class AdminContentRoutes
                 : Ok(req.Command, "Lấy chi tiết bệnh thành công.", ProtocolHelper.SerializeData(detail));
         });
 
+        // [VANDAP - TRA CUU] Nhận lệnh GET_MEDICINE -> lấy chi tiết 1 thuốc tham khảo (hoạt chất, liều dùng, dị ứng).
         router.Register(LookupCommands.GetMedicine, async (_, req, ct) =>
         {
             GetMedicineRequestPayload? dto = null;

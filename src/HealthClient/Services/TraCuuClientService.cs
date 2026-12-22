@@ -565,10 +565,7 @@ internal sealed class TraCuuClientService
         return false;
     }
 
-    // [VANDAP - TRA CUU] Phía Client: tìm kiếm đa triệu chứng & bộ lọc
-    // Luồng: (1) Gom từ khóa, thẻ triệu chứng và 5 bộ lọc trên giao diện -> hủy lệnh cũ nếu bấm liên tiếp.
-    //        (2) Ưu tiên gửi gói JSON qua TCP/TLS (SEARCH_SYMPTOMS) lên Server lấy kết quả mới nhất (async không đơ UI).
-    //        (3) Chỉ khi mất mạng/chỉ lọc nhóm cục bộ mới lùi về tìm trên bộ đệm _tcCache/_benhCache.
+    // [VANDAP - TRA CUU] Tìm kiếm đa triệu chứng & bộ lọc (chạy bất đồng bộ async/await để không đơ giao diện).
     public async Task<KetQuaTraCuuTongHop> TimKiemAsync(
         string? tuKhoa,
         IReadOnlyCollection<int> trieuChungIds,
@@ -587,6 +584,7 @@ internal sealed class TraCuuClientService
         bool coTrieuChungBoSung = chonIdsList.Any(id => id >= FallbackSymptomIdOffset);
         bool nhomChiBoSung = !string.IsNullOrWhiteSpace(maNhomLoc) && _nhomBoSungChiCucBo.Contains(maNhomLoc);
 
+        // Ưu tiên gửi yêu cầu qua TCP/TLS lên Server để lấy kết quả tìm kiếm mới nhất.
         KetQuaTraCuuTongHop? serverResult = null;
         if (ChoPhepKetNoiServer && !coTrieuChungBoSung && !nhomChiBoSung)
         {
@@ -600,6 +598,7 @@ internal sealed class TraCuuClientService
             }
         }
 
+        // Mất mạng hoặc chỉ lọc nhóm bổ sung: lùi về tìm trên bộ đệm đã tải sẵn.
         string[] tokens = TachTuKhoaTraCuu(rawKeyword);
         var chonIds = new HashSet<int>(chonIdsList.Select(NormalizeFallbackSymptomId));
 
@@ -868,10 +867,7 @@ internal sealed class TraCuuClientService
         return new KetQuaTraCuuTongHop(ketQua, thuocKhopTuKhoa, ghiChuDongNghia, goiYPheu, mucNguyCaoNhat, serverOk, serverNote, soBenhAnDoLocDuVua);
     }
 
-    // [VANDAP - TRA CUU] Xem chi tiết bệnh (Lazy-load để tối ưu băng thông)
-    // Luồng: Chỉ khi người dùng bấm chọn 1 bệnh cụ thể mới gọi GET_DETAIL lên Server tải mô tả, cảnh báo,
-    //        thuốc liên quan (để đối chiếu dị ứng với Hồ sơ sức khỏe) và bác sĩ đúng chuyên khoa gợi ý.
-    // Hỏi vặn: "Sao không tải hết ngay lúc tìm?" -> Để gói tin danh sách ban đầu gọn nhẹ, phản hồi nhanh.
+    // [VANDAP - TRA CUU] Chỉ khi bấm vào 1 bệnh mới gọi GET_DETAIL (giữ gói tin tra cứu ban đầu nhẹ, phản hồi nhanh).
     public async Task<(BenhLyItem? Benh, List<ThuocThamKhaoItem> ThuocLienQuan, List<BacSiGoiYItem> BacSiLienQuan, bool TuServer)> LayChiTietBenhAsync(
         int diseaseId, CancellationToken ct = default)
     {
@@ -1113,8 +1109,7 @@ internal sealed class TraCuuClientService
         };
     }
 
-    // [VANDAP - CHAT] Bước 0: Gửi phiếu khảo sát nhanh 6 phần (A-F) lên Server lưu trước khi nhắn tin
-    // Luồng: Gửi SURVEY_SUBMIT qua TCP/TLS -> Server kiểm đủ 6 trường bắt buộc và lưu DB -> trả SurveyId để đính kèm lúc chat.
+    // [VANDAP - CHAT] Gửi phiếu khảo sát nhanh 6 phần lên Server lưu DB (SURVEY_SUBMIT) để đính kèm khi chat.
     public async Task<string> GuiPhieuKhaoSatAsync(PhieuKhaoSatNhanh phieu, CancellationToken ct = default)
     {
         if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
@@ -1191,9 +1186,7 @@ internal sealed class TraCuuClientService
         }
     }
 
-    // [VANDAP - CHAT] Phía Bệnh nhân: gửi tin nhắn tư vấn qua TCP/TLS (CHAT_SEND)
-    // Luồng: Đóng gói DoctorId, ChuyenKhoa, NoiDung và mã SurveyId (nếu tick đính kèm) -> gửi lên Server.
-    //        Nếu bác sĩ đang Bận, Server trả Conflict (409) nhắc chọn bác sĩ tư vấn chung đang Rảnh hoặc nhắn lại sau.
+    // [VANDAP - CHAT] Bệnh nhân gửi tin nhắn tư vấn qua TCP/TLS (CHAT_SEND, kèm SurveyId nếu chọn).
     public async Task<(bool ThanhCong, ErrorCode Status, string ThongBao, ChatSendResponsePayload? Data)> GuiTinBacSiAsync(
         int doctorId,
         string chuyenKhoa,
@@ -1240,9 +1233,7 @@ internal sealed class TraCuuClientService
         }
     }
 
-    // [VANDAP - 115] Phía Bệnh nhân: phát tín hiệu báo động Khẩn cấp 115 (EMERGENCY_ALERT)
-    // Luồng: Gửi triệu chứng + mức nguy hiểm từ HopThoaiCanhBaoYTe qua TCP/TLS lên Server ->
-    //        Server chống spam 60 giây/người, lưu DB/AuditLog rồi đẩy ưu tiên (không bỏ sót) tới Trạm trực SystemAdmin.
+    // [VANDAP - 115] Bệnh nhân phát tín hiệu báo động Khẩn cấp 115 (EMERGENCY_ALERT) về Trạm trực Quản trị.
     public async Task<(bool ThanhCong, ErrorCode Status, string ThongBao, EmergencyPushPayload? Data)> GuiCanhBaoKhanCapAsync(
         string trieuChung, int muc, CancellationToken ct = default)
     {

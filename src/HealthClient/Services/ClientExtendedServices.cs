@@ -1665,8 +1665,7 @@ public sealed class SessionClientService
         return os.Trim();
     }
 
-    // [VANDAP - PHIEN] Xem danh sách thiết bị đang trực tuyến (LIST_SESSIONS)
-    // Luồng: Gửi LIST_SESSIONS qua TCP/TLS -> User thường chỉ xem được các máy của mình; SystemAdmin xem được mọi tài khoản.
+    // [VANDAP - PHIEN] Hỏi Server danh sách thiết bị đang online (LIST_SESSIONS: User xem máy mình, Admin xem mọi máy).
     public async Task<(bool TuServer, string ThongBao, List<SessionInfoPayload> DanhSach)> LayDanhSachPhienAsync(
         int? targetUserId = null, bool cheDoCapture = false, int toiDaThietBi = 5, CancellationToken ct = default)
     {
@@ -1733,8 +1732,7 @@ public sealed class SessionClientService
         return targetUserId.HasValue ? list : list.Take(Math.Clamp(toiDaThietBi, 1, 5)).ToList();
     }
 
-    // [VANDAP - PHIEN] Ép đăng xuất 1 thiết bị từ xa (FORCE_LOGOUT)
-    // Luồng: Gửi SessionId mục tiêu lên Server -> Server kiểm quyền, đẩy FORCED_LOGOUT_NOTICE cho máy đó rồi đóng socket ngay.
+    // [VANDAP - PHIEN] Yêu cầu Server ép đăng xuất và ngắt kết nối socket của 1 thiết bị từ xa (FORCE_LOGOUT).
     public async Task<(bool ThanhCong, string ThongBao)> DangXuatPhienAsync(
         string sessionId, string? lyDo = null, bool cheDoCapture = false, bool laThaoTacAdmin = false, CancellationToken ct = default)
     {
@@ -1796,8 +1794,7 @@ public sealed class SessionClientService
         }
     }
 
-    // [VANDAP - PHIEN] Đăng xuất toàn bộ các thiết bị khác (FORCE_LOGOUT_OTHERS)
-    // Luồng: Thu hồi mọi phiên khác của cùng tài khoản đang online, giữ lại đúng kết nối hiện tại đang bấm.
+    // [VANDAP - PHIEN] Đăng xuất đồng loạt mọi thiết bị khác, giữ lại đúng phiên hiện tại đang dùng (FORCE_LOGOUT_OTHERS).
     public async Task<(bool ThanhCong, string ThongBao)> DangXuatTatCaPhienKhacAsync(
         bool cheDoCapture = false, CancellationToken ct = default)
     {
@@ -2438,9 +2435,7 @@ public sealed class SupportAdminClientService
         _khoBaoLoi = khoBaoLoi;
     }
 
-    // [VANDAP - BROADCAST] Phía Bác sĩ / Admin: gửi Thông báo toàn hệ thống (BROADCAST_SEND)
-    // Luồng: Gửi loại thông báo, tiêu đề, nội dung lên Server -> Server kiểm quyền ("BaoTri" chỉ SystemAdmin),
-    //        lưu DB trước khi phát đồng loạt realtime tới mọi máy online (và gửi bù cho máy offline lúc đăng nhập lại).
+    // [VANDAP - BROADCAST] Bác sĩ/Admin gửi bản tin Thông báo toàn hệ thống qua TCP/TLS (BROADCAST_SEND).
     public async Task<(bool ThanhCong, string ThongBao, BroadcastItemDto? TinMoi)> GuiThongBaoHeThongAsync(
         string loai, string tieuDe, string noiDung, bool uuTienCao, bool cheDoCapture = false, CancellationToken ct = default)
     {
@@ -2475,12 +2470,7 @@ public sealed class SupportAdminClientService
         return (false, res.ThongBao, null);
     }
 
-    // [VANDAP - BAO LOI] Tải tệp đính kèm chia mảnh phía Client (Chunked Upload)
-    // Vì sao phải chia mảnh: Giao thức TCP giới hạn 1 gói tối đa 64 KiB, nên tệp ảnh/PDF (tối đa 5 MB) không thể gửi 1 lần.
-    // Luồng 3 bước:
-    //   1. UPLOAD_BEGIN: Kiểm đuôi (.png/.jpg/.jpeg/.pdf) & <= 5 MB -> xin Server mở phiên tạm (tối đa 3 phiên song song/user).
-    //   2. UPLOAD_CHUNK: Cắt tệp thành từng mảnh <= 32 KiB dữ liệu gốc, mã hóa Base64 gửi tuần tự & cập nhật % tiến độ.
-    //   3. UPLOAD_END:   Báo Server kiểm đủ số mảnh/tổng byte, ghép tệp vào Uploads/Reports và tạo ticket báo lỗi.
+    // [VANDAP - BAO LOI] Tải tệp đính kèm chia mảnh (Chunked Upload — do giới hạn gói TCP tối đa 64 KiB).
     public async Task<KetQuaGuiBaoLoi> GuiBaoLoiKemTepAsync(
         string nguoiGui,
         string phanLoai,
@@ -2504,6 +2494,7 @@ public sealed class SupportAdminClientService
             if (ext is not (".png" or ".jpg" or ".jpeg" or ".pdf"))
                 return new KetQuaGuiBaoLoi(false, "Chỉ hỗ trợ đính kèm ảnh PNG/JPG hoặc tài liệu PDF.", false);
 
+            // Kiểm định dạng hợp lệ và dung lượng <= 5 MB trước khi đọc tệp.
             if (info.Length > MaxAttachmentBytes)
                 return new KetQuaGuiBaoLoi(false, "Dung lượng tệp vượt quá giới hạn tối đa 5 MB.", false);
 
@@ -2529,6 +2520,7 @@ public sealed class SupportAdminClientService
                 ? 0
                 : (int)Math.Ceiling(bytes.Length / (double)RawChunkSizeBytes);
 
+            // Bước 1: Gửi UPLOAD_BEGIN xin Server mở phiên tạm và kiểm giới hạn tối đa 3 phiên/user.
             var beginResp = await TcpClientHelper.Shared.SendAsync(
                 "UPLOAD_BEGIN",
                 ProtocolHelper.SerializeData(new
@@ -2553,6 +2545,7 @@ public sealed class SupportAdminClientService
             if (beginResp.Status != ErrorCode.Success)
                 return new KetQuaGuiBaoLoi(false, beginResp.Message, true);
 
+            // Bước 2: Cắt tệp thành từng mảnh <= 32 KiB dữ liệu gốc, mã hóa Base64 gửi tuần tự (UPLOAD_CHUNK).
             for (int i = 0; i < tongKhoi; i++)
             {
                 int offset = i * RawChunkSizeBytes;
@@ -2576,6 +2569,7 @@ public sealed class SupportAdminClientService
                 onProgress?.Invoke((int)Math.Round(((i + 1) * 90.0) / Math.Max(1, tongKhoi)));
             }
 
+            // Bước 3: Gửi UPLOAD_END báo Server kiểm đủ mảnh, ghép tệp và lưu phiếu hỗ trợ.
             var endResp = await TcpClientHelper.Shared.SendAsync(
                 "UPLOAD_END",
                 ProtocolHelper.SerializeData(new { FileId = fileId }),
@@ -2673,9 +2667,7 @@ public sealed class SupportAdminClientService
 
     // ==================== DONG BO REALTIME CLIENT <-> SERVER (GĐ 2–3) ====================
 
-    // [VANDAP - CHAT] Phía Bác sĩ: gửi phản hồi trực tiếp cho 1 bệnh nhân (CHAT_REPLY)
-    // Luồng: Gửi TargetUserId, DoctorId và NoiDung lên Server -> Server kiểm quyền đúng chuyên khoa phụ trách,
-    //        lưu DB rồi đẩy realtime về đúng bệnh nhân đang chọn (hoặc giữ lại gửi bù nếu bệnh nhân offline).
+    // [VANDAP - CHAT] Bác sĩ gửi phản hồi trực tiếp cho đúng bệnh nhân đang chọn (CHAT_REPLY).
     public async Task<(bool ThanhCong, ErrorCode Status, string ThongBao, long TinNhanId)> GuiTraLoiTuVanAsync(
         int targetUserId, string targetUsername, int doctorId, string noiDung, string? tenBacSiHienThi = null, CancellationToken ct = default)
     {
@@ -2719,8 +2711,7 @@ public sealed class SupportAdminClientService
         }
     }
 
-    // [VANDAP - CHAT] Đồng bộ lịch sử & tin chờ khi mở hộp thư hoặc đăng nhập lại (CHAT_SYNC)
-    // Luồng: Kéo toàn bộ hội thoại theo quyền (User xem của mình; Bác sĩ chuyên khoa chỉ xem đúng chuyên khoa của mình).
+    // [VANDAP - CHAT] Đồng bộ lịch sử hội thoại và tin chờ từ Server (CHAT_SYNC) khi mở hộp thư hoặc đăng nhập lại.
     public async Task DongBoChatTuServerAsync(KhoChatBacSi khoChat, CancellationToken ct = default)
     {
         if (HealthClient.UIToiGian.ThanhThongBaoHeThong.CheDoDuLieuMauDemo) return;

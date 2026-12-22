@@ -119,11 +119,7 @@ internal static class RealtimePushRoutes
         }
     }
 
-    // [VANDAP - 115] Luồng xử lý Khẩn cấp 115 phía Server (EmergencyAlertAsync)
-    // Luồng 3 bước:
-    //   1. Chống spam: giới hạn tối đa 1 tín hiệu / 60 giây cho mỗi tài khoản.
-    //   2. Lưu vết bảo mật: ghi chi tiết ca cảnh báo xuống SQL và lưu AuditLog.
-    //   3. Đẩy ưu tiên cao nhất: gửi EMERGENCY_PUSH bằng hàng đợi Wait (allowDropOldest = false, tuyệt đối không bỏ sót) tới SystemAdmin.
+    // [VANDAP - 115] Nhận tín hiệu Khẩn cấp 115 từ bệnh nhân (EMERGENCY_ALERT).
     private static async Task<BaseResponse> EmergencyAlertAsync(
         ClientSession session,
         BaseRequest request,
@@ -141,6 +137,7 @@ internal static class RealtimePushRoutes
         if (payload is null || string.IsNullOrWhiteSpace(payload.TrieuChung) || payload.Muc < 1)
             return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Dữ liệu cảnh báo 115 không hợp lệ.");
 
+        // Bước 1: Chống spam — giới hạn tối đa 1 lần / 60 giây cho mỗi người dùng.
         if (!repository.TryCheckEmergencyRateLimit(userId, out int retrySeconds))
         {
             return RequestRouter.Reply(
@@ -149,6 +146,7 @@ internal static class RealtimePushRoutes
                 $"Bạn vừa gửi tín hiệu 115. Vui lòng đợi {retrySeconds} giây trước khi gửi lại.");
         }
 
+        // Bước 2: Lưu chi tiết ca cảnh báo khẩn cấp xuống DB và ghi AuditLog.
         string? clientIp = session.DiaChiClient?.ToString();
         var pushPayload = await repository
             .RecordEmergencyAlertAsync(userId, payload.TrieuChung.Trim(), payload.Muc, clientIp, ct)
@@ -161,7 +159,7 @@ internal static class RealtimePushRoutes
             ProtocolHelper.SerializeData(pushPayload),
             requestId: string.Empty);
 
-        // Tuyệt đối KHÔNG dùng DropOldest cho EMERGENCY_PUSH; chỉ đẩy tới SystemAdmin
+        // Bước 3: Đẩy EMERGENCY_PUSH qua hàng đợi ưu tiên Wait (allowDropOldest: false, tuyệt đối không bỏ sót) tới SystemAdmin.
         await tcpServer
             .DayTinTheoVaiTroAsync(ProtocolHelper.SerializeData(pushFrame), allowDropOldest: false, ct, "SystemAdmin")
             .ConfigureAwait(false);
@@ -329,11 +327,11 @@ internal static class RealtimePushRoutes
         if (payload is null || string.IsNullOrWhiteSpace(payload.TieuDe) || string.IsNullOrWhiteSpace(payload.NoiDung))
             return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Tiêu đề và nội dung thông báo không được để trống.");
 
-        // [VANDAP - BROADCAST] Bước 1–2: Phân quyền ("BaoTri" chỉ SystemAdmin) & lưu DB trước khi phát
-        // Luồng: Ghi bản tin xuống SQL trước khi đẩy qua mạng để người dùng offline đăng nhập lại vẫn nhận bù đầy đủ.
+        // [VANDAP - BROADCAST] Bước 1: Phân quyền gửi (chỉ SystemAdmin mới được phát loại Bảo trì "BaoTri").
         if (isContentAdmin && string.Equals(payload.Loai?.Trim(), "BaoTri", StringComparison.OrdinalIgnoreCase))
             return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Chỉ Quản trị hệ thống mới được phát thông báo bảo trì.");
 
+        // Bước 2: Lưu bản tin vào DB trước khi phát để người dùng offline vẫn nhận bù khi đăng nhập lại.
         var item = await repository.SaveBroadcastAsync(userId, payload, ct).ConfigureAwait(false);
 
         var pushFrame = RequestRouter.Reply(
@@ -345,8 +343,7 @@ internal static class RealtimePushRoutes
 
         string pushJson = ProtocolHelper.SerializeData(pushFrame);
         var onlineUserIds = tcpServer.LayDanhSachUserDangOnline();
-        // [VANDAP - BROADCAST] Bước 3–4: Phát đồng loạt tới user online (hàng đợi DropOldest 200 tin) & đánh dấu đã nhận
-        // Hỏi vặn: "Sao Broadcast cho DropOldest còn Chat/115 thì không?" -> Để giữ nhịp truyền, tránh tin thông báo đẩy nghẽn Chat/115; user mất tin sẽ nhận bù khi đăng nhập lại.
+        // [VANDAP - BROADCAST] Bước 3–4: Phát đồng loạt qua hàng đợi DropOldest (trần 200 tin, tránh nghẽn Chat/115); offline nhận bù lúc đăng nhập lại.
         foreach (int onlineUid in onlineUserIds)
         {
             int pushed = await tcpServer.DayTinChoUserAsync(onlineUid, pushJson, allowDropOldest: true, ct).ConfigureAwait(false);
@@ -602,8 +599,7 @@ internal static class RealtimePushRoutes
             ProtocolHelper.SerializeData(faqs));
     }
 
-    // [VANDAP - BAO LOI] Bước 1/3 chia mảnh phía Server (UploadBeginAsync)
-    // Kiểm tra đuôi tệp (.png/.jpg/.jpeg/.pdf), dung lượng <= 5 MB và giới hạn tối đa 3 phiên upload song song/người trước khi cấp phiên tạm.
+    // [VANDAP - BAO LOI] Bước 1/3 (UPLOAD_BEGIN): kiểm định dạng (.png/.jpg/.jpeg/.pdf), <= 5 MB và tối đa 3 phiên song song/user.
     private static Task<BaseResponse> UploadBeginAsync(ClientSession session, BaseRequest request)
     {
         if (session.UserId is not int userId)
@@ -662,8 +658,7 @@ internal static class RealtimePushRoutes
         return Task.FromResult(RequestRouter.Reply(request.Command, ErrorCode.Success, "Sẵn sàng nhận khối tệp."));
     }
 
-    // [VANDAP - BAO LOI] Bước 2/3 chia mảnh phía Server (UploadChunkAsync)
-    // Giải mã từng mảnh Base64 (tối đa 32 KiB dữ liệu gốc/mảnh) và lưu tạm vào đúng chỉ số ChunkIndex (để tránh vượt trần gói TCP 64 KiB).
+    // [VANDAP - BAO LOI] Bước 2/3 (UPLOAD_CHUNK): giải mã mảnh Base64 (<= 32 KiB dữ liệu gốc) lưu tạm theo ChiSo.
     private static Task<BaseResponse> UploadChunkAsync(ClientSession session, BaseRequest request)
     {
         if (session.UserId is not int userId)
@@ -700,6 +695,7 @@ internal static class RealtimePushRoutes
         return Task.FromResult(RequestRouter.Reply(request.Command, ErrorCode.Success, $"Đã nhận khối {payload.ChiSo + 1}/{state.SoKhoi}."));
     }
 
+    // [VANDAP - BAO LOI] Bước 3/3 (UPLOAD_END): kiểm đủ mảnh/byte, ghép tệp vào Uploads/Reports và tạo ticket.
     private static async Task<BaseResponse> UploadEndAsync(
         ClientSession session,
         BaseRequest request,
@@ -718,11 +714,10 @@ internal static class RealtimePushRoutes
             return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "FileId không hợp lệ.");
 
         string fileId = payload.FileId.Trim();
-        // [VANDAP - BAO LOI] Bước 3/3 hoàn tất phía Server (UploadEndAsync)
-        // Dùng ActiveUploads.TryRemove nguyên tử để chặn trường hợp bấm đúp gửi 2 lần tạo 2 phiếu trùng, kiểm đủ mảnh & byte rồi ghép tệp lưu Uploads/Reports.
         if (!ActiveUploads.TryGetValue(fileId, out var state) || state.UserId != userId)
             return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy phiên tải tệp.");
 
+        // Gỡ phiên bằng TryRemove nguyên tử để chặn bấm gửi trùng 2 lần tạo 2 phiếu.
         if (!ActiveUploads.TryRemove(new KeyValuePair<string, UploadState>(fileId, state)))
             return RequestRouter.Reply(request.Command, ErrorCode.NotFound, "Không tìm thấy phiên tải tệp.");
 

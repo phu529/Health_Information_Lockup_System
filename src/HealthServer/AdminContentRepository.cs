@@ -987,18 +987,14 @@ internal sealed class AdminContentRepository
         return ProtocolHelper.SerializeData(new { });
     }
 
-    // [VANDAP - TRA CUU] Lõi xử lý Tra cứu phía Server (SearchSymptomsAsync)
-    // Luồng 4 bước:
-    //   Bước 1 (Chuẩn hóa & Đồng nghĩa): Tách chuỗi theo dấu phẩy/khoảng trắng, bỏ dấu tiếng Việt, đối chiếu bảng dbo.TuDongNghia.
-    //   Bước 2 (Lọc bộ lọc): Chỉ xét bệnh đã xuất bản (IsPublished=1), lọc theo nhóm bệnh, thuốc không kê đơn, bác sĩ rảnh, cảnh báo 115.
-    //   Bước 3 (Chấm điểm & Xếp hạng): Tính tỷ lệ khớp x/y để gắn nhãn Đủ / Vừa / Ít; xếp từ cao xuống thấp, lấy tối đa 30 bệnh + 10 thuốc.
-    //   Bước 4 (Gợi ý phễu & 115): Nếu chưa có bệnh mức Đủ (<3 triệu chứng), gợi ý thêm tối đa 4 triệu chứng hay đi kèm; tính mức nguy hiểm 1/2.
+    // [VANDAP - TRA CUU] Lõi xử lý tra cứu triệu chứng phía Server (tách từ khóa, đồng nghĩa, chấm điểm & gợi ý).
     public async Task<SearchResponsePayload> SearchSymptomsAsync(SearchRequestPayload req, CancellationToken ct = default)
     {
         await using var conn = _database.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
         await EnsureDefaultSynonymsSeededAsync(conn, ct).ConfigureAwait(false);
 
+        // Bước 1a: Nạp bảng từ đồng nghĩa và danh sách triệu chứng từ SQL Server.
         var allSynonyms = await LoadAllSynonymsAsync(conn, ct).ConfigureAwait(false);
         var synByTerm = BuildSymptomSynonymLookup(allSynonyms);
         var symptomList = await LoadSymptomsListAsync(conn, synByTerm, ct).ConfigureAwait(false);
@@ -1008,6 +1004,7 @@ internal sealed class AdminContentRepository
         var medicinesById = (await LoadAllMedicinesAsync(conn, ct).ConfigureAwait(false)).ToDictionary(m => m.Id);
         var doctors = await LoadActiveDoctorsAsync(conn, ct).ConfigureAwait(false);
 
+        // Bước 1b: Tách từ khóa người dùng nhập theo dấu phẩy/khoảng trắng để xử lý từng triệu chứng.
         string keyword = (req.Keyword ?? string.Empty).Trim();
         string[] tokens = SplitSearchTokens(keyword);
         var selectedSymptomIds = new HashSet<int>(req.SymptomIds ?? Array.Empty<int>());
@@ -1017,6 +1014,7 @@ internal sealed class AdminContentRepository
 
         foreach (string rawTok in tokens)
         {
+            // Bỏ dấu tiếng Việt và mở rộng sang từ đồng nghĩa chuẩn trong dbo.TuDongNghia.
             string normTok = TextNormalizer.RemoveDiacritics(rawTok).Trim();
             if (string.IsNullOrWhiteSpace(normTok)) continue;
 
@@ -1070,6 +1068,7 @@ internal sealed class AdminContentRepository
             expandedTermsPerToken.Add((rawTok, normTerms, tokenSymIds));
         }
 
+        // Tạo dòng ghi chú gom từ đồng nghĩa trả về Client (nếu có quy đổi từ đồng nghĩa).
         string? ghiChuDongNghia = synonymNotes.Count > 0
             ? (tokens.Length > 1
                 ? $"Đã tách {tokens.Length} từ khóa; gom đồng nghĩa {string.Join(", ", synonymNotes)}."
@@ -1088,6 +1087,7 @@ internal sealed class AdminContentRepository
             .Take(10)
             .ToArray();
 
+        // Bước 2: Truy vấn các bệnh đã xuất bản (IsPublished = 1) và lọc theo nhóm, thuốc OTC, bác sĩ rảnh, 115.
         var results = new List<(SearchDiseaseItemDto Item, int MatchedTokenCount)>();
         using (var cmd = conn.CreateCommand())
         {
@@ -1197,6 +1197,7 @@ internal sealed class AdminContentRepository
                 if (selectedSymptomIds.Count > 0 && x == 0 && expandedTermsPerToken.Count == 0)
                     continue;
 
+                // Bước 3a: Chấm tỷ lệ khớp x/y để gắn nhãn Đủ / Vừa / Ít và lấy mức nguy hiểm cao nhất.
                 double tyLe = selectedSymptomIds.Count > 0 ? (double)x / y : (matchKeyword ? 1.0 : 0.0);
                 int nhomMuc = tyLe >= 1.0 ? 3 : (tyLe >= 0.5 ? 2 : 1);
                 if (req.OnlySufficientOrMedium && nhomMuc < 2) continue;
@@ -1224,10 +1225,12 @@ internal sealed class AdminContentRepository
             _ => results.OrderByDescending(x => x.MatchedTokenCount).ThenByDescending(x => x.Item.TyLe).ThenByDescending(x => x.Item.SoKhop).ThenByDescending(x => x.Item.DiemPhoBien)
         };
 
+        // Bước 3b: Sắp xếp độ khớp từ cao xuống thấp và lấy tối đa 30 bệnh nổi bật nhất.
         var finalList = ordered.Select(x => x.Item).Take(30).ToArray();
         int highestRisk = finalList.Length > 0 ? finalList.Max(x => x.MucNguyHiemMax) : 0;
         int duVuaCount = finalList.Count(x => x.NhomMuc >= 2);
 
+        // Bước 4: Nếu chọn < 3 triệu chứng và chưa có bệnh mức Đủ, gợi ý tối đa 4 triệu chứng hay đi kèm.
         SymptomDto[] goiYPheu = Array.Empty<SymptomDto>();
         if (finalList.Length > 0 && selectedSymptomIds.Count < 3 && !finalList.Any(item => item.NhomMuc >= 3))
         {
@@ -1253,8 +1256,7 @@ internal sealed class AdminContentRepository
             doctors.FirstOrDefault(d => d.DangRanh) ?? doctors.FirstOrDefault());
     }
 
-    // [VANDAP - TRA CUU] Lõi lấy chi tiết 1 bệnh (GetDiseaseDetailAsync)
-    // Luồng: Truy vấn chi tiết bệnh (tổng quan, cảnh báo, nguồn) kèm danh sách triệu chứng, thuốc liên quan và bác sĩ đúng chuyên khoa gợi ý.
+    // [VANDAP - TRA CUU] Truy vấn SQL lấy chi tiết 1 bệnh kèm thuốc liên quan và bác sĩ gợi ý khi user bấm xem.
     public async Task<GetDetailResponsePayload?> GetDiseaseDetailAsync(int diseaseId, CancellationToken ct = default)
     {
         if (diseaseId <= 0) return null;
