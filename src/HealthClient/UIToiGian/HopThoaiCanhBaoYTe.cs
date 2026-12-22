@@ -673,6 +673,7 @@ namespace HealthClient.UIToiGian
             }
         }
 
+        // Khẩn cấp 115: mở hộp thoại cảnh báo đỏ Mức 1/2 kèm hướng dẫn sơ cứu tại chỗ và thẻ QR y tế 4 mục.
         public static void Hien(
             IWin32Window? owner,
             int mucNguyHiem,
@@ -696,6 +697,7 @@ namespace HealthClient.UIToiGian
             "• Nếu đang ở một mình: Bấm gọi ngay 115 bật loa ngoài (nói rõ địa chỉ, triệu chứng). Nếu còn sức hãy mở sẵn chốt cửa chính để đội cứu hộ vào được; ngồi hoặc nằm nghiêng an toàn, bật sẵn Thẻ QR bên dưới và tuyệt đối không tự lái xe.\n" +
             "• Nếu có người bên cạnh: Nhờ người thân gọi ngay 115 ngay lập tức, đỡ người bệnh nằm nghiêng an toàn (nếu lơ mơ/buồn nôn), nới lỏng cổ áo, giữ ấm, không tự ý cho ăn uống/dùng thuốc và đưa Thẻ QR y tế khi đội cấp cứu tới.";
 
+        // Khẩn cấp 115: mở chế độ báo động khẩn cấp 115 + thẻ QR y tế để bệnh nhân phát tín hiệu về Trạm trực Admin.
         public static void HienKhanCap115(
             IWin32Window? owner,
             HoSoSucKhoeTomTat hoSo,

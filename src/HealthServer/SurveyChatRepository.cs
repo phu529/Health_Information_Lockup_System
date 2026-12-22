@@ -201,7 +201,7 @@ internal sealed class SurveyChatRepository
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadQuickSurveyDto(reader) : null;
     }
 
-    // [VANDAP - CHAT] Lưu tin nhắn bệnh nhân vào bảng dbo.TinNhan (kèm SurveyId phiếu khảo sát nếu chọn).
+    // Chat tư vấn: lưu tin nhắn bệnh nhân vào bảng dbo.TinNhan (kèm SurveyId phiếu khảo sát nếu chọn).
     public async Task<(ChatSendResponsePayload? Response, ChatRecvPayload? PushPayload, int? TargetUserId, string? ErrorMessage)> SaveChatMessageAsync(
         int senderUserId, string senderRole, ChatSendPayload payload, CancellationToken ct = default)
     {
@@ -475,7 +475,7 @@ internal sealed class SurveyChatRepository
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    // [VANDAP - CHAT] Kiểm quyền đúng chuyên khoa phụ trách và lưu phản hồi của bác sĩ vào dbo.TinNhan.
+    // Chat tư vấn: kiểm quyền đúng chuyên khoa phụ trách và lưu phản hồi của bác sĩ vào dbo.TinNhan.
     public async Task<(ChatRecvPayload? PushPayload, int TargetUserId, string? ErrorMessage)> SaveDoctorReplyAsync(
         int staffUserId,
         string? staffRole,
@@ -854,7 +854,7 @@ internal sealed class SurveyChatRepository
         return changedIds;
     }
 
-    // [VANDAP - CHAT] Cập nhật trạng thái "Sẵn sàng" / "Bận" xuống bảng dbo.BacSi làm nguồn chuẩn.
+    // Chat tư vấn: cập nhật trạng thái "Sẵn sàng" / "Bận" xuống bảng dbo.BacSi làm nguồn chuẩn.
     public async Task<(bool Ok, ErrorCode Status, string Message, int DoctorId, bool DangRanh)> UpdateDoctorStatusAsync(
         int actorUserId,
         int requestedDoctorId,

@@ -162,6 +162,7 @@ namespace HealthClient.UIToiGian
             _btnGui.Enabled = false;
             try
             {
+                // Thông báo hệ thống: Bác sĩ/Admin soạn loại, tiêu đề, nội dung và phát Broadcast toàn hệ thống.
                 var (ok, msg, dto) = await _shell.SupportAdminService.GuiThongBaoHeThongAsync(
                     _loaiDangChon, td, nd, true, _shell.CheDoCapture);
                 if (IsDisposed) return;

@@ -1300,6 +1300,7 @@ namespace HealthClient.UIToiGian
         private async Task TaiDanhSachPhienAsync()
         {
             int toiDa = _shell.CoQuyenQuanTri ? 2 : 5;
+            // Quản lý phiên: nạp song song danh sách thiết bị đang online (tối đa 5 User / 2 Admin) và lịch sử phiên.
             var tPhien = _shell.SessionService.LayDanhSachPhienAsync(null, _shell.CheDoCapture, toiDa);
             var tLs = _shell.SessionService.LayLichSuPhienAsync(_shell.CheDoCapture, toiDa);
             await Task.WhenAll(tPhien, tLs);

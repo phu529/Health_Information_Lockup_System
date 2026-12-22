@@ -965,14 +965,17 @@ namespace HealthClient.UIToiGian
             return tcs.Task;
         }
 
+        // Tra cứu: bấm tìm kiếm bất đồng bộ (async/await) -> gọi Server và đổ kết quả + banner 115 lên màn hình.
         private async Task ThucHienTimKiemVaHienMan7Async()
         {
+            // Hủy yêu cầu tìm kiếm cũ nếu người dùng gõ hoặc bấm liên tiếp để không đè kết quả.
             int version = Interlocked.Increment(ref _searchVersion);
             CancellationTokenSource? prev = _ctsTimKiem;
             var cts = new CancellationTokenSource();
             _ctsTimKiem = cts;
             try { prev?.Cancel(); prev?.Dispose(); } catch { }
 
+            // Gửi từ khóa, thẻ triệu chứng và bộ lọc qua TraCuuClientService.
             var kq = await _shell.TraCuuService.TimKiemAsync(
                 _tuKhoaHienTai,
                 _trieuChungChon,

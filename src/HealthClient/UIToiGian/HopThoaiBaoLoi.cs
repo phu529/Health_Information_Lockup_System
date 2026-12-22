@@ -226,6 +226,7 @@ namespace HealthClient.UIToiGian
             try
             {
                 string nguoiGui = _shell.TenDangNhapHienTai ?? _shell.HoTenHienTai ?? "Người dùng";
+                // Báo lỗi chia mảnh: gọi Client gửi tệp theo từng mảnh Base64 (<= 32 KiB) và cập nhật % tiến độ lên UI.
                 var kq = await _shell.SupportAdminService.GuiBaoLoiKemTepAsync(
                     nguoiGui,
                     _phanLoai,

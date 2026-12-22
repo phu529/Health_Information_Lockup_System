@@ -1510,6 +1510,7 @@ namespace HealthClient.UIToiGian
                     bool ketNoiServer = !_shell.LaCheDoGiaoDienThuan && !_shell.CheDoCapture;
                     if (ketNoiServer)
                     {
+                        // Chat tư vấn: bác sĩ chọn khung hội thoại bệnh nhân và gửi phản hồi (CHAT_REPLY) về đúng người đó.
                         var (ok, status, msg, _) = await _shell.SupportAdminService.GuiTraLoiTuVanAsync(
                             bn.UserId, bn.TenDangNhap, bn.DoctorId, noiDung, tenBs);
                         if (IsDisposed) return;

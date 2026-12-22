@@ -7,7 +7,7 @@ internal static class SessionRoutes
 {
     public static void Register(RequestRouter router, TcpServer tcpServer)
     {
-        // [VANDAP - PHIEN] Xem danh sách thiết bị đang trực tuyến (User xem máy mình; SystemAdmin xem mọi tài khoản).
+        // Quản lý phiên: xem danh sách thiết bị đang trực tuyến (User xem máy mình; SystemAdmin xem mọi tài khoản).
         router.Register(SessionCommands.ListSessions, (session, req, _) =>
         {
             if (session.UserId is not int userId)
@@ -53,7 +53,7 @@ internal static class SessionRoutes
                 ProtocolHelper.SerializeData(items)));
         });
 
-        // [VANDAP - PHIEN] Ép đăng xuất thiết bị từ xa: đẩy FORCED_LOGOUT_NOTICE rồi đóng socket mục tiêu ngay.
+        // Quản lý phiên: ép đăng xuất thiết bị từ xa — đẩy FORCED_LOGOUT_NOTICE rồi đóng socket mục tiêu ngay.
         router.Register(SessionCommands.ForceLogout, async (session, req, _) =>
         {
             if (session.UserId is not int userId)
@@ -75,7 +75,7 @@ internal static class SessionRoutes
             return RequestRouter.Reply(req.Command, ErrorCode.Success, "Đã đăng xuất phiên được chọn.");
         });
 
-        // [VANDAP - PHIEN] Đăng xuất tất cả thiết bị khác (FORCE_LOGOUT_OTHERS), giữ lại đúng phiên đang thao tác.
+        // Quản lý phiên: đăng xuất tất cả thiết bị khác (FORCE_LOGOUT_OTHERS), giữ lại đúng phiên đang thao tác.
         router.Register(SessionCommands.ForceLogoutOthers, async (session, req, _) =>
         {
             if (session.UserId is not int userId)
@@ -88,7 +88,7 @@ internal static class SessionRoutes
             return RequestRouter.Reply(req.Command, ErrorCode.Success, $"Đã đăng xuất {others.Count} phiên khác.");
         });
 
-        // [VANDAP - PHIEN] Đăng xuất tại chỗ (LOGOUT): gỡ danh tính user khỏi phiên nhưng giữ kết nối TCP/TLS mở để đăng nhập lại nhanh.
+        // Quản lý phiên: đăng xuất tại chỗ (LOGOUT) — gỡ danh tính user khỏi phiên nhưng giữ kết nối TCP/TLS mở để đăng nhập lại nhanh.
         router.Register(SessionCommands.Logout, async (session, req, _) =>
         {
             int? oldUid = session.UserId;

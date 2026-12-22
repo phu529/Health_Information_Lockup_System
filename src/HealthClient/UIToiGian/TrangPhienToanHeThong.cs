@@ -387,6 +387,7 @@ namespace HealthClient.UIToiGian
             }
             else
             {
+                // Quản lý phiên: nạp danh sách thiết bị đang online của toàn hệ thống cho giao diện giám sát Admin.
                 var (_, _, dsServer) = await _shell.SessionService.LayDanhSachPhienAsync(0, _shell.CheDoCapture);
                 if (IsDisposed) return;
 

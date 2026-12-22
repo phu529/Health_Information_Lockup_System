@@ -11,6 +11,7 @@ namespace HealthClient.UIToiGian
     /// va Ho tro he thong (vien xanh tinh, tach biet hoan toan, tiep nhan bao loi tu Man 12).
     /// Chi danh cho SystemAdmin.
     /// </summary>
+    // Khẩn cấp 115: giao diện Trạm trực cấp cứu 115 phía Quản trị viên để tiếp nhận và xử lý ca khẩn cấp.
     internal sealed class TrangTramTruc115HoTro : UserControl, ITrang, ICoOverlay
     {
         private readonly FrmVo _shell;

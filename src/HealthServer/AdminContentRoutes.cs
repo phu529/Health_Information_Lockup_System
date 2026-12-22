@@ -87,7 +87,7 @@ internal static class AdminContentRoutes
             ExecuteWithRbacAsync(req, session, (userId, ip) =>
                 HandleGenericDeleteAsync(req, repo, tcpServer, userId, ip, ct)));
 
-        // [VANDAP - TRA CUU] Nạp sẵn danh mục chuyên khoa/triệu chứng/thuốc cho Client làm bộ đệm offline lúc mở app.
+        // Tra cứu: nạp sẵn danh mục chuyên khoa/triệu chứng/thuốc cho Client làm bộ đệm offline lúc mở app.
         router.Register(LookupCommands.CatalogGet, async (_, req, ct) =>
         {
             var payload = await repo.GetCatalogAsync(ct).ConfigureAwait(false);
@@ -114,7 +114,7 @@ internal static class AdminContentRoutes
             return Ok(req.Command, "Lấy dữ liệu mở rộng thành công.", payload);
         });
 
-        // [VANDAP - TRA CUU] Nhận lệnh SEARCH_SYMPTOMS -> gọi AdminContentRepository.SearchSymptomsAsync xử lý tìm kiếm.
+        // Tra cứu: nhận lệnh SEARCH_SYMPTOMS -> gọi AdminContentRepository.SearchSymptomsAsync xử lý tìm kiếm.
         router.Register(LookupCommands.SearchSymptoms, async (_, req, ct) =>
         {
             SearchRequestPayload? query = null;
@@ -128,7 +128,7 @@ internal static class AdminContentRoutes
             return Ok(req.Command, "Tra cứu từ máy chủ thành công.", ProtocolHelper.SerializeData(result));
         });
 
-        // [VANDAP - TRA CUU] Nhận lệnh GET_DETAIL -> gọi AdminContentRepository.GetDiseaseDetailAsync khi user bấm xem 1 bệnh.
+        // Tra cứu: nhận lệnh GET_DETAIL -> gọi AdminContentRepository.GetDiseaseDetailAsync khi user bấm xem 1 bệnh.
         router.Register(LookupCommands.GetDetail, async (_, req, ct) =>
         {
             GetDetailRequestPayload? dto = null;
@@ -145,7 +145,7 @@ internal static class AdminContentRoutes
                 : Ok(req.Command, "Lấy chi tiết bệnh thành công.", ProtocolHelper.SerializeData(detail));
         });
 
-        // [VANDAP - TRA CUU] Nhận lệnh GET_MEDICINE -> lấy chi tiết 1 thuốc tham khảo (hoạt chất, liều dùng, dị ứng).
+        // Tra cứu: nhận lệnh GET_MEDICINE -> lấy chi tiết 1 thuốc tham khảo (hoạt chất, liều dùng, dị ứng).
         router.Register(LookupCommands.GetMedicine, async (_, req, ct) =>
         {
             GetMedicineRequestPayload? dto = null;

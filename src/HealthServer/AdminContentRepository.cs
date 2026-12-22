@@ -987,7 +987,7 @@ internal sealed class AdminContentRepository
         return ProtocolHelper.SerializeData(new { });
     }
 
-    // [VANDAP - TRA CUU] Lõi xử lý tra cứu triệu chứng phía Server (tách từ khóa, đồng nghĩa, chấm điểm & gợi ý).
+    // Tra cứu: lõi xử lý tra cứu triệu chứng phía Server (tách từ khóa, đồng nghĩa, chấm điểm & gợi ý).
     public async Task<SearchResponsePayload> SearchSymptomsAsync(SearchRequestPayload req, CancellationToken ct = default)
     {
         await using var conn = _database.CreateConnection();
@@ -1256,7 +1256,7 @@ internal sealed class AdminContentRepository
             doctors.FirstOrDefault(d => d.DangRanh) ?? doctors.FirstOrDefault());
     }
 
-    // [VANDAP - TRA CUU] Truy vấn SQL lấy chi tiết 1 bệnh kèm thuốc liên quan và bác sĩ gợi ý khi user bấm xem.
+    // Tra cứu: truy vấn SQL lấy chi tiết 1 bệnh kèm thuốc liên quan và bác sĩ gợi ý khi user bấm xem.
     public async Task<GetDetailResponsePayload?> GetDiseaseDetailAsync(int diseaseId, CancellationToken ct = default)
     {
         if (diseaseId <= 0) return null;

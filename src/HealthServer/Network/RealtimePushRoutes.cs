@@ -119,7 +119,7 @@ internal static class RealtimePushRoutes
         }
     }
 
-    // [VANDAP - 115] Nhận tín hiệu Khẩn cấp 115 từ bệnh nhân (EMERGENCY_ALERT).
+    // Khẩn cấp 115: nhận tín hiệu Khẩn cấp 115 từ bệnh nhân (EMERGENCY_ALERT).
     private static async Task<BaseResponse> EmergencyAlertAsync(
         ClientSession session,
         BaseRequest request,
@@ -327,7 +327,7 @@ internal static class RealtimePushRoutes
         if (payload is null || string.IsNullOrWhiteSpace(payload.TieuDe) || string.IsNullOrWhiteSpace(payload.NoiDung))
             return RequestRouter.Reply(request.Command, ErrorCode.BadRequest, "Tiêu đề và nội dung thông báo không được để trống.");
 
-        // [VANDAP - BROADCAST] Bước 1: Phân quyền gửi (chỉ SystemAdmin mới được phát loại Bảo trì "BaoTri").
+        // Thông báo hệ thống: Bước 1 — Phân quyền gửi (chỉ SystemAdmin mới được phát loại Bảo trì "BaoTri").
         if (isContentAdmin && string.Equals(payload.Loai?.Trim(), "BaoTri", StringComparison.OrdinalIgnoreCase))
             return RequestRouter.Reply(request.Command, ErrorCode.Forbidden, "Chỉ Quản trị hệ thống mới được phát thông báo bảo trì.");
 
@@ -343,7 +343,7 @@ internal static class RealtimePushRoutes
 
         string pushJson = ProtocolHelper.SerializeData(pushFrame);
         var onlineUserIds = tcpServer.LayDanhSachUserDangOnline();
-        // [VANDAP - BROADCAST] Bước 3–4: Phát đồng loạt qua hàng đợi DropOldest (trần 200 tin, tránh nghẽn Chat/115); offline nhận bù lúc đăng nhập lại.
+        // Thông báo hệ thống: Bước 3–4 — Phát đồng loạt qua hàng đợi DropOldest (trần 200 tin, tránh nghẽn Chat/115); offline nhận bù lúc đăng nhập lại.
         foreach (int onlineUid in onlineUserIds)
         {
             int pushed = await tcpServer.DayTinChoUserAsync(onlineUid, pushJson, allowDropOldest: true, ct).ConfigureAwait(false);
@@ -599,7 +599,7 @@ internal static class RealtimePushRoutes
             ProtocolHelper.SerializeData(faqs));
     }
 
-    // [VANDAP - BAO LOI] Bước 1/3 (UPLOAD_BEGIN): kiểm định dạng (.png/.jpg/.jpeg/.pdf), <= 5 MB và tối đa 3 phiên song song/user.
+    // Báo lỗi chia mảnh: Bước 1/3 (UPLOAD_BEGIN) — kiểm định dạng (.png/.jpg/.jpeg/.pdf), <= 5 MB và tối đa 3 phiên song song/user.
     private static Task<BaseResponse> UploadBeginAsync(ClientSession session, BaseRequest request)
     {
         if (session.UserId is not int userId)
@@ -658,7 +658,7 @@ internal static class RealtimePushRoutes
         return Task.FromResult(RequestRouter.Reply(request.Command, ErrorCode.Success, "Sẵn sàng nhận khối tệp."));
     }
 
-    // [VANDAP - BAO LOI] Bước 2/3 (UPLOAD_CHUNK): giải mã mảnh Base64 (<= 32 KiB dữ liệu gốc) lưu tạm theo ChiSo.
+    // Báo lỗi chia mảnh: Bước 2/3 (UPLOAD_CHUNK) — giải mã mảnh Base64 (<= 32 KiB dữ liệu gốc) lưu tạm theo ChiSo.
     private static Task<BaseResponse> UploadChunkAsync(ClientSession session, BaseRequest request)
     {
         if (session.UserId is not int userId)
@@ -695,7 +695,7 @@ internal static class RealtimePushRoutes
         return Task.FromResult(RequestRouter.Reply(request.Command, ErrorCode.Success, $"Đã nhận khối {payload.ChiSo + 1}/{state.SoKhoi}."));
     }
 
-    // [VANDAP - BAO LOI] Bước 3/3 (UPLOAD_END): kiểm đủ mảnh/byte, ghép tệp vào Uploads/Reports và tạo ticket.
+    // Báo lỗi chia mảnh: Bước 3/3 (UPLOAD_END) — kiểm đủ mảnh/byte, ghép tệp vào Uploads/Reports và tạo ticket.
     private static async Task<BaseResponse> UploadEndAsync(
         ClientSession session,
         BaseRequest request,

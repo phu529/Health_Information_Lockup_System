@@ -565,7 +565,7 @@ internal sealed class TraCuuClientService
         return false;
     }
 
-    // [VANDAP - TRA CUU] Tìm kiếm đa triệu chứng & bộ lọc (chạy bất đồng bộ async/await để không đơ giao diện).
+    // Tra cứu: tìm kiếm đa triệu chứng & bộ lọc (chạy bất đồng bộ async/await để không đơ giao diện).
     public async Task<KetQuaTraCuuTongHop> TimKiemAsync(
         string? tuKhoa,
         IReadOnlyCollection<int> trieuChungIds,
@@ -867,7 +867,7 @@ internal sealed class TraCuuClientService
         return new KetQuaTraCuuTongHop(ketQua, thuocKhopTuKhoa, ghiChuDongNghia, goiYPheu, mucNguyCaoNhat, serverOk, serverNote, soBenhAnDoLocDuVua);
     }
 
-    // [VANDAP - TRA CUU] Chỉ khi bấm vào 1 bệnh mới gọi GET_DETAIL (giữ gói tin tra cứu ban đầu nhẹ, phản hồi nhanh).
+    // Tra cứu: chỉ khi bấm vào 1 bệnh mới gọi GET_DETAIL (giữ gói tin tra cứu ban đầu nhẹ, phản hồi nhanh).
     public async Task<(BenhLyItem? Benh, List<ThuocThamKhaoItem> ThuocLienQuan, List<BacSiGoiYItem> BacSiLienQuan, bool TuServer)> LayChiTietBenhAsync(
         int diseaseId, CancellationToken ct = default)
     {
@@ -1109,7 +1109,7 @@ internal sealed class TraCuuClientService
         };
     }
 
-    // [VANDAP - CHAT] Gửi phiếu khảo sát nhanh 6 phần lên Server lưu DB (SURVEY_SUBMIT) để đính kèm khi chat.
+    // Chat tư vấn: gửi phiếu khảo sát nhanh 6 phần lên Server lưu DB (SURVEY_SUBMIT) để đính kèm khi chat.
     public async Task<string> GuiPhieuKhaoSatAsync(PhieuKhaoSatNhanh phieu, CancellationToken ct = default)
     {
         if (!ChoPhepKetNoiServer || !TcpClientHelper.Shared.DangNoi)
@@ -1186,7 +1186,7 @@ internal sealed class TraCuuClientService
         }
     }
 
-    // [VANDAP - CHAT] Bệnh nhân gửi tin nhắn tư vấn qua TCP/TLS (CHAT_SEND, kèm SurveyId nếu chọn).
+    // Chat tư vấn: bệnh nhân gửi tin nhắn tư vấn qua TCP/TLS (CHAT_SEND, kèm SurveyId nếu chọn).
     public async Task<(bool ThanhCong, ErrorCode Status, string ThongBao, ChatSendResponsePayload? Data)> GuiTinBacSiAsync(
         int doctorId,
         string chuyenKhoa,
@@ -1233,7 +1233,7 @@ internal sealed class TraCuuClientService
         }
     }
 
-    // [VANDAP - 115] Bệnh nhân phát tín hiệu báo động Khẩn cấp 115 (EMERGENCY_ALERT) về Trạm trực Quản trị.
+    // Khẩn cấp 115: bệnh nhân phát tín hiệu báo động Khẩn cấp 115 (EMERGENCY_ALERT) về Trạm trực Quản trị.
     public async Task<(bool ThanhCong, ErrorCode Status, string ThongBao, EmergencyPushPayload? Data)> GuiCanhBaoKhanCapAsync(
         string trieuChung, int muc, CancellationToken ct = default)
     {

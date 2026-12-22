@@ -652,6 +652,7 @@ namespace HealthClient.UIToiGian
             _nutHoanTat.Enabled = false;
             try
             {
+                // Tra cứu: từ phiếu khảo sát 6 phần gọi tìm kiếm bệnh gợi ý trước khi đồng bộ phiếu lên Server.
                 var tim = await _shell.TraCuuService.TimKiemAsync(null, phieu.TrieuChungIds, null);
                 if (IsDisposed) return;
 
@@ -1426,6 +1427,7 @@ namespace HealthClient.UIToiGian
                         if (chkAttach.Checked && phieu != null && phieu.SurveyId is null)
                             await traCuuService.GuiPhieuKhaoSatAsync(phieu);
 
+                        // Chat tư vấn: bệnh nhân gửi tin nhắn (kèm mã phiếu khảo sát nếu tick đính kèm) qua TCP/TLS.
                         var (ok, statusCode, msg, data) = await traCuuService.GuiTinBacSiAsync(
                             bacSi!.Id,
                             bacSi.ChuyenKhoa,
