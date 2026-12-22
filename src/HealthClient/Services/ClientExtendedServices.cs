@@ -1674,6 +1674,7 @@ public sealed class SessionClientService
             string? payload = targetUserId.HasValue
                 ? ProtocolHelper.SerializeData(new ListSessionsRequestPayload(targetUserId.Value))
                 : null;
+            // Chuyển ListSessionsRequestPayload thành JSON (nếu Admin xem tài khoản khác) rồi gửi LIST_SESSIONS qua TCP/TLS.
             BaseResponse? resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
                 SessionCommands.ListSessions, payload, ct, TimeSpan.FromSeconds(4));
 
@@ -1748,6 +1749,7 @@ public sealed class SessionClientService
 
         try
         {
+            // Chuyển ForceLogoutPayload thành JSON rồi gửi FORCE_LOGOUT qua TcpClientHelper.Shared.SendAsync.
             var resp = await TcpClientHelper.Shared.SendAsync(
                 SessionCommands.ForceLogout,
                 ProtocolHelper.SerializeData(new ForceLogoutPayload(sessionId, lyDo)),
@@ -2371,6 +2373,7 @@ public sealed class SupportAdminClientService
         _ => false
     };
 
+    // Kết nối TCP/TLS: cầu nối lấy kết nối nền TcpClientHelper.Shared đang mở để chuyển tiếp lệnh + payload JSON lên Server.
     internal static async Task<BaseResponse?> GuiLenhNenNeuCoAsync(
         string command, string? payload, CancellationToken ct, TimeSpan timeout)
     {
@@ -2451,6 +2454,7 @@ public sealed class SupportAdminClientService
             return (true, "Đã hiển thị thông báo trên chế độ xem trước giao diện.", localDto);
         }
 
+        // Chuyển BroadcastSendPayload thành JSON rồi gửi BROADCAST_SEND qua TCP/TLS.
         var res = await GuiLenhThucThiAsync(
             LookupCommands.BroadcastSend,
             ProtocolHelper.SerializeData(new BroadcastSendPayload(loai, tieuDe.Trim(), noiDung.Trim(), uuTienCao)),
@@ -2676,6 +2680,7 @@ public sealed class SupportAdminClientService
 
         try
         {
+            // Chuyển nội dung phản hồi bác sĩ thành JSON rồi gửi CHAT_REPLY qua TcpClientHelper.Shared.SendAsync.
             var resp = await TcpClientHelper.Shared.SendAsync(
                 "CHAT_REPLY",
                 ProtocolHelper.SerializeData(new

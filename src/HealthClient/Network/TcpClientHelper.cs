@@ -255,6 +255,7 @@ public sealed class TcpClientHelper : IDisposable
 
         KetNoi ketNoi = await DamBaoDaNoiAsync(token);
 
+        // Đóng khung yêu cầu: bọc Command, mã RequestId và chuỗi JSON Payload vào đối tượng BaseRequest.
         var yeuCau = new BaseRequest
         {
             Command = command,
@@ -271,6 +272,7 @@ public sealed class TcpClientHelper : IDisposable
             await _khoaGhi.WaitAsync(token);
             try
             {
+                // Chuyển toàn bộ BaseRequest thành JSON rồi ghi kèm ký tự xuống dòng (\n) qua luồng TCP/TLS (ketNoi.Luong).
                 await LfFraming.WriteAsync(ketNoi.Luong, ProtocolHelper.SerializeData(yeuCau), token);
             }
             catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)

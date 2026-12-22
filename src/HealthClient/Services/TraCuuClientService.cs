@@ -1138,6 +1138,7 @@ internal sealed class TraCuuClientService
                 phieu.RuouBia,
                 phieu.GhiChuThem);
 
+            // Chuyển SurveySubmitPayload thành JSON rồi gửi lệnh SURVEY_SUBMIT qua GuiLenhNenNeuCoAsync -> TCP/TLS.
             var resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
                 LookupCommands.SurveySubmit,
                 ProtocolHelper.SerializeData(payload),
@@ -1204,6 +1205,7 @@ internal sealed class TraCuuClientService
         try
         {
             var payload = new ChatSendPayload(doctorId, chuyenKhoa, noiDung, dinhKemKhaoSat, surveyId);
+            // Chuyển ChatSendPayload thành JSON rồi gửi lệnh CHAT_SEND qua TcpClientHelper.Shared.SendAsync.
             var resp = await TcpClientHelper.Shared.SendAsync(
                 LookupCommands.ChatSend,
                 ProtocolHelper.SerializeData(payload),
@@ -1246,6 +1248,7 @@ internal sealed class TraCuuClientService
         try
         {
             var payload = new EmergencyAlertPayload(trieuChung, muc);
+            // Chuyển EmergencyAlertPayload thành JSON rồi gửi lệnh EMERGENCY_ALERT qua TcpClientHelper.Shared.SendAsync.
             var resp = await TcpClientHelper.Shared.SendAsync(
                 LookupCommands.EmergencyAlert,
                 ProtocolHelper.SerializeData(payload),
@@ -1356,6 +1359,7 @@ internal sealed class TraCuuClientService
         return terms;
     }
 
+    // Tra cứu: gom từ khóa, triệu chứng và bộ lọc thành JSON rồi gửi lệnh SEARCH_SYMPTOMS qua TCP/TLS.
     private async Task<KetQuaTraCuuTongHop?> ThuTimKiemQuaTcpAsync(
         string rawKeyword,
         int[] trieuChungIds,
@@ -1369,6 +1373,7 @@ internal sealed class TraCuuClientService
     {
         try
         {
+            // Gom từ khóa, danh sách triệu chứng và các cờ bộ lọc vào SearchRequestPayload.
             var req = new SearchRequestPayload(
                 string.IsNullOrWhiteSpace(rawKeyword) ? null : rawKeyword,
                 trieuChungIds,
@@ -1379,6 +1384,7 @@ internal sealed class TraCuuClientService
                 chiThuocKhongKeDon,
                 chiBacSiDangRanh);
 
+            // Chuyển SearchRequestPayload thành chuỗi JSON rồi chuyển tiếp qua GuiLenhNenNeuCoAsync -> TcpClientHelper.SendAsync.
             var resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
                 LookupCommands.SearchSymptoms,
                 ProtocolHelper.SerializeData(req),
@@ -1388,6 +1394,7 @@ internal sealed class TraCuuClientService
             if (resp is null || resp.Status != ErrorCode.Success || string.IsNullOrWhiteSpace(resp.Payload))
                 return null;
 
+            // Giải mã chuỗi JSON phản hồi từ Server thành SearchResponsePayload.
             var dto = ProtocolHelper.DeserializeData<SearchResponsePayload>(resp.Payload);
             if (dto is null) return null;
 
@@ -1444,11 +1451,13 @@ internal sealed class TraCuuClientService
         }
     }
 
+    // Tra cứu: đóng gói DiseaseId thành JSON rồi gửi lệnh GET_DETAIL qua TCP/TLS khi user bấm xem 1 bệnh.
     private async Task<(BenhLyItem? Benh, List<ThuocThamKhaoItem> ThuocLienQuan, List<BacSiGoiYItem> BacSiLienQuan, bool TuServer)?> ThuLayChiTietQuaTcpAsync(
         int diseaseId, CancellationToken ct)
     {
         try
         {
+            // Chuyển GetDetailRequestPayload thành JSON rồi gửi qua GuiLenhNenNeuCoAsync -> TcpClientHelper.SendAsync.
             var resp = await SupportAdminClientService.GuiLenhNenNeuCoAsync(
                 LookupCommands.GetDetail,
                 ProtocolHelper.SerializeData(new GetDetailRequestPayload(diseaseId)),
