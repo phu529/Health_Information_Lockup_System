@@ -892,8 +892,7 @@ internal sealed class TraCuuClientService
                     ? (bs.BenhPhuHopIds is { Length: > 0 }
                         ? bs.BenhPhuHopIds.Contains(benh.Id)
                         : LaChuyenKhoaPhuHop(bs.ChuyenKhoa, benh.ChuyenKhoa, benh.TenNhom))
-                    : ((bs.BenhPhuHopIds is { Length: > 0 } && bs.BenhPhuHopIds.Contains(benh.Id)) ||
-                       LaChuyenKhoaPhuHop(bs.ChuyenKhoa, benh.ChuyenKhoa, benh.TenNhom))))
+                    : (bs.BenhPhuHopIds is { Length: > 0 } && bs.BenhPhuHopIds.Contains(benh.Id))))
             .ToList();
 
         BoSungBacSiBenhVien(dsBacSi, benh);
@@ -1538,6 +1537,108 @@ internal sealed class TraCuuClientService
         return matchDiseaseCk || matchNhom;
     }
 
+    private static int TimStaticBenhId(BenhLyItem benh)
+    {
+        string normTen = BoDau(benh.TenBenh);
+        if (!string.IsNullOrEmpty(normTen))
+        {
+            var byName = BenhLy.FirstOrDefault(b => string.Equals(BoDau(b.TenBenh), normTen, StringComparison.Ordinal));
+            if (byName != null) return byName.Id;
+        }
+
+        string icd = (benh.MaIcd ?? string.Empty).Trim();
+        if (!string.IsNullOrEmpty(icd))
+        {
+            var byIcd = BenhLy.FirstOrDefault(b => string.Equals((b.MaIcd ?? string.Empty).Trim(), icd, StringComparison.OrdinalIgnoreCase));
+            if (byIcd != null) return byIcd.Id;
+        }
+
+        return 0;
+    }
+
+    private static bool CoTuKhoaHoa(string nguonNorm, params string[] tuKhoas)
+        => tuKhoas.Any(k => nguonNorm.Contains(k, StringComparison.Ordinal));
+
+    private static bool CoMaIcdBatDau(string icdUpper, params string[] prefixes)
+        => prefixes.Any(p => icdUpper.StartsWith(p, StringComparison.Ordinal));
+
+    private static int[]? LayDanhSachIdBacSiTuyenSau(BenhLyItem benh)
+    {
+        string ten = BoDau(benh.TenBenh);
+        string icd = (benh.MaIcd ?? string.Empty).Trim().ToUpperInvariant();
+
+        // Tai Mui Hong tach rieng khoi Noi Ho hap / Phoi
+        if (CoTuKhoaHoa(ten, "viem hong", "viem mui", "viem xoang", "viem thanh quan", "amidan") ||
+            CoMaIcdBatDau(icd, "J02", "J04", "J30", "J32"))
+        {
+            return new[] { 27, 28, 37, 61, 62 };
+        }
+
+        // Noi Ho hap / Phoi (khong tron Tai Mui Hong)
+        if (CoTuKhoaHoa(ten, "viem phoi", "hen", "copd", "phe quan", "lao phoi", "ap xe phoi", "tran dich mang phoi", "cam cum") ||
+            CoMaIcdBatDau(icd, "J11", "J18", "J20", "J44", "J45", "J85", "J90", "A15"))
+        {
+            return new[] { 1, 2, 35, 36 };
+        }
+
+        // Toan than tách bạch rõ Truyền nhiễm / Nội tiết / Huyết học
+        if (CoTuKhoaHoa(ten, "sot xuat huyet", "sot ret", "thuong han", "thuy dau", "viem gan virus b cap", "truyen nhiem") ||
+            CoMaIcdBatDau(icd, "A01", "A97", "B01", "B16", "B54"))
+        {
+            return new[] { 9, 34, 44, 45 };
+        }
+
+        if (CoTuKhoaHoa(ten, "dai thao duong", "tieu duong", "suy giap", "cuong giap", "basedow", "tuyen giap") ||
+            CoMaIcdBatDau(icd, "E03", "E05", "E11"))
+        {
+            return new[] { 24, 31, 55, 56 };
+        }
+
+        if (CoTuKhoaHoa(ten, "thieu mau", "huyet hoc") ||
+            CoMaIcdBatDau(icd, "D50"))
+        {
+            return new[] { 32, 33, 48 };
+        }
+
+        // Tieu hoa – Gan mat: Ngoại tiêu hóa / PTNS vs Nội tiêu hóa
+        if (CoTuKhoaHoa(ten, "ruot thua", "soi tui mat", "benh tri") ||
+            CoMaIcdBatDau(icd, "K35", "K80", "K64"))
+        {
+            return new[] { 6, 29, 39, 41 };
+        }
+
+        if (CoTuKhoaHoa(ten, "gerd", "trao nguoc", "da day", "tieu chay", "ibs", "ruot kich thich", "viem gan", "gan nhiem mo", "viem tuy") ||
+            CoMaIcdBatDau(icd, "K21", "A09", "K58", "B18", "K76", "K85"))
+        {
+            return new[] { 5, 29, 30, 39, 41 };
+        }
+
+        // Tim mach: Rối loạn nhịp vs Mạch vành / Nhồi máu cơ tim vs Tim mạch nội khoa
+        if (CoTuKhoaHoa(ten, "roi loan nhip") || CoMaIcdBatDau(icd, "I49"))
+            return new[] { 11, 15, 50 };
+
+        if (CoTuKhoaHoa(ten, "nhoi mau co tim", "mach vanh", "dau that nguc") || CoMaIcdBatDau(icd, "I21", "I25"))
+            return new[] { 11, 12, 14, 15, 49 };
+
+        if (CoTuKhoaHoa(ten, "suy tim", "tang huyet ap", "ha huyet ap", "viem co tim") || CoMaIcdBatDau(icd, "I10", "I40", "I50", "I95"))
+            return new[] { 11, 15, 49 };
+
+        // Da liễu, Thần kinh, Cơ xương khớp
+        if (string.Equals(benh.MaNhom, "dalieu", StringComparison.OrdinalIgnoreCase) ||
+            CoMaIcdBatDau(icd, "L20", "L40", "L50", "L70", "B86", "B35", "B02"))
+        {
+            return new[] { 7, 8, 13, 42, 43, 63 };
+        }
+
+        if (string.Equals(benh.MaNhom, "thankinh", StringComparison.OrdinalIgnoreCase))
+            return new[] { 17, 18, 19, 57, 58, 59, 60 };
+
+        if (string.Equals(benh.MaNhom, "coxuongkhop", StringComparison.OrdinalIgnoreCase))
+            return new[] { 21, 22, 54 };
+
+        return null;
+    }
+
     private static void BoSungBacSiBenhVien(List<BacSiGoiYItem> docs, BenhLyItem benh)
     {
         bool daCoBacSiBenhVien = docs.Any(d =>
@@ -1545,11 +1646,28 @@ internal sealed class TraCuuClientService
         if (daCoBacSiBenhVien)
             return;
 
-        var boSung = BacSi.Where(bs =>
-            bs.IsPublished &&
-            !bs.LaBacSiAoHeThong &&
-            ((bs.BenhPhuHopIds is { Length: > 0 } && bs.BenhPhuHopIds.Contains(benh.Id)) ||
-             LaChuyenKhoaPhuHop(bs.ChuyenKhoa, benh.ChuyenKhoa, benh.TenNhom)));
+        int staticId = TimStaticBenhId(benh);
+        IEnumerable<BacSiGoiYItem> boSung;
+        if (staticId > 0)
+        {
+            boSung = BacSi.Where(bs =>
+                bs.IsPublished &&
+                !bs.LaBacSiAoHeThong &&
+                bs.BenhPhuHopIds is { Length: > 0 } &&
+                bs.BenhPhuHopIds.Contains(staticId));
+        }
+        else
+        {
+            var matchedIds = LayDanhSachIdBacSiTuyenSau(benh);
+            if (matchedIds is null || matchedIds.Length == 0)
+                return;
+
+            var allowed = new HashSet<int>(matchedIds);
+            boSung = BacSi.Where(bs =>
+                bs.IsPublished &&
+                !bs.LaBacSiAoHeThong &&
+                allowed.Contains(bs.Id));
+        }
 
         foreach (var bs in boSung)
         {
