@@ -3261,7 +3261,7 @@ public sealed class SupportAdminClientService
 
         var dto = new
         {
-            article.ArticleId,
+            ArticleId = article.ArticleId >= 100000 ? 0L : article.ArticleId,
             article.Title,
             article.Category,
             article.Summary,
@@ -3377,33 +3377,20 @@ public sealed class KhoGocSucKhoe
     private readonly HashSet<long> _removedArticleIds = new();
     private readonly Dictionary<long, HealthCornerArticle> _removedArticles = new();
     private readonly HashSet<long> _lockedRemovedWarnIds = new();
-    private long _nextId = 100;
+    private long _nextId = 200000;
 
     public event Action? ThayDoi;
     public event Action<long, string>? BaiVietBiGo;
 
-    public static (string AuthorName, string AuthorRole) LayTenHienThiAnDanh(string? username, bool laSystemAdmin)
-    {
-        if (laSystemAdmin)
-            return ("Ban biên tập Y tế", "Quản trị viên");
-
-        string u = (username ?? string.Empty).Trim().ToLowerInvariant();
-        if (string.IsNullOrEmpty(u))
-            return ("Đội ngũ chuyên môn", "Bác sĩ");
-        if (u == "bacsi01" || u == "bacsi")
-            return ("Cố vấn y khoa #01", "Bác sĩ");
-
-        uint hash = 0;
-        foreach (char ch in u)
-            hash = hash * 31 + ch;
-        int maSo = (int)(hash % 9) + 1;
-        return ($"Cố vấn y khoa #{maSo:00}", "Bác sĩ");
-    }
+    public static (string AuthorName, string AuthorRole) LayTenHienThiAnDanh(string? username, bool laSystemAdmin) =>
+        laSystemAdmin
+            ? ("Ban biên tập Y tế", "Quản trị viên")
+            : ("Cố vấn y khoa", "Bác sĩ");
 
     public KhoGocSucKhoe()
     {
         _ds.Add(new HealthCornerArticle(
-            1,
+            100001,
             "29% người trưởng thành tại Việt Nam mắc tăng huyết áp: Diễn biến âm thầm và cách theo dõi chuẩn WHO",
             "Phòng bệnh",
             "Báo cáo WHO 2025 ghi nhận 29% người 30–79 tuổi tại Việt Nam và gần 1,4 tỉ người toàn cầu có huyết áp cao; theo dõi định kỳ 3 ngày (sáng 2 lần, tối 2 lần) giúp phát hiện sớm.",
@@ -3429,7 +3416,7 @@ public sealed class KhoGocSucKhoe
             null));
 
         _ds.Add(new HealthCornerArticle(
-            2,
+            100002,
             "Từ diệt muỗi đến tiêm chủng: Mở rộng chiến lược phòng bệnh đa tầng đối với sốt xuất huyết Dengue",
             "Cảnh báo y tế",
             "10 tháng đầu năm 2026 Việt Nam ghi nhận hơn 170.000 ca SXHD (21 tử vong), >50% ở người lớn; kiểm soát véc-tơ là nền tảng kết hợp cùng tiêm chủng và theo dõi sớm.",
@@ -3456,7 +3443,7 @@ public sealed class KhoGocSucKhoe
             "Thông Tin Chính Phủ"));
 
         _ds.Add(new HealthCornerArticle(
-            3,
+            100003,
             "“Ông vua giải phẫu” của y học Việt Nam: Người Việt đầu tiên nhận Giải thưởng Testut danh giá",
             "Lịch sử y học",
             "GS.BS Đỗ Xuân Hợp (1906–1985) gắn bó Bộ môn Giải phẫu học Đại học Y Hà Nội từ 1932, nhận Giải Testut năm 1949 và biên soạn bộ sách Giải phẫu học gần 1.500 trang.",
@@ -3466,7 +3453,7 @@ public sealed class KhoGocSucKhoe
             "https://hmu.edu.vn/",
             "asset:health_corner_doxuanhop.png",
             null,
-            "Cố vấn y khoa #01",
+            "Cố vấn y khoa",
             "Bác sĩ",
             new DateTime(2026, 12, 5, 14, 0, 0),
             null,
@@ -3477,7 +3464,7 @@ public sealed class KhoGocSucKhoe
             "Kiến thức Y khoa"));
 
         _ds.Add(new HealthCornerArticle(
-            4,
+            100004,
             "Tại sao bạn có thể lướt TikTok đến 3h sáng nhưng học bài 30 phút đã buồn ngủ?",
             "Sống khỏe",
             "Mỗi cú lướt sẽ nạp 1 liều dopamine nhanh trong khi việc học thì quá lâu để có kết quả — hiểu cơ chế phần thưởng của não bộ để lấy lại khả năng tập trung.",
@@ -3490,7 +3477,7 @@ public sealed class KhoGocSucKhoe
             "https://www.health.harvard.edu/",
             "asset:health_corner_dopamine_1.png",
             null,
-            "Cố vấn y khoa #02",
+            "Cố vấn y khoa",
             "Bác sĩ",
             new DateTime(2026, 12, 5, 11, 20, 0),
             null,
@@ -3505,7 +3492,7 @@ public sealed class KhoGocSucKhoe
             "ParentLab"));
 
         _ds.Add(new HealthCornerArticle(
-            5,
+            100005,
             "Vì sao bị tiêu chảy thường gây cảm giác nóng rát vùng hậu môn?",
             "Kiến thức y khoa",
             "Theo BOX Y Khoa, cảm giác nóng rát quanh hậu môn khi bị tiêu chảy xuất phát từ enzym tiêu hóa và acid mật đào thải quá nhanh gây kích ứng da.",
@@ -3515,7 +3502,7 @@ public sealed class KhoGocSucKhoe
             "https://www.msdmanuals.com/",
             "asset:health_corner_boxykhoa.png",
             null,
-            "Cố vấn y khoa #02",
+            "Cố vấn y khoa",
             "Bác sĩ",
             new DateTime(2026, 12, 5, 9, 10, 0),
             null,
@@ -3529,7 +3516,7 @@ public sealed class KhoGocSucKhoe
         DateTime demoHenDang = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0).AddMinutes(5);
 
         _ds.Add(new HealthCornerArticle(
-            6,
+            100006,
             "Phân biệt cảm lạnh thông thường và cúm mùa khi thời tiết giao mùa",
             "Bệnh lý thường gặp",
             "Sốt cao đột ngột, đau nhức toàn thân là dấu hiệu điển hình của cúm mùa, trong khi cảm lạnh thường khởi phát từ từ với nghẹt mũi nhẹ.",
@@ -3771,13 +3758,16 @@ public sealed class KhoGocSucKhoe
             if (idx >= 0)
             {
                 var cu = _ds[idx];
-                _ds[idx] = article with
-                {
-                    ImageBytes = article.ImageBytes ?? cu.ImageBytes,
-                    ImageBytesList = article.ImageBytesList ?? cu.ImageBytesList,
-                    ImagePath = string.IsNullOrWhiteSpace(article.ImagePath) ? cu.ImagePath : article.ImagePath,
-                    ImagePaths = (article.ImagePaths == null || article.ImagePaths.Count == 0) ? cu.ImagePaths : article.ImagePaths
-                };
+                bool sameTitle = string.Equals(cu.Title.Trim(), article.Title.Trim(), StringComparison.OrdinalIgnoreCase);
+                _ds[idx] = sameTitle
+                    ? article with
+                    {
+                        ImageBytes = article.ImageBytes ?? cu.ImageBytes,
+                        ImageBytesList = article.ImageBytesList ?? cu.ImageBytesList,
+                        ImagePath = string.IsNullOrWhiteSpace(article.ImagePath) ? cu.ImagePath : article.ImagePath,
+                        ImagePaths = (article.ImagePaths == null || article.ImagePaths.Count == 0) ? cu.ImagePaths : article.ImagePaths
+                    }
+                    : article;
             }
             else
             {
@@ -3819,13 +3809,16 @@ public sealed class KhoGocSucKhoe
                     if (idx >= 0)
                     {
                         var cu = _ds[idx];
-                        _ds[idx] = article with
-                        {
-                            ImageBytes = article.ImageBytes ?? cu.ImageBytes,
-                            ImageBytesList = article.ImageBytesList ?? cu.ImageBytesList,
-                            ImagePath = string.IsNullOrWhiteSpace(article.ImagePath) ? cu.ImagePath : article.ImagePath,
-                            ImagePaths = (article.ImagePaths == null || article.ImagePaths.Count == 0) ? cu.ImagePaths : article.ImagePaths
-                        };
+                        bool sameTitle = string.Equals(cu.Title.Trim(), article.Title.Trim(), StringComparison.OrdinalIgnoreCase);
+                        _ds[idx] = sameTitle
+                            ? article with
+                            {
+                                ImageBytes = article.ImageBytes ?? cu.ImageBytes,
+                                ImageBytesList = article.ImageBytesList ?? cu.ImageBytesList,
+                                ImagePath = string.IsNullOrWhiteSpace(article.ImagePath) ? cu.ImagePath : article.ImagePath,
+                                ImagePaths = (article.ImagePaths == null || article.ImagePaths.Count == 0) ? cu.ImagePaths : article.ImagePaths
+                            }
+                            : article;
                     }
                     else
                     {

@@ -253,8 +253,8 @@ internal static class BaiVietRoutes
                 entity.Nguon!,
                 coverPath,
                 null,
-                dto.AuthorName ?? "Đội ngũ chuyên môn",
-                dto.AuthorRole ?? ResolveDisplayRole(session.Role),
+                ResolveDisplayName(null, session.Role),
+                ResolveDisplayRole(session.Role),
                 isScheduled ? null : ToUtc(thoiGianDangLocal),
                 isScheduled ? ToUtc(thoiGianDangLocal) : null,
                 isScheduled ? 1 : 0,
@@ -385,13 +385,9 @@ internal static class BaiVietRoutes
         DateTime? effectiveTime = ToUtc(b.ThoiGianDang ?? b.NgayTao);
 
         string dbRole = b.AuthorRole ?? string.Empty;
-        string displayRole = !string.IsNullOrWhiteSpace(fallbackAuthorRole)
-            ? fallbackAuthorRole
-            : ResolveDisplayRole(dbRole);
-
-        string displayAuthor = !string.IsNullOrWhiteSpace(fallbackAuthorName)
-            ? fallbackAuthorName
-            : ResolveDisplayName(b.AuthorName, dbRole);
+        string? resolvedRole = !string.IsNullOrWhiteSpace(dbRole) ? dbRole : fallbackAuthorRole;
+        string displayRole = ResolveDisplayRole(resolvedRole);
+        string displayAuthor = ResolveDisplayName(b.AuthorName, resolvedRole);
 
         return new ArticleWireDto(
             ArticleId: b.BaiVietID,
@@ -413,17 +409,15 @@ internal static class BaiVietRoutes
             ImageSource: null);
     }
 
-    private static string ResolveDisplayRole(string? dbRole) =>
-        string.Equals(dbRole, "SystemAdmin", StringComparison.OrdinalIgnoreCase)
-            ? "Quản trị viên"
-            : "Bác sĩ";
+    private static bool IsAdminRole(string? role) =>
+        string.Equals(role, "SystemAdmin", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(role, "Quản trị viên", StringComparison.OrdinalIgnoreCase);
 
-    private static string ResolveDisplayName(string? fullName, string? dbRole)
-    {
-        if (string.Equals(dbRole, "SystemAdmin", StringComparison.OrdinalIgnoreCase))
-            return "Ban biên tập Y tế";
-        return string.IsNullOrWhiteSpace(fullName) ? "Đội ngũ chuyên môn" : fullName;
-    }
+    private static string ResolveDisplayRole(string? dbRole) =>
+        IsAdminRole(dbRole) ? "Quản trị viên" : "Bác sĩ";
+
+    private static string ResolveDisplayName(string? fullName, string? dbRole) =>
+        IsAdminRole(dbRole) ? "Ban biên tập Y tế" : "Cố vấn y khoa";
 
     private static DateTime NormalizeIncomingToLocal(DateTime dt) => dt.Kind switch
     {
