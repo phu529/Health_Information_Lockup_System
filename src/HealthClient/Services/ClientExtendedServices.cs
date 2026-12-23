@@ -3540,14 +3540,14 @@ public sealed class KhoGocSucKhoe
             "https://moh.gov.vn/tin-tong-hop",
             null,
             null,
-            "Cố vấn y khoa #01",
-            "Bác sĩ",
+            "Ban biên tập Y tế",
+            "Quản trị viên",
             null,
             demoHenDang,
             HealthCornerStatus.Scheduled,
             null,
             null,
-            "bacsi01",
+            "admin01",
             null));
     }
 

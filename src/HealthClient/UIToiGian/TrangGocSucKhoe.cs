@@ -822,6 +822,11 @@ namespace HealthClient.UIToiGian
                 else
                     _shell.KhoGocSucKhoe.Them(kq);
             }
+            else if (kq.ArticleId != baiCu.ArticleId)
+            {
+                _shell.KhoGocSucKhoe.Xoa(baiCu.ArticleId);
+                _shell.KhoGocSucKhoe.ChenLenDau(kq);
+            }
             else
             {
                 _shell.KhoGocSucKhoe.CapNhat(kq);
@@ -913,25 +918,34 @@ namespace HealthClient.UIToiGian
                 }
             }
 
-            var updated = _shell.KhoGocSucKhoe.DangNgay(bai.ArticleId);
-            if (updated != null)
+            HealthCornerArticle? updated;
+            if (chiThuCucBo)
             {
-                if (chiThuCucBo)
+                updated = _shell.KhoGocSucKhoe.DangNgay(bai.ArticleId);
+                if (updated != null)
                 {
                     updated = updated with { PublishedAt = null };
                     _shell.KhoGocSucKhoe.CapNhat(updated);
                 }
-                else if (sv != null)
+            }
+            else if (sv != null)
+            {
+                if (sv.ArticleId != bai.ArticleId)
+                    _shell.KhoGocSucKhoe.Xoa(bai.ArticleId);
+                _shell.KhoGocSucKhoe.UpsertTuServer(sv);
+                updated = sv with
                 {
-                    updated = updated with
-                    {
-                        ArticleId = sv.ArticleId,
-                        PublishedAt = sv.PublishedAt.HasValue ? UserProfileHistoryService.ChuanHoaGioDiaPhuong(sv.PublishedAt.Value) : updated.PublishedAt,
-                        ScheduledAt = sv.ScheduledAt.HasValue ? UserProfileHistoryService.ChuanHoaGioDiaPhuong(sv.ScheduledAt.Value) : updated.ScheduledAt
-                    };
-                    _shell.KhoGocSucKhoe.CapNhat(updated);
-                }
+                    PublishedAt = sv.PublishedAt.HasValue ? UserProfileHistoryService.ChuanHoaGioDiaPhuong(sv.PublishedAt.Value) : DateTime.Now,
+                    ScheduledAt = sv.ScheduledAt.HasValue ? UserProfileHistoryService.ChuanHoaGioDiaPhuong(sv.ScheduledAt.Value) : null
+                };
+            }
+            else
+            {
+                updated = _shell.KhoGocSucKhoe.DangNgay(bai.ArticleId);
+            }
 
+            if (updated != null)
+            {
                 if (CoQuyenTaoBai)
                 {
                     _tabQuanLyHienTai = 0;
