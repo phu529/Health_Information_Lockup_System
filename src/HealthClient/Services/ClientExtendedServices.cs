@@ -3525,6 +3525,9 @@ public sealed class KhoGocSucKhoe
             "bacsi01",
             null));
 
+        DateTime now = DateTime.Now;
+        DateTime demoHenDang = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0).AddMinutes(5);
+
         _ds.Add(new HealthCornerArticle(
             6,
             "Phân biệt cảm lạnh thông thường và cúm mùa khi thời tiết giao mùa",
@@ -3539,9 +3542,9 @@ public sealed class KhoGocSucKhoe
             null,
             "Cố vấn y khoa #01",
             "Bác sĩ",
-            new DateTime(2026, 12, 10, 8, 0, 0),
             null,
-            HealthCornerStatus.Published,
+            demoHenDang,
+            HealthCornerStatus.Scheduled,
             null,
             null,
             "bacsi01",
