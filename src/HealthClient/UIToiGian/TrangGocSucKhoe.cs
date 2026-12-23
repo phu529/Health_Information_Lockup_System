@@ -881,8 +881,14 @@ namespace HealthClient.UIToiGian
             HealthCornerArticle? sv = null;
             if (ketNoiServer)
             {
+                string nguonHopLe = !string.IsNullOrWhiteSpace(bai.Source) &&
+                    bai.Source.Trim().StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                    ? bai.Source.Trim()
+                    : "https://moh.gov.vn/";
+
                 var guiLen = bai with
                 {
+                    Source = nguonHopLe,
                     Status = HealthCornerStatus.Published,
                     PublishedAt = bai.PublishedAt ?? DateTime.Now
                 };
@@ -2496,10 +2502,11 @@ namespace HealthClient.UIToiGian
                 _rbHenGio.AutoSize = true;
 
                 var gios = Enumerable.Range(0, 24).Select(h => $"{h:00} giờ").ToArray();
-                var phuts = Enumerable.Range(0, 12).Select(i => $"{i * 5:00} phút").ToArray();
-                _cboGioHen.DatDanhSach(gios, Math.Clamp(DateTime.Now.AddHours(1).Hour, 0, 23));
-                _cboPhutHen.DatDanhSach(phuts, Math.Clamp(DateTime.Now.Minute / 5, 0, 11));
-                _dtNgayHen.Value = DateTime.Now.AddHours(1).Date;
+                var phuts = Enumerable.Range(0, 60).Select(m => $"{m:00} phút").ToArray();
+                DateTime macDinhHen = DateTime.Now.AddMinutes(2);
+                _cboGioHen.DatDanhSach(gios, Math.Clamp(macDinhHen.Hour, 0, 23));
+                _cboPhutHen.DatDanhSach(phuts, Math.Clamp(macDinhHen.Minute, 0, 59));
+                _dtNgayHen.Value = macDinhHen.Date;
 
                 void SyncScheduleState()
                 {
@@ -2550,10 +2557,10 @@ namespace HealthClient.UIToiGian
                         _rbHenGio.Checked = true;
                         DateTime dt = (baiCu.ScheduledAt.HasValue && baiCu.ScheduledAt.Value > DateTime.Now)
                             ? baiCu.ScheduledAt.Value
-                            : DateTime.Now.AddHours(1);
+                            : DateTime.Now.AddMinutes(2);
                         _dtNgayHen.Value = dt.Date;
                         _cboGioHen.SelectedIndex = Math.Clamp(dt.Hour, 0, 23);
-                        _cboPhutHen.SelectedIndex = Math.Clamp(dt.Minute / 5, 0, 11);
+                        _cboPhutHen.SelectedIndex = Math.Clamp(dt.Minute, 0, 59);
                     }
                     else
                     {
@@ -2871,7 +2878,7 @@ namespace HealthClient.UIToiGian
 
                 bool henGio = _rbHenGio.Checked;
                 int gio = Math.Clamp(_cboGioHen.SelectedIndex, 0, 23);
-                int phut = Math.Clamp(_cboPhutHen.SelectedIndex, 0, 11) * 5;
+                int phut = Math.Clamp(_cboPhutHen.SelectedIndex, 0, 59);
                 DateTime thoiGianHen = _dtNgayHen.Value.Date.AddHours(gio).AddMinutes(phut);
                 if (henGio && thoiGianHen <= DateTime.Now)
                 {

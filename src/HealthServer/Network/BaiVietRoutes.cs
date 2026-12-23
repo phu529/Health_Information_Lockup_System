@@ -443,4 +443,56 @@ internal static class BaiVietRoutes
             _ => DateTime.SpecifyKind(dt, DateTimeKind.Local).ToUniversalTime()
         };
     }
+
+    // Kiểm tra định kỳ các bài viết Góc sức khỏe ở trạng thái 'Chờ đăng' đã tới giờ để tự động xuất bản và đẩy realtime.
+    public static async Task RunScheduledPublisherLoopAsync(
+        BaiVietRepository repository,
+        TcpServer tcpServer,
+        CancellationToken ct)
+    {
+        async Task PublishDueAsync()
+        {
+            try
+            {
+                var dueList = await repository.LayBaiDenHanAsync(ct).ConfigureAwait(false);
+                foreach (var item in dueList)
+                {
+                    int updated = await repository.DangBaiAsync(item.BaiVietID, ct).ConfigureAwait(false);
+                    if (updated <= 0) continue;
+
+                    var loaded = await repository.LayChiTietAsync(item.BaiVietID, null, ct).ConfigureAwait(false);
+                    if (loaded is null) continue;
+
+                    var wire = MapToWire(loaded);
+                    var pushFrame = RequestRouter.Reply(
+                        PushCommand,
+                        ErrorCode.Success,
+                        "Bài viết Góc sức khỏe hẹn giờ đã được tự động đăng.",
+                        ProtocolHelper.SerializeData(new { Action = "Upsert", Article = wire }),
+                        requestId: string.Empty);
+
+                    await tcpServer
+                        .DayTinTatCaDaDangNhapAsync(ProtocolHelper.SerializeData(pushFrame), allowDropOldest: true, ct)
+                        .ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Console.WriteLine($"{TcpServer.Gio()} [GOC SUC KHOE] Lỗi hẹn giờ đăng bài: {ex.GetType().Name}");
+            }
+        }
+
+        await PublishDueAsync().ConfigureAwait(false);
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+            {
+                await PublishDueAsync().ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
 }

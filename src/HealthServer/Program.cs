@@ -262,6 +262,7 @@ namespace HealthServer
 
             var baiVietRepo = new HealthServer.Data.BaiVietRepository(dbHelper.ConnectionString);
             BaiVietRoutes.Register(router, baiVietRepo, dbHelper, tcpServer);
+            var baiVietSchedulerTask = BaiVietRoutes.RunScheduledPublisherLoopAsync(baiVietRepo, tcpServer, shutdown.Token);
             AdminUserRoutes.Register(router, serverRepository, dbHelper, tcpServer, emailSender);
 
             var adminContentRepo = new AdminContentRepository(dbHelper);
@@ -315,7 +316,7 @@ namespace HealthServer
             }
 
             shutdown.Cancel();
-            await Task.WhenAll(tcpTask, mailTask);
+            await Task.WhenAll(tcpTask, mailTask, baiVietSchedulerTask);
         }
 
         private static bool KiemTraCauHinhKhoiDong(out string? thongBaoLoi)

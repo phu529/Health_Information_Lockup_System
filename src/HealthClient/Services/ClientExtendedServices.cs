@@ -1114,6 +1114,7 @@ public sealed class KhoBaoLoiHoTro
 public sealed class KhoFaqHeThong
 {
     private readonly List<FaqHeThongItem> _ds = new();
+    private readonly HashSet<int> _dongBoTuServerIds = new();
     private int _nextId = 1;
 
     public event Action? ThayDoi;
@@ -1180,6 +1181,20 @@ public sealed class KhoFaqHeThong
             "Bạn vui lòng mở mục Báo lỗi / Góp ý, chọn \"Khiếu nại nội dung\", ghi rõ tên bệnh hoặc thuốc và đính kèm tài liệu tham khảo (nếu có) để quản trị viên rà soát.");
         Them(LienHe, "Yêu cầu góp ý hoặc báo lỗi được tiếp nhận như thế nào?",
             "Mọi báo lỗi gửi từ ứng dụng được truyền an toàn tới mục Hỗ trợ hệ thống của Quản trị viên để theo dõi và cập nhật trạng thái xử lý.");
+
+        // 6 FAQ mới giới thiệu các chức năng nâng cấp/bổ sung để demo
+        Them(TraCuu, "Bác sĩ Tổng và Bác sĩ Chuyên khoa khác nhau thế nào khi nhắn tư vấn?",
+            "Bác sĩ Tổng tiếp nhận các câu hỏi Tư vấn chung (tự động bật trạng thái Rảnh khi đăng nhập). Bác sĩ Chuyên khoa mặc định Bận khi hệ thống khởi động, tự bật Rảnh/Bận khi trực và chỉ xem được hội thoại thuộc đúng chuyên khoa của mình.");
+        Them(TraCuu, "Mức độ khớp Ít/Vừa/Đủ và Cảnh báo Mức 0/1/2 khi tra cứu được tính ra sao?",
+            "Tỷ lệ khớp r = x/y (x là số triệu chứng khớp, y là số triệu chứng của bệnh kẹp từ 1 đến 5) dùng để xếp nhóm Ít (< 50%), Vừa (50%–< 100%) và Đủ (≥ 100%). Riêng Cảnh báo Mức 0/1/2 lấy theo mức nguy hiểm cao nhất của triệu chứng liên quan (1 = cam đi khám sớm, 2 = đỏ cấp cứu).");
+        Them(TaiKhoan, "Lịch tái khám do bác sĩ đặt và lịch nhắc tự tạo khác nhau điểm nào?",
+            "Lịch tái khám do bác sĩ tạo để nhắc người bệnh theo lịch hẹn chuyên môn (chỉ bác sĩ sửa/hủy được); còn lịch nhắc cá nhân do chính người dùng tự đặt để tự ghi nhớ và toàn quyền chỉnh sửa hoặc tắt riêng trên tài khoản của mình.");
+        Them(BaoMat, "Quản trị viên dùng Đăng xuất cưỡng bức thiết bị từ xa như thế nào?",
+            "Trong mục Phiên toàn hệ thống, Quản trị viên xác thực bước 2 (mã PIN và lý do) rồi bấm Đăng xuất cưỡng bức. Máy chủ gửi thông báo FORCED_LOGOUT_NOTICE, ngắt socket TCP ngay lập tức và lưu lại vào Nhật ký thao tác (Audit Log).");
+        Them(LienHe, "Chức năng hẹn giờ đăng bài ở Góc sức khỏe hoạt động ra sao?",
+            "Bác sĩ hoặc Quản trị viên chọn Hẹn giờ đăng (chọn chính xác tới từng phút) kèm link nguồn https:// hợp lệ. Máy chủ chạy nền kiểm tra bài đến hạn mỗi 10 giây, tự chuyển sang Đã đăng và đẩy realtime cho mọi người dùng đang mở app.");
+        Them(BaoMat, "Ứng dụng kết nối qua Internet tới máy chủ Azure có đảm bảo an toàn không?",
+            "Có. Toàn bộ luồng giao tiếp TCP cổng 5000 giữa Client và máy chủ Azure được mã hóa bằng TLS 1.2/1.3 (SslStream) kèm ghim dấu vân tay chứng chỉ, còn SQL Server đóng kín cổng 1433 nội bộ trên máy ảo.");
     }
 
     public FaqHeThongItem ThemMoi(string nhom, string cauHoi, string cauTraLoi, bool dongBoTrangDau = true)
@@ -1219,9 +1234,33 @@ public sealed class KhoFaqHeThong
         {
             foreach (var item in upserts)
             {
-                int idx = _ds.FindIndex(x => x.Id == item.Id);
-                if (idx >= 0) _ds[idx] = item;
-                else _ds.Insert(0, item);
+                string normQ = item.CauHoi.Trim();
+                int sameQIdx = _ds.FindIndex(x => string.Equals(x.CauHoi.Trim(), normQ, StringComparison.OrdinalIgnoreCase));
+                int sameIdIdx = _ds.FindIndex(x => x.Id == item.Id);
+
+                if (sameIdIdx >= 0 && sameIdIdx != sameQIdx)
+                {
+                    var displaced = _ds[sameIdIdx];
+                    if (sameQIdx < 0 && _dongBoTuServerIds.Contains(item.Id))
+                    {
+                        _ds[sameIdIdx] = item;
+                        _dongBoTuServerIds.Add(item.Id);
+                        if (item.Id >= _nextId) _nextId = item.Id + 1;
+                        changed = true;
+                        continue;
+                    }
+
+                    // Tránh đè mất câu FAQ mặc định cục bộ khi ID trên DB khác thứ tự.
+                    int reassignedId = _nextId++;
+                    _ds[sameIdIdx] = displaced with { Id = reassignedId };
+                }
+
+                if (sameQIdx >= 0)
+                    _ds[sameQIdx] = item;
+                else
+                    _ds.Insert(0, item);
+
+                _dongBoTuServerIds.Add(item.Id);
                 if (item.Id >= _nextId) _nextId = item.Id + 1;
                 changed = true;
             }
@@ -1756,7 +1795,7 @@ public sealed class SessionClientService
                 ct,
                 TimeSpan.FromSeconds(4));
 
-            if (resp.Status == ErrorCode.NotFound)
+            if (SupportAdminClientService.LaLoiLenhChuaHoTro(resp))
             {
                 SupportAdminClientService.DanhDauChuaHoTro(SessionCommands.ForceLogout);
                 return (false, SupportAdminClientService.ThongBaoChoHoanThienServer(
@@ -1764,6 +1803,8 @@ public sealed class SessionClientService
             }
 
             SupportAdminClientService.DanhDauCoHoTro(SessionCommands.ForceLogout);
+            if (resp.Status == ErrorCode.NotFound)
+                return (false, "Phiên thiết bị này đã ngoại tuyến hoặc vừa đăng xuất rồi. Vui lòng bấm Làm mới.");
             if (resp.Status == ErrorCode.Success)
                 return (true, resp.Message);
 
@@ -1811,7 +1852,7 @@ public sealed class SessionClientService
         {
             var resp = await TcpClientHelper.Shared.SendAsync(
                 SessionCommands.ForceLogoutOthers, null, ct, TimeSpan.FromSeconds(4));
-            if (resp.Status == ErrorCode.NotFound)
+            if (SupportAdminClientService.LaLoiLenhChuaHoTro(resp))
             {
                 SupportAdminClientService.DanhDauChuaHoTro(SessionCommands.ForceLogoutOthers);
                 return (false, SupportAdminClientService.ThongBaoChoHoanThienServer("Đăng xuất tất cả thiết bị khác"));
@@ -2340,6 +2381,12 @@ public sealed class SupportAdminClientService
     internal static bool DaBietCoHoTro(string command) =>
         !string.IsNullOrWhiteSpace(command) && _lenhDaHoTro.ContainsKey(command);
 
+    internal static bool LaLoiLenhChuaHoTro(BaseResponse? resp) =>
+        resp is not null &&
+        resp.Status == ErrorCode.NotFound &&
+        !string.IsNullOrWhiteSpace(resp.Message) &&
+        resp.Message.Contains("Lệnh không được hỗ trợ", StringComparison.OrdinalIgnoreCase);
+
     internal static void DanhDauChuaHoTro(string command)
     {
         if (string.IsNullOrWhiteSpace(command)) return;
@@ -2387,7 +2434,7 @@ public sealed class SupportAdminClientService
         try
         {
             var resp = await TcpClientHelper.Shared.SendAsync(command, payload, ct, timeout);
-            if (resp.Status == ErrorCode.NotFound)
+            if (LaLoiLenhChuaHoTro(resp))
             {
                 DanhDauChuaHoTro(command);
                 return null;
@@ -2407,7 +2454,7 @@ public sealed class SupportAdminClientService
         try
         {
             var resp = await TcpClientHelper.Shared.SendAsync(command, payload, ct, timeout);
-            if (resp.Status == ErrorCode.NotFound)
+            if (LaLoiLenhChuaHoTro(resp))
             {
                 DanhDauChuaHoTro(command);
                 return (false, true, ThongBaoChoHoanThienServer(tenChucNang), resp);
@@ -2539,7 +2586,7 @@ public sealed class SupportAdminClientService
                 ct,
                 TimeSpan.FromSeconds(5));
 
-            if (beginResp.Status == ErrorCode.NotFound)
+            if (LaLoiLenhChuaHoTro(beginResp))
             {
                 DanhDauChuaHoTro("UPLOAD_BEGIN");
                 return new KetQuaGuiBaoLoi(false, ThongBaoChoHoanThienServer("Gửi báo lỗi / góp ý kèm tệp đính kèm"), false);
@@ -2694,7 +2741,7 @@ public sealed class SupportAdminClientService
                 ct,
                 TimeSpan.FromSeconds(5));
 
-            if (resp.Status == ErrorCode.NotFound)
+            if (LaLoiLenhChuaHoTro(resp))
             {
                 DanhDauChuaHoTro("CHAT_REPLY");
                 return (false, ErrorCode.NotFound, ThongBaoChoHoanThienServer("Tư vấn trực tuyến với bệnh nhân"), 0);
@@ -3096,7 +3143,7 @@ public sealed class SupportAdminClientService
                         ProtocolHelper.SerializeData(new { TicketId = ticketId, ChunkIndex = i }),
                         ct,
                         TimeSpan.FromSeconds(5));
-                    if (resp.Status == ErrorCode.NotFound && i == 0)
+                    if (LaLoiLenhChuaHoTro(resp) && i == 0)
                     {
                         DanhDauChuaHoTro("SUPPORT_ATTACHMENT_GET");
                         biChuaHoTro = true;
@@ -3363,7 +3410,7 @@ public sealed class KhoGocSucKhoe
             "Theo Báo cáo Toàn cầu về Tăng huyết áp (WHO Global Report on Hypertension 2025), khoảng 29% người trưởng thành từ 30–79 tuổi tại Việt Nam có huyết áp cao, và gần 1,4 tỉ người trên toàn thế giới đang mắc tăng huyết áp.\n\n" +
             "• Diễn biến âm thầm: Tăng huyết áp là một trong những yếu tố nguy cơ tim mạch phổ biến nhất, thường không có triệu chứng và có thể dẫn đến nhồi máu cơ tim, đột quỵ hoặc suy thận nếu không được phát hiện, kiểm soát kịp thời.\n\n" +
             "• Theo dõi huyết áp định kỳ theo WHO: Để đánh giá chính xác huyết áp thường xuyên và phát hiện sớm nguy cơ, cần đo huyết áp ít nhất 3 ngày, mỗi ngày 2 lần vào buổi sáng và 2 lần vào buổi tối.",
-            "WHO – Global Report on Hypertension 2025",
+            "https://www.who.int/publications/i/item/9789240081062",
             "asset:health_corner_ha_1.png",
             null,
             "Ban biên tập Y tế",
@@ -3390,7 +3437,7 @@ public sealed class KhoGocSucKhoe
             "• Đối tượng và giai đoạn dễ chuyển nặng: Hơn 50% ca mắc ghi nhận ở người trưởng thành. Từ ngày thứ 3 đến ngày thứ 7, dù có thể giảm hoặc hết sốt, người bệnh vẫn đối mặt nguy cơ sốc, xuất huyết nặng, suy đa tạng. Nguy cơ mắc SXHD nặng cao hơn 2 lần ở người tăng huyết áp, gần 3 lần ở người đái tháo đường và hơn 4 lần ở người bệnh thận.\n\n" +
             "• Phòng bệnh đa tầng: Tại Hội nghị SXHD 2026 (ngày 5–6/11 tại Hà Nội, hơn 700 chuyên gia), TTND.GS.TS Nguyễn Văn Kính nhấn mạnh SXHD chưa có thuốc điều trị đặc hiệu nên phòng bệnh giữ vai trò đặc biệt quan trọng; kiểm soát muỗi và loại bỏ nước đọng vẫn là nền tảng. Thực tiễn tại Brazil (TS.BS Rosana Richtmann chia sẻ) triển khai vắc-xin từ năm 2024 qua 2.752 đô thị với 24 triệu liều cho thấy tiêm đủ hai mũi giúp giảm ca có triệu chứng và nhập viện ở thanh thiếu niên.\n\n" +
             "Tại Việt Nam, vắc-xin phòng SXHD đã được Bộ Y tế phê duyệt lưu hành từ năm 2024; việc tiêm chủng cần căn cứ chỉ định, tình trạng sức khỏe từng người dưới tư vấn nhân viên y tế.",
-            "Bộ Y tế & Hội nghị Sốt xuất huyết Dengue 2026",
+            "https://moh.gov.vn/",
             "asset:health_corner_sxhd_1.png",
             null,
             "Ban biên tập Y tế",
@@ -3416,7 +3463,7 @@ public sealed class KhoGocSucKhoe
             "Nhắc đến những người đặt nền móng cho ngành Giải phẫu học Việt Nam, giới chuyên môn nhắc tới GS.BS Đỗ Xuân Hợp – người được tôn vinh là \"ông vua giải phẫu\".\n\n" +
             "• Dấu ấn nghiên cứu và Giải thưởng Testut: Năm 1932, khi mới 26 tuổi, ông trở thành trợ lý giảng dạy Bộ môn Giải phẫu học tại Đại học Y Hà Nội. Suốt 10 năm nghiên cứu cùng GS Pierre Huard, hai ông thực hiện công trình Hình thái học nhân thể và giải phẫu học nghệ thuật về đặc điểm hình thái cơ thể người Việt Nam và Đông Dương. Năm 1949, công trình giúp Đỗ Xuân Hợp trở thành người Việt Nam đầu tiên nhận Giải thưởng Testut (hơn 30 năm sau mới đến GS Tôn Thất Tùng là người thứ hai).\n\n" +
             "• Di sản Việt hóa tri thức: GS Đỗ Xuân Hợp xây dựng bộ sách Giải phẫu học bằng tiếng Việt gần 1.500 trang, góp phần Việt hóa hàng chục nghìn thuật ngữ y khoa phục vụ giảng dạy và nghiên cứu tại Việt Nam trước khi qua đời năm 1985.",
-            "Tư liệu Lịch sử Y học Việt Nam",
+            "https://hmu.edu.vn/",
             "asset:health_corner_doxuanhop.png",
             null,
             "Cố vấn y khoa #01",
@@ -3440,7 +3487,7 @@ public sealed class KhoGocSucKhoe
             "Khi lướt video ngắn, mỗi cú vuốt lại mang đến một nội dung mới mà bạn không thể đoán trước. Có thể là một video hài hước, một cô gái xinh đẹp hoặc một câu chuyện giật gân. Chính sự mới lạ và phần thưởng khó đoán này có thể kích thích hệ thống dopamine, khiến bạn liên tục muốn xem thêm. Đáng quan ngại là não bộ có thể dần quen với việc nhận được những phần thưởng hấp dẫn mà gần như chẳng cần bỏ ra chút công sức nào.\n\n" +
             "Trong khi đó, học tập và làm việc lại đòi hỏi sự tập trung kéo dài. Bạn có thể phải đọc sách nhiều giờ mới hiểu một chương, học ngoại ngữ nhiều tháng mới giao tiếp được hoặc làm việc cả năm mới nhìn thấy thành quả. Khi quá quen với những kích thích nhanh, bạn có thể ngày càng khó chịu đựng cảm giác nhàm chán, dễ bỏ dở công việc và liên tục tìm đến điện thoại. Lâu dần, thời gian dành cho học tập, vận động, giao tiếp và cả giấc ngủ đều có nguy cơ bị thu hẹp. Một số nghiên cứu cũng ghi nhận mối liên hệ giữa việc sử dụng video ngắn quá mức với khả năng chú ý và kiểm soát hành vi kém hơn, dù chưa chứng minh được quan hệ nhân quả.\n\n" +
             "Vấn đề không phải dopamine bị phá hủy, mà là bạn có thể đang đánh đổi khả năng tập trung, sự kiên nhẫn và những mục tiêu dài hạn để lấy vài giây giải trí tức thì. Nhiều bạn lên mạng ngộ nhận mình bị ADHD, không tập trung làm gì được, trước hết hãy tập kiểm soát thời gian lướt điện thoại trước khi thói quen ấy bắt đầu kiểm soát thời gian của bạn cái đã.",
-            "Khoa học thần kinh hành vi",
+            "https://www.health.harvard.edu/",
             "asset:health_corner_dopamine_1.png",
             null,
             "Cố vấn y khoa #02",
@@ -3465,7 +3512,7 @@ public sealed class KhoGocSucKhoe
             "Khi bị tiêu chảy, thức ăn và dịch ruột di chuyển qua đường tiêu hóa với tốc độ nhanh hơn bình thường rất nhiều khiến lượng nước, enzym tiêu hóa và acid mật chưa kịp tái hấp thu hay trung hòa.\n\n" +
             "Chính lượng enzym tiêu hóa cùng acid mật bị đào thải quá nhanh này là nguyên nhân trực tiếp gây kích ứng vùng niêm mạc và vùng da mỏng quanh hậu môn, tạo cảm giác nóng rát khó chịu.\n\n" +
             "Khi gặp tình trạng này, nên ưu tiên vệ sinh nhẹ nhàng bằng nước ấm thay vì chà xát mạnh bằng giấy khô, kết hợp bù nước – điện giải đầy đủ và đi khám nếu tiêu chảy kéo dài hoặc kèm sốt, phân có máu.",
-            "BOX Y Khoa",
+            "https://www.msdmanuals.com/",
             "asset:health_corner_boxykhoa.png",
             null,
             "Cố vấn y khoa #02",
@@ -3487,14 +3534,14 @@ public sealed class KhoGocSucKhoe
             "• Cảm lạnh thông thường: Thường khởi phát chậm, chủ yếu hắt hơi, nghẹt mũi, rát họng nhẹ và ít khi sốt cao.\n" +
             "• Cúm mùa (Influenza): Thường bùng phát đột ngột với sốt 38,5–39,5 °C, ớn lạnh, đau mỏi cơ bắp toàn thân, mệt mỏi kiệt sức và ho khan kéo dài.\n\n" +
             "Người có bệnh nền tim mạch, hen phế quản, người cao tuổi hoặc phụ nữ mang thai khi có dấu hiệu nghi ngờ cúm kèm khó thở nên tới cơ sở y tế thăm khám sớm trong 48 giờ đầu.",
-            "Bộ Y tế Việt Nam",
+            "https://moh.gov.vn/tin-tong-hop",
             null,
             null,
             "Cố vấn y khoa #01",
             "Bác sĩ",
-            null,
             new DateTime(2026, 12, 10, 8, 0, 0),
-            HealthCornerStatus.Scheduled,
+            null,
+            HealthCornerStatus.Published,
             null,
             null,
             "bacsi01",

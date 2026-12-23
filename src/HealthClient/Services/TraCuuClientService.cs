@@ -1212,7 +1212,7 @@ internal sealed class TraCuuClientService
                 ct,
                 TimeSpan.FromSeconds(4));
 
-            if (resp.Status == ErrorCode.NotFound)
+            if (SupportAdminClientService.LaLoiLenhChuaHoTro(resp))
             {
                 SupportAdminClientService.DanhDauChuaHoTro(LookupCommands.ChatSend);
                 return (false, ErrorCode.NotFound, SupportAdminClientService.ThongBaoChoHoanThienServer("Nhắn tin tư vấn trực tuyến với bác sĩ"), null);
@@ -1255,7 +1255,7 @@ internal sealed class TraCuuClientService
                 ct,
                 TimeSpan.FromSeconds(4));
 
-            if (resp.Status == ErrorCode.NotFound)
+            if (SupportAdminClientService.LaLoiLenhChuaHoTro(resp))
             {
                 SupportAdminClientService.DanhDauChuaHoTro(LookupCommands.EmergencyAlert);
                 return (false, ErrorCode.NotFound, SupportAdminClientService.ThongBaoChoHoanThienServer("Gửi tín hiệu báo động 115 tới Trạm trực Quản trị"), null);

@@ -12,6 +12,48 @@ internal sealed class AdminContentRepository
     private readonly DatabaseHelper _database;
     private static volatile bool _synonymsSeeded;
     private static readonly SemaphoreSlim SynonymSeedGate = new(1, 1);
+    private static volatile bool _extraFaqsSeeded;
+    private static readonly SemaphoreSlim FaqSeedGate = new(1, 1);
+
+    private static readonly (string Nhom, string CauHoi, string CauTraLoi, int ThuTu)[] ExtraDemoFaqs =
+    [
+        (
+            "Tra cứu",
+            "Bác sĩ Tổng và Bác sĩ Chuyên khoa khác nhau thế nào khi nhắn tư vấn?",
+            "Bác sĩ Tổng tiếp nhận các câu hỏi Tư vấn chung (tự động bật trạng thái Rảnh khi đăng nhập). Bác sĩ Chuyên khoa mặc định Bận khi hệ thống khởi động, tự bật Rảnh/Bận khi trực và chỉ xem được hội thoại thuộc đúng chuyên khoa của mình.",
+            101
+        ),
+        (
+            "Tra cứu",
+            "Mức độ khớp Ít/Vừa/Đủ và Cảnh báo Mức 0/1/2 khi tra cứu được tính ra sao?",
+            "Tỷ lệ khớp r = x/y (x là số triệu chứng khớp, y là số triệu chứng của bệnh kẹp từ 1 đến 5) dùng để xếp nhóm Ít (< 50%), Vừa (50%–< 100%) và Đủ (≥ 100%). Riêng Cảnh báo Mức 0/1/2 lấy theo mức nguy hiểm cao nhất của triệu chứng liên quan (1 = cam đi khám sớm, 2 = đỏ cấp cứu).",
+            102
+        ),
+        (
+            "Tài khoản",
+            "Lịch tái khám do bác sĩ đặt và lịch nhắc tự tạo khác nhau điểm nào?",
+            "Lịch tái khám do bác sĩ tạo để nhắc người bệnh theo lịch hẹn chuyên môn (chỉ bác sĩ sửa/hủy được); còn lịch nhắc cá nhân do chính người dùng tự đặt để tự ghi nhớ và toàn quyền chỉnh sửa hoặc tắt riêng trên tài khoản của mình.",
+            103
+        ),
+        (
+            "Bảo mật",
+            "Quản trị viên dùng Đăng xuất cưỡng bức thiết bị từ xa như thế nào?",
+            "Trong mục Phiên toàn hệ thống, Quản trị viên xác thực bước 2 (mã PIN và lý do) rồi bấm Đăng xuất cưỡng bức. Máy chủ gửi thông báo FORCED_LOGOUT_NOTICE, ngắt socket TCP ngay lập tức và lưu lại vào Nhật ký thao tác (Audit Log).",
+            104
+        ),
+        (
+            "Liên hệ - Góp ý",
+            "Chức năng hẹn giờ đăng bài ở Góc sức khỏe hoạt động ra sao?",
+            "Bác sĩ hoặc Quản trị viên chọn Hẹn giờ đăng (chọn chính xác tới từng phút) kèm link nguồn https:// hợp lệ. Máy chủ chạy nền kiểm tra bài đến hạn mỗi 10 giây, tự chuyển sang Đã đăng và đẩy realtime cho mọi người dùng đang mở app.",
+            105
+        ),
+        (
+            "Bảo mật",
+            "Ứng dụng kết nối qua Internet tới máy chủ Azure có đảm bảo an toàn không?",
+            "Có. Toàn bộ luồng giao tiếp TCP cổng 5000 giữa Client và máy chủ Azure được mã hóa bằng TLS 1.2/1.3 (SslStream) kèm ghim dấu vân tay chứng chỉ, còn SQL Server đóng kín cổng 1433 nội bộ trên máy ảo.",
+            106
+        )
+    ];
 
     private static readonly (string Goc, string DongNghia, string Loai)[] DefaultSynonyms =
     [
@@ -768,6 +810,54 @@ internal sealed class AdminContentRepository
         return new CatalogResponsePayload(Array.Empty<SpecialtyDto>(), symptoms.ToArray());
     }
 
+    private static async Task EnsureExtraDemoFaqsSeededAsync(SqlConnection conn, CancellationToken ct)
+    {
+        if (_extraFaqsSeeded) return;
+
+        await FaqSeedGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_extraFaqsSeeded) return;
+
+            using (var tblCmd = conn.CreateCommand())
+            {
+                tblCmd.CommandText = "SELECT CASE WHEN OBJECT_ID(N'dbo.FAQ', N'U') IS NULL THEN 0 ELSE 1 END;";
+                if (Convert.ToInt32(await tblCmd.ExecuteScalarAsync(ct).ConfigureAwait(false)) == 0)
+                {
+                    _extraFaqsSeeded = true;
+                    return;
+                }
+            }
+
+            foreach (var (nhom, hoi, dap, thuTu) in ExtraDemoFaqs)
+            {
+                using var insCmd = conn.CreateCommand();
+                insCmd.CommandText = """
+                    IF NOT EXISTS (SELECT 1 FROM dbo.FAQ WHERE CauHoi = @CauHoi)
+                    BEGIN
+                        INSERT INTO dbo.FAQ (DanhMuc, CauHoi, CauTraLoi, ThuTu, IsActive)
+                        VALUES (@DanhMuc, @CauHoi, @CauTraLoi, @ThuTu, 1);
+                    END;
+                    """;
+                insCmd.Parameters.Add("@DanhMuc", SqlDbType.NVarChar, 100).Value = nhom;
+                insCmd.Parameters.Add("@CauHoi", SqlDbType.NVarChar, 500).Value = hoi;
+                insCmd.Parameters.Add("@CauTraLoi", SqlDbType.NVarChar, -1).Value = dap;
+                insCmd.Parameters.Add("@ThuTu", SqlDbType.Int).Value = thuTu;
+                await insCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+
+            _extraFaqsSeeded = true;
+        }
+        catch (SqlException)
+        {
+            // Giữ ổn định nếu DB chưa sẵn sàng ghi; Client vẫn có sẵn danh sách FAQ dự phòng.
+        }
+        finally
+        {
+            FaqSeedGate.Release();
+        }
+    }
+
     public async Task<string> GetCatalogExtrasJsonAsync(string section, CancellationToken ct = default)
     {
         await using var conn = _database.CreateConnection();
@@ -775,6 +865,7 @@ internal sealed class AdminContentRepository
 
         if (string.Equals(section, "DoctorsAndFaqs", StringComparison.OrdinalIgnoreCase))
         {
+            await EnsureExtraDemoFaqsSeededAsync(conn, ct).ConfigureAwait(false);
             var doctors = new List<object>();
             using (var cmd = conn.CreateCommand())
             {

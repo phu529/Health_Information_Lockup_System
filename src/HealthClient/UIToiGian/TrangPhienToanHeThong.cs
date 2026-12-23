@@ -1029,7 +1029,7 @@ namespace HealthClient.UIToiGian
 
         private async void MoKhoaHoSoKhanCap(TaiKhoanPhienAdminItem tk)
         {
-            if (!_shell.LaCheDoGiaoDienThuan && !SupportAdminClientService.DaBietCoHoTro("EMERGENCY_LIST"))
+            if (!_shell.LaCheDoGiaoDienThuan && SupportAdminClientService.DaBietChuaHoTro("EMERGENCY_LIST"))
             {
                 HopThoaiThongBao.HienThongTin(FindForm(), "Chức năng đang hoàn thiện",
                     SupportAdminClientService.ThongBaoChoHoanThienServer("Mở khóa hồ sơ khẩn cấp người dùng"),
