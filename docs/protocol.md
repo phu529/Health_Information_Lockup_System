@@ -230,12 +230,3 @@ Công cụ `tools/TcpProbe` (không nằm trong `.sln`) thử bằng lệnh `PIN
 | T9: rớt đột ngột rồi nối lại | #14 |
 
 Các lệnh mới gắn với Test Case: `LOGIN` đa phiên (#7), `FORGOT_PWD_*` (#6, #24, #25), `SURVEY_SUBMIT` (#27), `CHAT_SEND` kèm khảo sát (#28), `GET_HISTORY` (#11).
-
-## 13. Việc còn lại để file này đúng 100%
-
-- [x] Thêm lại `UserProfileHistoryRoutes.Register(...)` vào `Program.cs` (đã xong ở `7ef50cd`).
-- [ ] NV2 (Hoàng Anh) thêm `Forbidden = 403` và `TooManyRequests = 429` vào `src/HealthShared/ErrorCode.cs` đầu GĐ2 để NV4 và cả nhóm dùng chung.
-- [ ] NV4 xóa/tắt lệnh `FORGOT_PWD` 1 bước cũ ở `src/HealthServer/Network/AuthRoutes.cs` (L19–23) trước khi bảo vệ.
-- [x] Chốt chính sách khi đăng nhập máy thứ 6 (mục 6.1: trả `409 Conflict`, không đá phiên cũ).
-- [ ] Sau khi cài từng lệnh ở mục 5.2, đổi nhãn "Kế hoạch" thành "Có trong mã" và sửa DTO cho đúng.
-- [x] Đổi tên `src/HealthServer/RequestRouter.cs` thành `SearchRequestHandler.cs` (đã xong ở `7ef50cd`).
