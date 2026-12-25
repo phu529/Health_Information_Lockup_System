@@ -846,6 +846,7 @@ namespace HealthClient.UIToiGian
             _pnlDongNghia.BackColor = AppTheme.Nen;
             _pnlDongNghia.Visible = false;
             _pnlDongNghia.Paint += VeBanner(_pnlDongNghia, AppTheme.ChipXanh, AppTheme.ChinhNhat, 1.4f);
+            _pnlDongNghia.Resize += (_, _) => _pnlDongNghia.Invalidate();
             _lblDongNghia.AutoSize = false;
             _lblDongNghia.UseMnemonic = false;
             _lblDongNghia.Font = AppTheme.ChuNhoDam;
@@ -864,6 +865,7 @@ namespace HealthClient.UIToiGian
                 Color bd = muc2 ? Color.FromArgb(220, 38, 38) : Color.FromArgb(234, 88, 12);
                 VeBanner(_pnlCanhBao115, bg, bd, 1.55f)(_pnlCanhBao115, e);
             };
+            _pnlCanhBao115.Resize += (_, _) => _pnlCanhBao115.Invalidate();
             _lblCanhBao115.AutoSize = false;
             _lblCanhBao115.UseMnemonic = false;
             _lblCanhBao115.Font = AppTheme.ChuDam;
@@ -884,6 +886,7 @@ namespace HealthClient.UIToiGian
             _pnlLocPheu.BackColor = AppTheme.Nen;
             _pnlLocPheu.Visible = false;
             _pnlLocPheu.Paint += VeBanner(_pnlLocPheu, nenVangDam, vienVangDam, 1.65f);
+            _pnlLocPheu.Resize += (_, _) => _pnlLocPheu.Invalidate();
             _lblLocPheu.AutoSize = false;
             _lblLocPheu.UseMnemonic = false;
             _lblLocPheu.Font = AppTheme.ChuNhoDam;
@@ -2902,6 +2905,7 @@ namespace HealthClient.UIToiGian
                     int hBannerDn = Math.Max(this.Px(42), hTxtDn + this.Px(16));
                     _pnlDongNghia.Bounds = new Rectangle(0, y, wTotal, hBannerDn);
                     _lblDongNghia.Bounds = new Rectangle(this.Px(16), this.Px(6), wTxtDn, hBannerDn - this.Px(12));
+                    _pnlDongNghia.Invalidate();
                     y = _pnlDongNghia.Bottom + this.Px(10);
                 }
                 if (_pnlCanhBao115.Visible)
@@ -2914,6 +2918,7 @@ namespace HealthClient.UIToiGian
                     _pnlCanhBao115.Bounds = new Rectangle(0, y, wTotal, hBanner);
                     _btnGoi115.Location = new Point(wTotal - this.Px(14) - _btnGoi115.Width, (hBanner - _btnGoi115.Height) / 2);
                     _lblCanhBao115.Bounds = new Rectangle(this.Px(16), this.Px(6), wTxtWarn, hBanner - this.Px(12));
+                    _pnlCanhBao115.Invalidate();
                     y = _pnlCanhBao115.Bottom + this.Px(10);
                 }
                 if (_pnlLocPheu.Visible)
@@ -2924,6 +2929,7 @@ namespace HealthClient.UIToiGian
                     int hBtns = Math.Max(this.Px(32), _flpPheuButtons.GetPreferredSize(new Size(wPheuBtns, 0)).Height);
                     int hPheu = Math.Max(this.Px(50), hBtns + this.Px(18));
                     _pnlLocPheu.Bounds = new Rectangle(0, y, wTotal, hPheu);
+                    _pnlLocPheu.Invalidate();
                     // Can giua voi inset 5px de khong bao gio de len duong vien 4 canh cua banner
                     _lblLocPheu.Bounds = new Rectangle(this.Px(16), this.Px(5), wTxt, hPheu - this.Px(10));
                     _flpPheuButtons.Bounds = new Rectangle(_lblLocPheu.Right + this.Px(10), (hPheu - hBtns) / 2, wPheuBtns, hBtns);

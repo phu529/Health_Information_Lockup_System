@@ -290,7 +290,8 @@ namespace HealthClient.UIToiGian
                         int selIdx = 0;
                         foreach (var tc in _dsTrieuChungNguyHiem)
                         {
-                            itemsChon.Add(new MucChonTinhTrang(tc, $"[Mức {tc.MucNguyHiem}] {tc.Ten}"));
+                            int mucHien = Math.Clamp(tc.MucNguyHiem, 1, 2);
+                            itemsChon.Add(new MucChonTinhTrang(tc, $"[Mức {mucHien}] {tc.Ten}"));
                             if (tcDangChon != null && tc.Id == tcDangChon.Id)
                                 selIdx = itemsChon.Count - 1;
                         }
@@ -542,9 +543,10 @@ namespace HealthClient.UIToiGian
                 }
                 finally
                 {
-                    cardSoCuu.ResumeLayout(false);
-                    bodyScroll.ResumeLayout(false);
-                    ResumeLayout(false);
+                    cardSoCuu.ResumeLayout(true);
+                    bodyScroll.ResumeLayout(true);
+                    ResumeLayout(true);
+                    bodyScroll.PerformLayout();
                 }
             }
 
@@ -610,7 +612,7 @@ namespace HealthClient.UIToiGian
             {
                 string copyText = (_laCheDo115
                         ? $"TỔNG ĐÀI CẤP CỨU Y TẾ: 115\n{LayTenTieuDeHienTai()}\n"
-                        : $"CẢNH BÁO MỨC {(tcDangChon?.MucNguyHiem ?? _mucNguyHiemGoc)}: {LayTenTieuDeHienTai()}\nKhuyến cáo: Đến bệnh viện / cơ sở y tế gần nhất.\n") +
+                        : $"CẢNH BÁO MỨC {Math.Clamp(tcDangChon?.MucNguyHiem ?? _mucNguyHiemGoc, 1, 2)}: {LayTenTieuDeHienTai()}\nKhuyến cáo: Đến bệnh viện / cơ sở y tế gần nhất.\n") +
                     $"\nHướng dẫn sơ cứu:\n{LayNoiDungSoCuuHienTai()}\n\n" +
                     $"4 thông tin y tế QR:\n" +
                     $"- Nhóm máu: {nhomMau}\n" +
@@ -631,8 +633,38 @@ namespace HealthClient.UIToiGian
             AcceptButton = btnDong;
             CancelButton = btnDong;
             ActiveControl = btnDong;
+
+            void XuLyCuonChuot(object? sender, MouseEventArgs e)
+            {
+                if (IsDisposed || bodyScroll.IsDisposed) return;
+                int maxY = Math.Max(0, bodyScroll.AutoScrollMinSize.Height - bodyScroll.ClientSize.Height);
+                if (maxY <= 0) return;
+
+                int curY = -bodyScroll.AutoScrollPosition.Y;
+                int deltaPx = (int)MathF.Round((e.Delta / 120f) * this.Px(48));
+                if (deltaPx == 0 && e.Delta != 0)
+                    deltaPx = e.Delta > 0 ? this.Px(48) : -this.Px(48);
+                int nextY = Math.Clamp(curY - deltaPx, 0, maxY);
+                if (nextY != curY)
+                {
+                    bodyScroll.AutoScrollPosition = new Point(0, nextY);
+                    if (e is HandledMouseEventArgs hme) hme.Handled = true;
+                }
+            }
+
+            void GanCuonChuotDeQuy(Control root)
+            {
+                root.MouseWheel += XuLyCuonChuot;
+                foreach (Control child in root.Controls)
+                    GanCuonChuotDeQuy(child);
+            }
+
+            MouseWheel += XuLyCuonChuot;
+            GanCuonChuotDeQuy(bodyScroll);
+
             Shown += (_, _) =>
             {
+                bodyScroll.PerformLayout();
                 bodyScroll.AutoScrollPosition = Point.Empty;
                 ActiveControl = btnDong;
             };
@@ -1175,7 +1207,7 @@ namespace HealthClient.UIToiGian
                         int x = this.Px(10);
                         string badge = it.TrieuChung == null
                             ? (it.HienThi.StartsWith("--", StringComparison.Ordinal) ? "Chọn" : "Chung")
-                            : $"Mức {it.TrieuChung.MucNguyHiem}";
+                            : $"Mức {Math.Clamp(it.TrieuChung.MucNguyHiem, 1, 2)}";
                         Color bgB = it.TrieuChung == null ? AppTheme.ChipXanh
                             : (it.TrieuChung.MucNguyHiem >= 2 ? Color.FromArgb(254, 226, 226) : Color.FromArgb(255, 243, 224));
                         Color fgB = it.TrieuChung == null ? AppTheme.Chinh
@@ -1428,7 +1460,7 @@ namespace HealthClient.UIToiGian
                     new(null, "-- Chọn tình trạng / triệu chứng nguy hiểm đang gặp --")
                 };
                 foreach (var tc in dsTrieuChungNguyHiem!)
-                    itemsChon.Add(new HopThoaiCanhBaoYTe.MucChonTinhTrang(tc, $"[Mức {tc.MucNguyHiem}] {tc.Ten}"));
+                    itemsChon.Add(new HopThoaiCanhBaoYTe.MucChonTinhTrang(tc, $"[Mức {Math.Clamp(tc.MucNguyHiem, 1, 2)}] {tc.Ten}"));
 
                 var cboTinhTrang = new HopThoaiCanhBaoYTe.HopChonTrieuChungControl(itemsChon, 0)
                 {
